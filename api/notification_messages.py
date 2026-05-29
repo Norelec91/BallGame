@@ -92,10 +92,8 @@ def ship_boarding_report(target_ship: str, loot: list) -> str:
     return f'Boarded "{target_ship}". Loot: {loot_text}.'
 
 
-def planet_invaded_notice(planet_name: str, attacker: str, conquered: bool) -> str:
-    if conquered:
-        return f'Your planet "{planet_name}" was conquered by {attacker}.'
-    return f'The garrison of "{planet_name}" repelled {attacker}.'
+def planet_invaded_notice(planet_name: str, attacker: str) -> str:
+    return f'Your planet "{planet_name}" was conquered by {attacker}.'
 
 
 def ascension_changed_notice(delta: int) -> str:

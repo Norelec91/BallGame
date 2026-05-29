@@ -14,8 +14,15 @@ from game.biology import (
     find_bio_on_planet,
     recalculate_stability,
 )
-from game.constants import BIO_ENERGY_COST, TERRAFORM_ENERGY_COST
-from game.economy import ship_powered
+from game.combat import GarrisonCombatResult, resolve_ship_vs_garrison
+from game.constants import (
+    BIO_ENERGY_COST,
+    GARRISON_BASE_HP,
+    GARRISON_HP_PER_LEVEL,
+    GARRISON_HP_PER_STABILITY,
+    TERRAFORM_ENERGY_COST,
+)
+from game.economy import effective_attack, effective_defense, ship_powered
 from game.planets import calculate_level, initialize_colonized_planet
 from models import Item, Planet, Player, Ship
 from repositories.inventory import (
@@ -57,14 +64,12 @@ class LoadUnloadResult:
 
 @dataclass
 class InvadePlanetResult:
+    success: bool
     new_owner_id: Optional[int]
+    rounds: int
+    ship_damage_taken: int
+    message: str
 
-
-@dataclass
-class InvadePlanetPreview:
-    can_invade: bool
-    blocker: Optional[str]
-    defender_ship_name: Optional[str]
 
 
 def _apply_ascension(db, player_id: int, delta: int) -> None:
@@ -221,33 +226,6 @@ def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> 
     return _transfer_item(db, ship, planet, item_id, quantity, to_ship=False)
 
 
-def preview_invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetPreview:
-    actual_planet = None if ship.arrival_epoch_seconds != 0 else orbit_planet(db, ship)
-    in_orbit = actual_planet is not None and actual_planet.id == planet.id
-    defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id) if in_orbit and planet.owner_id else None
-
-    blocker = None
-    if ship.arrival_epoch_seconds != 0:
-        blocker = "Cannot invade while traveling"
-    elif ship.hp <= 1:
-        blocker = "Ship is too damaged to invade"
-    elif not in_orbit:
-        blocker = "Move ship into orbit"
-    elif planet.owner_id is None:
-        blocker = "Colonize unclaimed planet"
-    elif planet.owner_id == ship.owner_id:
-        blocker = "Your planet"
-    elif planet.is_capital:
-        blocker = "Enemy capital"
-    elif defender is not None:
-        blocker = f"Defender ship '{defender.name}' in orbit"
-
-    return InvadePlanetPreview(
-        can_invade=blocker is None,
-        blocker=blocker,
-        defender_ship_name=defender.name if defender is not None else None,
-    )
-
 
 def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     require_ready_to_fight(ship, "invade")
@@ -260,6 +238,33 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     if planet.is_capital:
         raise HTTPException(status_code=400, detail="Cannot invade enemy capital")
     _require_no_defender(db, planet, "invasion")
+    if effective_attack(db, ship) == 0:
+        raise HTTPException(status_code=400, detail="Ship has no weapon")
+
+    level = max(0, planet.level or 0)
+    stability = max(0, planet.stability or 0)
+    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY
+    garrison_atk = level
+    garrison_def = level
+
+    combat = resolve_ship_vs_garrison(
+        ship,
+        ship_atk=effective_attack(db, ship),
+        ship_def=effective_defense(db, ship),
+        garrison_hp=garrison_hp,
+        garrison_atk=garrison_atk,
+        garrison_def=garrison_def,
+        ship_stance=getattr(ship, "stance", "neutral") or "neutral",
+    )
+
+    if not combat.success:
+        return InvadePlanetResult(
+            success=False,
+            new_owner_id=None,
+            rounds=combat.rounds,
+            ship_damage_taken=combat.ship_damage_taken,
+            message=f"Garrison of \"{_planet_name(planet)}\" repelled the attack.",
+        )
 
     attacker = db.get(Player, ship.owner_id)
     old_owner_id = planet.owner_id
@@ -269,7 +274,7 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     if old_owner_id is not None:
         attacker_name = attacker.username if attacker else "an enemy"
         add_notification(
-            db, old_owner_id, planet_invaded_notice(_planet_name(planet), attacker_name, True)
+            db, old_owner_id, planet_invaded_notice(_planet_name(planet), attacker_name)
         )
 
     try:
@@ -294,7 +299,13 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     except Exception:
         pass
 
-    return InvadePlanetResult(new_owner_id=planet.owner_id)
+    return InvadePlanetResult(
+        success=True,
+        new_owner_id=planet.owner_id,
+        rounds=combat.rounds,
+        ship_damage_taken=combat.ship_damage_taken,
+        message=f"Planet \"{_planet_name(planet)}\" conquered.",
+    )
 
 
 @dataclass

@@ -1,4 +1,4 @@
-"""Planet action endpoints: terraform, load/unload items, invade."""
+"""Planet action endpoints: terraform, load/unload items, conquer."""
 from dataclasses import asdict
 from typing import Optional
 
@@ -12,7 +12,6 @@ from api.services.planet_action_service import (
     colonize_planet,
     invade_planet,
     load_item,
-    preview_invade_planet,
     terraform,
     unload_item,
 )
@@ -67,13 +66,12 @@ class ItemTransferResponse(BaseModel):
 
 
 class InvadeResponse(BaseModel):
+    success: bool
     new_owner_id: Optional[int]
+    rounds: int
+    ship_damage_taken: int
+    message: str
 
-
-class InvadePreviewResponse(BaseModel):
-    can_invade: bool
-    blocker: Optional[str]
-    defender_ship_name: Optional[str]
 
 
 class ColonizeResponse(BaseModel):
@@ -133,7 +131,7 @@ def do_unload_item(planet_id: int, body: ItemTransferRequest, db=Depends(get_db)
     return asdict(result)
 
 
-@router.post("/{planet_id}/invade", response_model=InvadeResponse)
+@router.post("/{planet_id}/conquer", response_model=InvadeResponse)
 def do_invade(planet_id: int, body: InvadeRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     planet = get_planet_or_404(planet_id, db)
     ship = get_ship_or_404(body.ship_id, db)
@@ -141,14 +139,6 @@ def do_invade(planet_id: int, body: InvadeRequest, db=Depends(get_db), current_p
     result = invade_planet(db, ship, planet)
     return asdict(result)
 
-
-@router.post("/{planet_id}/invade-preview", response_model=InvadePreviewResponse)
-def preview_invade(planet_id: int, body: InvadeRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
-    planet = get_planet_or_404(planet_id, db)
-    ship = get_ship_or_404(body.ship_id, db)
-    _require_ship_owner(ship, current_player)
-    result = preview_invade_planet(db, ship, planet)
-    return asdict(result)
 
 
 @router.post("/{planet_id}/colonize", response_model=ColonizeResponse)

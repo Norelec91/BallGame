@@ -2,7 +2,7 @@ import {
   S, api, eta, coords, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
   main, spinner, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
   shipEtaSecs, shipDestLabel, startEtaTimer, refreshShipArrival,
-  renderItemList, withBtn, withScreen, combatAlert,
+  renderItemList, withBtn, withScreen, combatAlert, openAttackPreviewModal, openConquerPreviewModal,
   formatLoot, showTopAlert, capitalBadge, BIO_TYPE_LABELS,
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
@@ -542,10 +542,8 @@ register('planet', async ({ planet } = {}) => {
       const sd = S.ship ? await api('GET', `/ships/${S.ship.id}`) : null;
       if (sd) S.ship = syncShipTravelAnimation(sd);
       if (p.owner_id && !isOwner) {
-        const [shipItems, detectedShips] = S.ship?.id
-          ? await Promise.all([getShipInventory(S.ship.id), getDetectedShips(S.ship.id)])
-          : [[], []];
-        renderEnemyPlanetDetail(pd, true, shipItems, detectedShips);
+        const shipItems = S.ship?.id ? await getShipInventory(S.ship.id) : [];
+        renderEnemyPlanetDetail(pd, true, shipItems);
         return;
       }
       if (!pd.owner_id && S.ship?.id) {
@@ -1046,11 +1044,15 @@ function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, car
       main().addEventListener('click', (e) => {
         const btn = e.target.closest('[data-tid]');
         if (!btn) return;
+        const targetShipId = parseInt(btn.dataset.tid, 10);
+        const targetShip = targets.find(s => String(s.id) === String(targetShipId)) || { id: targetShipId };
         const extraBody = useStancePicker ? { stance: S.ship.stance || 'neutral' } : {};
-        withBtn(btn, async () => {
-          const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, { target_ship_id: parseInt(btn.dataset.tid), ...extraBody });
-          combatAlert(r, resultMsg(r));
-          await loadShip();
+        openAttackPreviewModal(targetShip, async confirmBtn => {
+          await withBtn(confirmBtn || btn, async () => {
+            const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, { target_ship_id: targetShipId, ...extraBody });
+            combatAlert(r, resultMsg(r));
+            await loadShip();
+          });
         });
       }, { signal: S.screenAbort.signal });
     });
@@ -1099,9 +1101,17 @@ function renderEmptySpace(planet) {
   if (moveBtn) moveBtn.onclick = () => moveShipTo(planet);
 }
 
-function renderEnemyPlanetDetail(p, canAct, shipItems = [], detectedShips = []) {
+function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
+  const conquerDisabled = p.is_capital ? 'disabled' : '';
+  const conquerHint = p.is_capital ? 'Enemy capitals cannot be conquered' : '';
   main().innerHTML = `
     ${renderPlanetHeader(p, false, true)}
+    ${canAct ? `
+    <div class="section">
+      <div class="card-title secondary-title">CONQUER</div>
+      <div class="text-muted" style="margin-bottom:8px">${esc(conquerHint)}</div>
+      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" ${conquerDisabled}>${rtsIcon('attack')} Conquer</button>
+    </div>` : ''}
     <div class="section">
       <div class="card-title secondary-title">BIOSPHERE</div>
       <div id="biosphere-panel" class="planet-biosphere-block">${renderBiosphereHealth(p)}</div>
@@ -1109,9 +1119,29 @@ function renderEnemyPlanetDetail(p, canAct, shipItems = [], detectedShips = []) 
   `;
   _initPlanetCanvas(p);
   if (canAct) {
+    const conquerBtn = el('conquer-btn');
+    if (conquerBtn && !p.is_capital) conquerBtn.onclick = () => doConquer(p);
     wireTerraformButtons(p);
     wireBioButtons(p);
   }
+}
+
+async function doConquer(p) {
+  if (!S.ship?.id) {
+    showTopAlert('err', 'No ship available');
+    return;
+  }
+  openConquerPreviewModal(p, async () => {
+    const r = await api('POST', `/planets/${p.id}/conquer`, { ship_id: S.ship.id });
+    await loadShip();
+    if (r?.success === false) {
+      showTopAlert('err', r?.message || 'Conquest failed');
+    } else {
+      await refreshMissionObjective().catch(() => {});
+      await refreshAndNavigateToPlanet(p.id);
+      showTopAlert('ok', r?.message || 'Planet conquered');
+    }
+  });
 }
 
 onSSEEvent('planet', (data) => {

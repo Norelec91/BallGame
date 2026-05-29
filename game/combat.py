@@ -8,6 +8,13 @@ from .constants import (
 
 
 @dataclass
+class GarrisonCombatResult:
+    success: bool
+    rounds: int
+    ship_damage_taken: int
+
+
+@dataclass
 class ShipDuelResult:
     winner: object
     loser: object
@@ -43,6 +50,35 @@ def _apply_stance_stats(stance: str, attack: int, defense: int) -> tuple:
 
 def _avg(total: int, rounds: int) -> int:
     return round(total / rounds) if rounds > 0 else 0
+
+
+def resolve_ship_vs_garrison(
+    ship,
+    ship_atk: int, ship_def: int,
+    garrison_hp: int,
+    garrison_atk: int, garrison_def: int,
+    ship_stance: str = "neutral",
+) -> GarrisonCombatResult:
+    s_atk, s_def = _apply_stance_stats(ship_stance, ship_atk, ship_def)
+    s_hp = ship.hp
+    g_hp = garrison_hp
+    rounds = 0
+    total_to_ship = 0
+    while s_hp > 1 and g_hp > 1 and rounds < _MAX_DUEL_ROUNDS:
+        rounds += 1
+        att_dodges = ship_stance == "evasive" and random.random() < _EVASIVE_DODGE_CHANCE
+        d_garrison = scaled_damage(s_atk, garrison_def)
+        d_ship = 0 if att_dodges else scaled_damage(garrison_atk, s_def)
+        g_hp -= d_garrison
+        s_hp -= d_ship
+        total_to_ship += d_ship
+    success = g_hp <= 1
+    ship.hp = max(1, s_hp) if success else 1
+    return GarrisonCombatResult(
+        success=success,
+        rounds=rounds,
+        ship_damage_taken=total_to_ship,
+    )
 
 
 def resolve_ship_duel(

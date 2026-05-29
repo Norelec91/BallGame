@@ -5,6 +5,7 @@ import {
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon, combatAlert,
   formatLoot, getDetectedShips, openBottomSheet, STANCE_OPTIONS, STANCE_LABELS,
+  openAttackPreviewModal,
 } from './app-core.js';
 
 // ── Map palette helpers ────────────────────────────────────────────────────
@@ -374,11 +375,14 @@ function wireMapSensorButtons(container) {
       const targetShipId = parseInt(row.dataset.sensorActions, 10);
       const action = btn.dataset.mapSensorAction;
       if (action === 'attack') {
-        doMapSensorAction(targetShipId, btn, 'attack-ship', r =>
-          r.attacker_wins
-            ? `Victory! Rounds: ${r.fight_rounds}, damage dealt: ${r.dmg_to_target}`
-            : `Defeat. Rounds: ${r.fight_rounds}, damage taken: ${r.dmg_to_attacker}`,
-          S.ship.stance || 'neutral');
+        const targetEntry = (S.mapDetectedShips || []).find(entry => String(entry.ship?.id) === String(targetShipId));
+        openAttackPreviewModal(targetEntry?.ship || { id: targetShipId, name: row.dataset.sensorName, owner_id: parseInt(row.dataset.dmOwnerId, 10) }, async confirmBtn => {
+          await doMapSensorAction(targetShipId, confirmBtn || btn, 'attack-ship', r =>
+            r.attacker_wins
+              ? `Victory! Rounds: ${r.fight_rounds}, damage dealt: ${r.dmg_to_target}`
+              : `Defeat. Rounds: ${r.fight_rounds}, damage taken: ${r.dmg_to_attacker}`,
+            S.ship.stance || 'neutral');
+        });
       } else if (action === 'dm') {
         const recipientId = parseInt(row.dataset.dmOwnerId, 10);
         const recipientName = row.dataset.sensorName || 'UNKNOWN';

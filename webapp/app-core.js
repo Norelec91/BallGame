@@ -453,6 +453,9 @@ const STANCE_LABELS = {
   defensive:  'Defensive',
   evasive:    'Evasive',
 };
+const GARRISON_BASE_HP          = 100;
+const GARRISON_HP_PER_LEVEL     = 150;
+const GARRISON_HP_PER_STABILITY = 3;
 function showStancePicker(onSelect) {
   openBottomSheet('Choose your attack stance', STANCE_OPTIONS, 'neutral', onSelect);
 }
@@ -1508,6 +1511,205 @@ function wireInventoryItemMenus(container, handlers = {}) {
 }
 
 
+
+function shipCombatPreviewStats(ship) {
+  if (!ship) return { powered: false, attack: 0, defense: 0, hp: 0, hull: 0 };
+  const generatorProduction = (ship.generator?.bonus || 0) * 10;
+  const totalConsumption = ((ship.sensors?.bonus || 0) + (ship.cloaking?.bonus || 0) + (ship.terraform?.bonus || 0)) * 1;
+  const powered = (ship.energy || 0) > 0 || generatorProduction >= totalConsumption;
+  return {
+    powered,
+    attack: powered ? (ship.weapon?.bonus || 0) : 0,
+    defense: powered ? (ship.shields?.bonus || 0) : 0,
+    hp: Number(ship.hp || 0),
+    hull: Number(ship.hull || 0),
+  };
+}
+
+function planetGarrisonStats(planet) {
+  const level    = Math.max(0, Number(planet?.level    || 0));
+  const stability = Math.max(0, Number(planet?.stability || 0));
+  const hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY;
+  return { powered: true, attack: level, defense: level, hp, hull: hp, level, stability };
+}
+
+function clampCombatChance(value) {
+  return Math.max(5, Math.min(95, Math.round(value)));
+}
+
+function stanceCombatPreviewModifiers(stance) {
+  if (stance === 'aggressive') return { damage: 1.3, defense: 0.8, dodge: 0 };
+  if (stance === 'defensive') return { damage: 0.8, defense: 1.3, dodge: 0 };
+  if (stance === 'evasive') return { damage: 0.85, defense: 1, dodge: 0.25 };
+  return { damage: 1, defense: 1, dodge: 0 };
+}
+
+function attackSuccessPreview(attacker, target, stance) {
+  const mods = stanceCombatPreviewModifiers(stance);
+  const attackerHp = Math.max(0, Number(attacker.hp || 0));
+  const targetHp = Math.max(0, Number(target.hp || 0));
+  const attackerAttack = Math.max(0, Number(attacker.attack || 0) * mods.damage);
+  const attackerDefense = Math.max(0, Number(attacker.defense || 0) * mods.defense);
+  const targetAttack = Math.max(0, Number(target.attack || 0));
+  const targetDefense = Math.max(0, Number(target.defense || 0));
+
+  if (!attackerHp || !targetHp) {
+    return { label: 'UNKNOWN', tone: 'unknown', detail: 'Missing hull data' };
+  }
+
+  const damageToTarget = Math.max(1, Math.round(attackerAttack - targetDefense));
+  const rawDamageToAttacker = Math.max(1, Math.round(targetAttack - attackerDefense));
+  const damageToAttacker = Math.max(1, Math.round(rawDamageToAttacker * (1 - mods.dodge)));
+  const roundsToWin = Math.ceil(targetHp / damageToTarget);
+  const roundsToLose = targetAttack <= 0 ? Infinity : Math.ceil(attackerHp / damageToAttacker);
+
+  let chance;
+  if (roundsToLose === Infinity) {
+    chance = attackerAttack <= 0 ? 50 : 92;
+  } else {
+    const roundMargin = roundsToLose - roundsToWin;
+    const powerRatio = (attackerAttack + attackerDefense + attackerHp / 10 + 1) / (targetAttack + targetDefense + targetHp / 10 + 1);
+    chance = 50 + (roundMargin * 12) + ((powerRatio - 1) * 18);
+  }
+
+  const pct = clampCombatChance(chance);
+  const tone = pct >= 70 ? 'good' : pct >= 45 ? 'even' : 'bad';
+  return {
+    label: `~${pct}%`,
+    tone,
+    detail: `Est. ${roundsToWin} round${roundsToWin === 1 ? '' : 's'} to win${roundsToLose === Infinity ? '' : ` / ${roundsToLose} to lose`}`,
+  };
+}
+
+function openCombatPreviewModal({
+  title = 'ATTACK PREVIEW',
+  confirmLabel = 'ATTACK',
+  confirmClass = 'btn-danger',
+  targetName = 'Unknown target',
+  targetOwner = 'Unknown',
+  targetSideTitle = 'Target',
+  targetStats = null,
+  targetRows = [],
+  success = null,
+  warnings = [],
+  errorLabel = 'Action failed',
+}, onConfirm) {
+  const modal = el('attack-preview-modal');
+  const titleEl = el('attack-preview-title');
+  const body = el('attack-preview-body');
+  const confirmBtn = el('attack-preview-confirm');
+  const cancelBtn = el('attack-preview-cancel');
+  if (!modal || !body || !confirmBtn || !cancelBtn) {
+    onConfirm?.(null, () => {});
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = title;
+  confirmBtn.textContent = confirmLabel;
+  confirmBtn.className = `btn ${confirmClass} attack-preview-confirm`;
+
+  const attacker = shipCombatPreviewStats(S.ship);
+  const stance = S.ship?.stance || 'neutral';
+  const stanceLabel = STANCE_LABELS[stance] || 'Neutral';
+  const attackerHp = attacker.hull > 0 ? `${attacker.hp}/${attacker.hull}` : (attacker.hp || '?');
+  const targetHp = targetStats?.hull > 0 ? `${targetStats.hp}/${targetStats.hull}` : (targetStats?.hp || '?');
+  const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance);
+  const warningHtml = warnings.map(w => `<div class="attack-preview-warning">${esc(w)}</div>`).join('');
+  const renderedTargetRows = targetRows.length ? targetRows : [
+    ['Hull', targetHp],
+    ['Attack', targetStats?.attack ?? 0],
+    ['Defense', targetStats?.defense ?? 0],
+    ['Power', targetStats?.powered ? 'ON' : 'UNKNOWN/OFF'],
+  ];
+
+  body.innerHTML = `
+    <div class="attack-preview-panel">
+      <div class="attack-preview-target">
+        <div class="attack-preview-name">${esc(targetName)}</div>
+        <div class="attack-preview-owner">Owner: ${esc(targetOwner)}</div>
+      </div>
+      <div class="attack-preview-grid">
+        <div class="attack-preview-side">
+          <div class="attack-preview-side-title">Your ship</div>
+          <div class="attack-preview-stat"><span>Hull</span><strong>${attackerHp}</strong></div>
+          <div class="attack-preview-stat"><span>Attack</span><strong>${attacker.attack}</strong></div>
+          <div class="attack-preview-stat"><span>Defense</span><strong>${attacker.defense}</strong></div>
+          <div class="attack-preview-stat"><span>Stance</span><strong>${esc(stanceLabel)}</strong></div>
+        </div>
+        <div class="attack-preview-vs">VS</div>
+        <div class="attack-preview-side">
+          <div class="attack-preview-side-title">${esc(targetSideTitle)}</div>
+          ${renderedTargetRows.map(([label, value]) => `<div class="attack-preview-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}
+        </div>
+      </div>
+      <div class="attack-preview-success attack-preview-success-${resolvedSuccess.tone}">
+        <span>Success chance</span>
+        <strong>${resolvedSuccess.label}</strong>
+      </div>
+      ${warningHtml}
+    </div>
+  `;
+
+  const close = () => {
+    modal.classList.remove('open');
+    document.removeEventListener('keydown', onKey);
+    confirmBtn.onclick = null;
+    cancelBtn.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+  };
+
+  cancelBtn.onclick = close;
+  confirmBtn.onclick = async e => {
+    e.preventDefault();
+    try {
+      await onConfirm?.(confirmBtn, close);
+      close();
+    } catch (err) {
+      showTopAlert('err', err.message || errorLabel);
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  modal.classList.add('open');
+}
+
+function openAttackPreviewModal(targetShip, onConfirm) {
+  const target = shipCombatPreviewStats(targetShip);
+  openCombatPreviewModal({
+    title: 'ATTACK PREVIEW',
+    confirmLabel: 'ATTACK',
+    confirmClass: 'btn-danger',
+    targetName: targetShip?.name || 'Unknown target',
+    targetOwner: ownerName(targetShip) || 'Unknown',
+    targetSideTitle: 'Target',
+    targetStats: target,
+    warnings: [],
+    errorLabel: 'Attack failed',
+  }, onConfirm);
+}
+
+function openConquerPreviewModal(planet, onConfirm) {
+  const target = planetGarrisonStats(planet);
+  openCombatPreviewModal({
+    title: 'CONQUER PREVIEW',
+    confirmLabel: 'CONQUER',
+    confirmClass: 'btn-danger',
+    targetName: planet?.name || 'Unknown planet',
+    targetOwner: ownerName(planet) || 'Unknown',
+    targetSideTitle: 'Planet',
+    targetStats: target,
+    targetRows: [
+      ['Garrison HP', `${target.hp}/${target.hull}`],
+      ['Attack', target.attack],
+      ['Defense', target.defense],
+    ],
+    warnings: [],
+    errorLabel: 'Conquest failed',
+  }, onConfirm);
+}
+
+
 async function getDetectedShips(shipId) {
   if (!shipId) return [];
   return safeFetch(`/ships/${shipId}/detected-ships`, 'ships');
@@ -1541,7 +1743,7 @@ export {
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
-  wireInventoryItemMenus,
+  wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
