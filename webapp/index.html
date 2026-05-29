@@ -153,15 +153,15 @@
 </div>
 
 <!-- DM modal -->
-<div id="dm-modal">
-  <div id="dm-box">
-    <div id="dm-title">MESSAGE: <span id="dm-recipient-name"></span></div>
-    <div id="dm-history"></div>
-    <div id="dm-compose">
+<div id="dm-modal" class="rts-modal message-modal">
+  <div id="dm-box" class="rts-modal-box">
+    <div id="dm-title" class="rts-modal-title">MESSAGE: <span id="dm-recipient-name"></span></div>
+    <div id="dm-history" class="rts-modal-body"></div>
+    <div id="dm-compose" class="rts-modal-compose">
       <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off">
       <button class="btn btn-primary dm-send-control" id="dm-send" type="button">SEND</button>
     </div>
-    <button class="btn btn-ghost dm-close-control" id="dm-close" type="button">CLOSE</button>
+    <button class="btn btn-ghost rts-modal-close dm-close-control" id="dm-close" type="button">CLOSE</button>
   </div>
 </div>
 

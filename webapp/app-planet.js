@@ -176,7 +176,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
         <div class="row">
           <span class="label">Owner</span>
           <span class="value" style="display:flex;align-items:center;gap:8px">
-            <button id="owner-profile-btn" class="btn btn-ghost owner-profile-btn">${ownerLabel(p)}</button>
+            <button id="owner-profile-btn" class="btn btn-ghost owner-profile-btn planet-owner-name-link ${isOwner ? 'text-self' : ''}">${esc(ownerName(p) || 'Unknown')}</button>
           </span>
         </div>` : row('Owner', ownerLabel(p))}
       ${Array.isArray(planetItems) ? `
@@ -424,15 +424,16 @@ function ensurePlanetHoldModal() {
 
   modal = document.createElement('div');
   modal.id = 'planet-hold-modal';
+  modal.className = 'rts-modal hold-modal';
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
-    <div id="planet-hold-box" role="dialog" aria-modal="true" aria-labelledby="planet-hold-title">
-      <div id="planet-hold-title">PLANET STOCKPILE</div>
-      <div id="planet-hold-items" class="planet-hold-modal-body"></div>
-      <div id="planet-hold-compose">
-        <div id="planet-hold-total" aria-live="polite">0 units</div>
+    <div id="planet-hold-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="planet-hold-title">
+      <div id="planet-hold-title" class="rts-modal-title">DEPOSIT</div>
+      <div id="planet-hold-items" class="rts-modal-body planet-hold-modal-body"></div>
+      <div id="planet-hold-compose" class="rts-modal-compose">
+        <div id="planet-hold-total" class="rts-modal-status" aria-live="polite">0 units</div>
       </div>
-      <button type="button" class="btn btn-ghost planet-hold-close-control" id="planet-hold-close">CLOSE</button>
+      <button type="button" class="btn btn-ghost rts-modal-close planet-hold-close-control" id="planet-hold-close">CLOSE</button>
     </div>
   `;
   document.body.appendChild(modal);

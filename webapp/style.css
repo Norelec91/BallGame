@@ -1747,23 +1747,63 @@ padding:9px 10px;
 padding:0 10px 10px;
 }
 }
-#dm-modal{
-background:radial-gradient(circle at 50% 36%,rgba(68,208,191,.10),transparent 38%),var(--scrim-modal);backdrop-filter:none;
+
+.vitals-hold-card{
+grid-column:1 / -1;width:100%;display:block;text-align:left;color:var(--text);font:inherit;cursor:pointer;padding:8px !important;background:linear-gradient(180deg,rgba(18,34,39,.82),rgba(3,8,11,.92)),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 4px),var(--dither)!important;border:2px solid !important;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi)!important;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.70),2px 2px 0 rgba(0,0,0,.62)!important;
 }
-#dm-box{
-width:min(380px,92vw);padding:14px;gap:8px;background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 4px 0 rgba(0,0,0,.75);
+.hold-card-shell{
+display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch;
 }
-#dm-box::before,#dm-box::after{
+.hold-card-main{
+min-width:0;padding:4px 0 2px;
+}
+.vitals-hold-card:hover,.vitals-hold-card:focus-visible{
+border-color:var(--accent)var(--accent-dim)var(--accent-dim)var(--accent)!important;color:var(--text-accent);outline:none;filter:brightness(1.08);
+}
+.vitals-hold-card:active{
+transform:translate(1px,1px);border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo)!important;box-shadow:inset -1px -1px 0 rgba(255,255,255,.05),inset 3px 3px 0 rgba(0,0,0,.72),1px 1px 0 rgba(0,0,0,.45)!important;
+}
+@media(max-width:360px){
+.hold-card-shell{
+grid-template-columns:minmax(0,1fr);gap:0;
+}
+}
+
+#dm-modal,#ship-hold-modal,#planet-hold-modal,.rts-modal{
+display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 36%,rgba(68,208,191,.10),transparent 38%),var(--scrim-modal);backdrop-filter:none;
+}
+#dm-modal.open,#ship-hold-modal.open,#planet-hold-modal.open,.rts-modal.open{
+display:flex;
+}
+#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+width:min(380px,92vw);display:flex;flex-direction:column;padding:14px;gap:8px;background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 4px 0 rgba(0,0,0,.75);
+}
+#dm-box::before,#dm-box::after,#ship-hold-box::before,#ship-hold-box::after,#planet-hold-box::before,#planet-hold-box::after,.rts-modal-box::before,.rts-modal-box::after{
 content:none;display:none;
 }
-#dm-title{
+#dm-title,#ship-hold-title,#planet-hold-title,.rts-modal-title{
 color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:7px 9px;margin:-2px -2px 2px;font-size:8px;line-height:1.2;letter-spacing:.09em;text-shadow:1px 1px 0 #000;
+}
+#planet-hold-title{
+letter-spacing:.14em;
 }
 #dm-recipient-name{
 color:var(--text-bright);
 }
+#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+min-height:180px;max-height:240px;overflow:auto;padding:8px;background:linear-gradient(180deg,rgba(6,26,29,.88),rgba(3,12,15,.96)),repeating-linear-gradient(0deg,rgba(101,228,210,.045)0 1px,transparent 1px 4px),var(--dither);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.14);scrollbar-color:var(--accent-dim)#05090b;
+}
 #dm-history{
-min-height:180px;max-height:240px;padding:8px;gap:7px;background:linear-gradient(180deg,rgba(6,26,29,.88),rgba(3,12,15,.96)),repeating-linear-gradient(0deg,rgba(101,228,210,.045)0 1px,transparent 1px 4px),var(--dither);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.14);scrollbar-color:var(--accent-dim)#05090b;
+display:flex;flex-direction:column;gap:7px;
+}
+#dm-compose,#ship-hold-compose,#planet-hold-compose,.rts-modal-compose{
+display:flex;gap:7px;align-items:stretch;
+}
+#ship-hold-capacity,#planet-hold-total,.rts-modal-status{
+flex:1;min-width:0;min-height:44px;display:flex;align-items:center;padding:0 10px;background:linear-gradient(180deg,rgba(14,22,30,.70),rgba(5,9,13,.88)),var(--dither);border:1px solid rgba(122,170,187,.24);box-shadow:inset 1px 1px 0 rgba(255,255,255,.06),inset -1px -1px 0 rgba(0,0,0,.58);color:var(--text-bright);font-size:10px;line-height:1.25;letter-spacing:0;text-transform:none;text-shadow:1px 1px 0 #000;
+}
+.dm-close-control,.ship-hold-close-control,.planet-hold-close-control,.rts-modal-close{
+align-self:flex-end;width:auto;min-width:92px;min-height:34px;padding:6px 12px;font-size:8px !important;
 }
 .dm-msg{
 position:relative;padding:5px 2px 7px;background:none;border:0;border-bottom:1px solid rgba(116,208,194,.18);box-shadow:none;
@@ -1786,209 +1826,41 @@ margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-bright);text-sha
 .dm-msg.dm-mine .dm-msg-text{
 color:#b9fff2;
 }
-#dm-compose{
-gap:7px;align-items:stretch;
-}
 #dm-input{
 flex:1;min-width:0;height:44px;font-size:11px !important;letter-spacing:0;line-height:1.25 !important;text-transform:none;
 }
 #dm-input::placeholder{
 text-transform:none;letter-spacing:.02em;
 }
-.dm-send-control,.dm-close-control{
+.dm-send-control{
 min-height:44px;font-size:8px !important;line-height:1;
 }
-.dm-close-control{
-align-self:flex-end;width:auto;min-width:92px;min-height:34px;padding:6px 12px;font-size:8px !important;
+#ship-hold-items .inventory-table,#planet-hold-items .inventory-table{
+margin-top:0;border:0 !important;background:transparent !important;box-shadow:none !important;
+}
+#ship-hold-items .inventory-head,#planet-hold-items .inventory-head{
+background:rgba(8,24,29,.44)!important;border-bottom-color:rgba(116,208,194,.18)!important;
+}
+#ship-hold-items .item-row,#planet-hold-items .item-row{
+border-bottom-color:rgba(116,208,194,.14)!important;
+}
+#ship-hold-items .item-row:nth-child(odd),#planet-hold-items .item-row:nth-child(odd){
+background:rgba(255,255,255,.012)!important;
+}
+.planet-hold-card{
+grid-column:1 / -1;
 }
 @media(max-width:360px){
-#dm-box{
+#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
 padding:12px;
 }
-#dm-history{
+#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
 min-height:160px;max-height:220px;
 }
 .dm-send-control{
 padding-left:10px;padding-right:10px;
 }
-.dm-close-control{
-min-width:86px;min-height:32px;padding:5px 10px;
-}
-#ship-hold-box{
-padding:12px;
-}
-.ship-hold-modal-body{
-min-height:160px;
-}
-#ship-hold-close{
-min-width:86px;min-height:32px;padding:5px 10px;
-}
-}
-button.btn.btn,a.btn.btn{
-border-radius:0 !important;border-width:1px !important;border-style:solid !important;border-color:var(--btn-skeuo-border-hi)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-hi)!important;background:var(--btn-skeuo-bg)!important;box-shadow:var(--btn-skeuo-shadow)!important;color:rgba(190,220,229,.88)!important;text-shadow:1px 1px 0 #000 !important;transform:none !important;
-}
-button.btn.btn:hover:not(:disabled),a.btn.btn:hover:not(:disabled){
-color:var(--text-accent)!important;background:var(--btn-skeuo-bg-hover)!important;border-color:rgba(68,208,191,.62)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)rgba(68,208,191,.62)!important;
-}
-button.btn.btn:active:not(:disabled),a.btn.btn:active:not(:disabled){
-transform:translate(1px,1px)!important;box-shadow:var(--btn-skeuo-shadow-active)!important;
-}
-button.btn.btn-primary,a.btn.btn-primary{
-border-color:rgba(68,208,191,.72)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)rgba(68,208,191,.72)!important;color:#b9fff2 !important;background:var(--btn-skeuo-primary-bg)!important;
-}
-button.btn.btn-primary:hover:not(:disabled),a.btn.btn-primary:hover:not(:disabled){
-background:var(--btn-skeuo-primary-bg-hover)!important;
-}
-button.btn.btn-danger,a.btn.btn-danger{
-border-color:rgba(224,64,64,.62)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)rgba(224,64,64,.62)!important;color:rgba(255,208,201,.92)!important;background:var(--btn-skeuo-danger-bg)!important;
-}
-button.btn.btn-danger:hover:not(:disabled),a.btn.btn-danger:hover:not(:disabled){
-color:#ffe1dc !important;background:var(--btn-skeuo-danger-bg-hover)!important;
-}
-button.btn.btn-warn,a.btn.btn-warn{
-border-color:rgba(214,182,66,.62)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)rgba(214,182,66,.62)!important;color:rgba(255,226,164,.92)!important;background:var(--btn-skeuo-warn-bg)!important;
-}
-button.btn.btn-sm,button.btn.item-btn,a.btn.btn-sm,a.btn.item-btn{
-min-height:28px !important;height:28px !important;padding:3px 8px !important;font-size:8px !important;
-}
-button.btn.btn-icon,a.btn.btn-icon{
-width:28px !important;min-width:28px !important;height:28px !important;min-height:28px !important;padding:0 !important;
-}
-button.btn.btn-full,a.btn.btn-full{
-width:100% !important;
-}
-button.btn.btn-icon .rts-icon,a.btn.btn-icon .rts-icon{
-margin:0 !important;
-}
-.vitals-hold-card{
-grid-column:1 / -1;width:100%;display:block;text-align:left;color:var(--text);font:inherit;cursor:pointer;padding:8px !important;background:linear-gradient(180deg,rgba(18,34,39,.82),rgba(3,8,11,.92)),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 4px),var(--dither)!important;border:2px solid !important;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi)!important;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.70),2px 2px 0 rgba(0,0,0,.62)!important;
-}
-.hold-card-shell{
-display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch;
-}
-.hold-card-main{
-min-width:0;padding:4px 0 2px;
-}
-.vitals-hold-card:hover,.vitals-hold-card:focus-visible{
-border-color:var(--accent)var(--accent-dim)var(--accent-dim)var(--accent)!important;color:var(--text-accent);outline:none;filter:brightness(1.08);
-}
-.vitals-hold-card:active{
-transform:translate(1px,1px);border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo)!important;box-shadow:inset -1px -1px 0 rgba(255,255,255,.05),inset 3px 3px 0 rgba(0,0,0,.72),1px 1px 0 rgba(0,0,0,.45)!important;
-}
-@media(max-width:360px){
-.hold-card-shell{
-grid-template-columns:minmax(0,1fr);gap:0;
-}
-}
-#ship-hold-modal{
-display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 36%,rgba(68,208,191,.10),transparent 38%),var(--scrim-modal);backdrop-filter:none;
-}
-#ship-hold-modal.open{
-display:flex;
-}
-#ship-hold-box{
-width:min(380px,92vw);display:flex;flex-direction:column;padding:14px;gap:8px;background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 4px 0 rgba(0,0,0,.75);
-}
-#ship-hold-title{
-color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:7px 9px;margin:-2px -2px 2px;font-size:8px;line-height:1.2;letter-spacing:.09em;text-shadow:1px 1px 0 #000;
-}
-.ship-hold-modal-body{
-min-height:180px;max-height:240px;overflow:auto;padding:8px;background:linear-gradient(180deg,rgba(6,26,29,.88),rgba(3,12,15,.96)),repeating-linear-gradient(0deg,rgba(101,228,210,.045)0 1px,transparent 1px 4px),var(--dither);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.14);scrollbar-color:var(--accent-dim)#05090b;
-}
-#ship-hold-compose{
-display:flex;gap:7px;align-items:stretch;
-}
-#ship-hold-capacity{
-flex:1;min-width:0;min-height:44px;display:flex;align-items:center;padding:0 10px;background:linear-gradient(180deg,rgba(14,22,30,.70),rgba(5,9,13,.88)),var(--dither);border:1px solid rgba(122,170,187,.24);box-shadow:inset 1px 1px 0 rgba(255,255,255,.06),inset -1px -1px 0 rgba(0,0,0,.58);color:var(--text-bright);font-size:10px;line-height:1.25;letter-spacing:0;text-transform:none;text-shadow:1px 1px 0 #000;
-}
-.ship-hold-close-control{
-align-self:flex-end;width:auto;min-width:92px;min-height:34px;padding:6px 12px;font-size:8px !important;
-}
-#ship-hold-items .inventory-table{
-margin-top:0;border:0 !important;background:transparent !important;box-shadow:none !important;
-}
-#ship-hold-items .inventory-head{
-background:rgba(8,24,29,.44)!important;border-bottom-color:rgba(116,208,194,.18)!important;
-}
-#ship-hold-items .item-row{
-border-bottom-color:rgba(116,208,194,.14)!important;
-}
-#ship-hold-items .item-row:nth-child(odd){
-background:rgba(255,255,255,.012)!important;
-}
-@media(max-width:360px){
-#ship-hold-box{
-padding:12px;
-}
-.ship-hold-modal-body{
-min-height:160px;max-height:220px;
-}
-.ship-hold-close-control{
-min-width:86px;min-height:32px;padding:5px 10px;
-}
-}
-.drawer-header .btn-icon{
-width:var(--tap-min);min-width:var(--tap-min);padding-left:0 !important;padding-right:0 !important;
-}
-#notif-panel,#mission-panel,#screen-login .section,#screen-login .card,.account-dropdown,.bottom-sheet,#transfer-box,#map-panel{
-background:var(--panel-surface)!important;
-}
-#notif-header,#mission-header{
-background:linear-gradient(180deg,rgba(30,42,51,.96),rgba(12,18,24,.98))!important;
-}
-#notif-list,#mission-body{
-background:linear-gradient(180deg,rgba(5,10,14,.16),rgba(0,0,0,.10));
-}
-.section,.card{
-background-blend-mode:normal !important;
-}
-.planet-hold-card{
-grid-column:1 / -1;
-}
-#planet-hold-modal{
-display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 36%,rgba(68,208,191,.10),transparent 38%),var(--scrim-modal);backdrop-filter:none;
-}
-#planet-hold-modal.open{
-display:flex;
-}
-#planet-hold-box{
-width:min(380px,92vw);display:flex;flex-direction:column;padding:14px;gap:8px;background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 4px 0 rgba(0,0,0,.75);
-}
-#planet-hold-title{
-color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:7px 9px;margin:-2px -2px 2px;font-size:8px;line-height:1.2;letter-spacing:.14em;text-shadow:1px 1px 0 #000;
-}
-.planet-hold-modal-body{
-min-height:180px;max-height:240px;overflow:auto;padding:8px;background:linear-gradient(180deg,rgba(6,26,29,.88),rgba(3,12,15,.96)),repeating-linear-gradient(0deg,rgba(101,228,210,.045)0 1px,transparent 1px 4px),var(--dither);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.14);scrollbar-color:var(--accent-dim)#05090b;
-}
-#planet-hold-compose{
-display:flex;gap:7px;align-items:stretch;
-}
-#planet-hold-total{
-flex:1;min-width:0;min-height:44px;display:flex;align-items:center;padding:0 10px;background:linear-gradient(180deg,rgba(14,22,30,.70),rgba(5,9,13,.88)),var(--dither);border:1px solid rgba(122,170,187,.24);box-shadow:inset 1px 1px 0 rgba(255,255,255,.06),inset -1px -1px 0 rgba(0,0,0,.58);color:var(--text-bright);font-size:10px;line-height:1.25;letter-spacing:0;text-transform:none;text-shadow:1px 1px 0 #000;
-}
-.planet-hold-close-control{
-align-self:flex-end;width:auto;min-width:92px;min-height:34px;padding:6px 12px;font-size:8px !important;
-}
-#planet-hold-items .inventory-table{
-margin-top:0;border:0 !important;background:transparent !important;box-shadow:none !important;
-}
-#planet-hold-items .inventory-head{
-background:rgba(8,24,29,.44)!important;border-bottom-color:rgba(116,208,194,.18)!important;
-}
-#planet-hold-items .item-row{
-border-bottom-color:rgba(116,208,194,.14)!important;
-}
-#planet-hold-items .item-row:nth-child(odd){
-background:rgba(255,255,255,.012)!important;
-}
-@media(max-width:360px){
-#planet-hold-box{
-padding:12px;
-}
-.planet-hold-modal-body{
-min-height:160px;max-height:220px;
-}
-.planet-hold-close-control{
+.dm-close-control,.ship-hold-close-control,.planet-hold-close-control,.rts-modal-close{
 min-width:86px;min-height:32px;padding:5px 10px;
 }
 }
@@ -2205,5 +2077,85 @@ transform:none !important;filter:brightness(1.12);
 color:var(--player-self)!important;
 }
 .leaderboard-table .leaderboard-player-name.text-self::after{
+color:rgba(255,211,106,.62);
+}
+
+/* Top bar username menu: flat like the other top-bar controls */
+#top-bar .account-menu,
+#top-bar #account-btn,
+#top-bar .account-dropdown,
+#top-bar .account-dropdown button{
+  filter:none !important;
+  transform:none !important;
+}
+#top-bar .account-dropdown{
+  background:rgba(5,12,18,.94)!important;
+  border:1px solid rgba(68,208,191,.30)!important;
+  border-radius:0 !important;
+  box-shadow:0 8px 18px rgba(0,0,0,.42)!important;
+}
+#top-bar .account-dropdown button{
+  background:transparent !important;
+  border:0 !important;
+  border-bottom:1px solid rgba(68,208,191,.16)!important;
+  box-shadow:none !important;
+  color:var(--text-muted)!important;
+  text-shadow:none !important;
+}
+#top-bar .account-dropdown button:last-child{
+  border-bottom:0 !important;
+}
+#top-bar .account-dropdown button:hover,
+#top-bar .account-dropdown button:focus-visible{
+  background:rgba(68,208,191,.10)!important;
+  color:var(--text-accent)!important;
+  outline:none !important;
+}
+#top-bar .account-dropdown button:active{
+  transform:none !important;
+  box-shadow:none !important;
+}
+
+/* Sound/music menu state colors: keep flat menu, restore ON/OFF color distinction */
+#top-bar #sound-menu-btn.sound-off,
+#top-bar #music-menu-btn.music-off{
+  color:rgba(255,208,201,.82)!important;
+}
+#top-bar #sound-menu-btn:not(.sound-off),
+#top-bar #music-menu-btn:not(.music-off){
+  color:var(--text-accent)!important;
+}
+#top-bar #sound-menu-btn.sound-off:hover,
+#top-bar #sound-menu-btn.sound-off:focus-visible,
+#top-bar #music-menu-btn.music-off:hover,
+#top-bar #music-menu-btn.music-off:focus-visible{
+  color:rgba(255,232,227,.96)!important;
+}
+#top-bar #sound-menu-btn:not(.sound-off):hover,
+#top-bar #sound-menu-btn:not(.sound-off):focus-visible,
+#top-bar #music-menu-btn:not(.music-off):hover,
+#top-bar #music-menu-btn:not(.music-off):focus-visible{
+  color:var(--text-bright)!important;
+}
+/* Planet owner link: match leaderboard player-name link */
+#planet-command .planet-owner-name-link{
+appearance:none !important;-webkit-appearance:none !important;min-width:0 !important;max-width:100% !important;width:auto !important;height:auto !important;min-height:0 !important;padding:1px 0 !important;margin:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;color:rgba(208,234,248,.92)!important;display:inline-block !important;overflow:hidden !important;text-overflow:ellipsis !important;white-space:nowrap !important;font:inherit !important;font-size:10px !important;font-weight:700 !important;line-height:1.2 !important;letter-spacing:.035em !important;text-align:left !important;text-transform:none !important;text-shadow:1px 1px 0 #000;cursor:pointer;transform:none !important;
+}
+#planet-command .planet-owner-name-link::after{
+content:'›';margin-left:5px;color:rgba(68,208,191,.55);font-size:11px;vertical-align:-0.02em;
+}
+#planet-command .planet-owner-name-link:hover,#planet-command .planet-owner-name-link:focus-visible{
+color:var(--text-accent)!important;outline:none !important;text-decoration:none !important;
+}
+#planet-command .planet-owner-name-link:focus-visible{
+box-shadow:0 1px 0 rgba(68,208,191,.75)!important;
+}
+#planet-command .planet-owner-name-link:active{
+transform:none !important;filter:brightness(1.12);
+}
+#planet-command .planet-owner-name-link.text-self{
+color:var(--player-self)!important;
+}
+#planet-command .planet-owner-name-link.text-self::after{
 color:rgba(255,211,106,.62);
 }

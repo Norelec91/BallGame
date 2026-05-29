@@ -390,15 +390,16 @@ function ensureShipHoldModal() {
 
   modal = document.createElement('div');
   modal.id = 'ship-hold-modal';
+  modal.className = 'rts-modal hold-modal';
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
-    <div id="ship-hold-box" role="dialog" aria-modal="true" aria-labelledby="ship-hold-title">
-      <div id="ship-hold-title">CARGO HOLD</div>
-      <div id="ship-hold-items" class="ship-hold-modal-body"></div>
-      <div id="ship-hold-compose">
-        <div id="ship-hold-capacity" aria-live="polite">Capacity —</div>
+    <div id="ship-hold-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="ship-hold-title">
+      <div id="ship-hold-title" class="rts-modal-title">CARGO HOLD</div>
+      <div id="ship-hold-items" class="rts-modal-body ship-hold-modal-body"></div>
+      <div id="ship-hold-compose" class="rts-modal-compose">
+        <div id="ship-hold-capacity" class="rts-modal-status" aria-live="polite">Capacity —</div>
       </div>
-      <button type="button" class="btn btn-ghost ship-hold-close-control" id="ship-hold-close">CLOSE</button>
+      <button type="button" class="btn btn-ghost rts-modal-close ship-hold-close-control" id="ship-hold-close">CLOSE</button>
     </div>
   `;
   document.body.appendChild(modal);
