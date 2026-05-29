@@ -1,0 +1,134 @@
+"""Ship endpoints."""
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Optional
+
+from api.database import get_db
+from api.endpoints._deps import (
+    delete_or_404, ensure_unique, get_current_player_dep,
+    inventory_response, list_response, or_404, require_admin,
+)
+from api.schemas.ship import (
+    DetectedShipListResponse,
+    DetectedShipResponse,
+    ShipResponse,
+    ShipCreate,
+    ShipUpdate,
+    ShipListResponse,
+)
+from api.services.ship_service import (
+    get_ship_by_id,
+    get_ship_by_name,
+    get_ships_by_owner,
+    get_all_ships,
+    create_ship,
+    update_ship,
+    delete_ship,
+    count_ships,
+)
+from sqlalchemy.orm import Session
+from models import ShipItem
+from repositories.ships import ships_in_orbit_with_tier
+
+router = APIRouter(prefix="/ships", tags=["ships"])
+
+
+@router.get("/", response_model=ShipListResponse)
+def list_ships(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, le=1000),
+    owner_id: Optional[int] = Query(None),
+    node_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+):
+    if owner_id is not None:
+        ships = get_ships_by_owner(db, owner_id)
+        total = len(ships)
+    else:
+        ships = get_all_ships(db, skip=skip, limit=limit, node_id=node_id)
+        total = count_ships(db)
+    return list_response(ShipListResponse, "ships", ships, total)
+
+
+@router.get("/by-name/{name}", response_model=ShipResponse)
+def read_ship_by_name(name: str, db: Session = Depends(get_db)):
+    return or_404(get_ship_by_name(db, name), "Ship not found")
+
+
+@router.get("/{ship_id}/detected-ships", response_model=DetectedShipListResponse)
+def read_detected_ships(
+    ship_id: int,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
+    detected = [
+        DetectedShipResponse(ship=target, tier=tier)
+        for target, tier in ships_in_orbit_with_tier(db, ship)
+    ]
+    return DetectedShipListResponse(ships=detected, count=len(detected))
+
+
+@router.get("/{ship_id}", response_model=ShipResponse)
+def read_ship(ship_id: int, db: Session = Depends(get_db)):
+    return or_404(get_ship_by_id(db, ship_id), "Ship not found")
+
+
+@router.post("/", response_model=ShipResponse, status_code=201)
+def create_new_ship(ship: ShipCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
+    ensure_unique(get_ship_by_name(db, ship.name), "Ship name already exists")
+    return create_ship(db, ship.model_dump())
+
+
+@router.put("/{ship_id}", response_model=ShipResponse)
+def update_existing_ship(
+    ship_id: int,
+    ship_update: ShipUpdate,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
+    update_data = ship_update.model_dump(exclude_unset=True)
+    if "name" in update_data and update_data["name"] != ship.name:
+        ensure_unique(get_ship_by_name(db, update_data["name"]), "Ship name already exists")
+    updated_ship = or_404(update_ship(db, ship_id, update_data), "Ship not found")
+    if "name" in update_data and updated_ship.owner_id:
+        try:
+            from api.sse_bus import publish
+            from api.services.tick_service import _ship_payload
+            from models import Ship as ShipModel
+            payload = _ship_payload(updated_ship)
+            notified = {updated_ship.owner_id}
+            publish(updated_ship.owner_id, "ship", payload)
+            for watcher in db.query(ShipModel).filter(
+                ShipModel.current_node_id == updated_ship.current_node_id,
+                ShipModel.arrival_epoch_seconds == 0,
+                ShipModel.id != updated_ship.id,
+            ).all():
+                if watcher.owner_id and watcher.owner_id not in notified:
+                    publish(watcher.owner_id, "ship", payload)
+                    notified.add(watcher.owner_id)
+        except Exception:
+            pass
+    return updated_ship
+
+
+@router.delete("/{ship_id}", status_code=204)
+def delete_existing_ship(ship_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+    delete_or_404(delete_ship(db, ship_id), "Ship not found")
+    return None
+
+
+@router.get("/{ship_id}/inventory")
+def ship_inventory(
+    ship_id: int,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
+    return inventory_response(db, ShipItem, ShipItem.ship_id, ship_id)

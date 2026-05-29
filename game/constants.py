@@ -1,0 +1,45 @@
+GALAXY_SIZE = 1_000
+GRAPH_CONNECTIONS_PER_NODE = 3
+
+MAX_PLANET_LEVEL = 5
+MAX_SHIP_LEVEL = 6
+MAX_MODULE_BONUS = 6
+
+BIO_COST = 900
+BIO_ENERGY_COST = 100
+TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
+CRAFT_COST_PER_BONUS = 4_000
+SHIP_UPGRADE_BASE_COST = 10_000
+SHIP_UPGRADE_FACTOR = 1.5
+SHIP_REPAIR_COST_PER_HP = 5
+# --- Ball production/storage (base rate + planet stability) ---
+BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
+BALL_CAPACITY_PER_STABILITY = 100_000
+
+# --- Ship energy ---
+SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus
+SHIP_BATTERY_CAPACITY_PER_BONUS = 200 # energy stored per battery module bonus
+MODULE_ENERGY_PER_BONUS = 1           # sensors/cloaking/terraform, per bonus, per second
+ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only while traveling
+
+COMBAT_SCALE = 100
+COMBAT_DEFENSE_WEIGHT = 2
+
+TRAVEL_SECS_PER_UNIT = 30
+DEBUG_TRAVEL_SECS_PER_HOP = 10
+TG_TEXT_LIMIT = 4_096
+
+BALL_COLORS = ["red", "yellow", "orange", "blue", "green", "purple"]
+BALL_COLOR_WEIGHTS = [0.35, 0.25, 0.18, 0.12, 0.07, 0.03]
+CAPITAL_BALL_COLOR = "red"
+
+SLOT_BALL_COLOR = {
+    "generator": "yellow",
+    "battery":   "yellow",
+    "weapon":    "orange",
+    "shields":   "orange",
+    "sensors":   "orange",
+    "cloaking":  "orange",
+    "engine":    "blue",
+    "terraform": "green",
+}

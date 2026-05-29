@@ -1,0 +1,186 @@
+"""Ship action endpoints: move, attack-ship."""
+from dataclasses import asdict
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, field_validator
+
+from api.database import get_db
+from api.endpoints._deps import get_current_player_dep, get_ship_or_404
+from api.services.ship_action_service import (
+    attack_ship,
+    move_ship,
+    recall_ship,
+    repair_ship,
+    upgrade_ship,
+    use_item,
+)
+from game.graph import dijkstra_path
+
+router = APIRouter(prefix="/ships", tags=["ship-actions"])
+
+
+class MoveRequest(BaseModel):
+    destination_node_id: int
+
+
+_VALID_STANCES = {"neutral", "aggressive", "defensive", "evasive"}
+
+
+class AttackShipRequest(BaseModel):
+    target_ship_id: int
+    stance: str = "neutral"
+
+    @field_validator("stance")
+    @classmethod
+    def validate_stance(cls, v: str) -> str:
+        if v not in _VALID_STANCES:
+            raise ValueError(f"stance must be one of {sorted(_VALID_STANCES)}")
+        return v
+
+
+class SetStanceRequest(BaseModel):
+    stance: str
+
+    @field_validator("stance")
+    @classmethod
+    def validate_stance(cls, v: str) -> str:
+        if v not in _VALID_STANCES:
+            raise ValueError(f"stance must be one of {sorted(_VALID_STANCES)}")
+        return v
+
+
+class MoveResponse(BaseModel):
+    destination_node_id: int
+    next_hop_node_id: int
+    hops: int
+    total_weight: int
+    eta_seconds: int
+    total_eta_seconds: int
+    arrival_epoch_seconds: int
+    departure_epoch_seconds: int
+    final_arrival_epoch_seconds: int
+    current_node_id: int = 0
+    path: list[int] = []
+
+
+class AttackShipResponse(BaseModel):
+    attacker_wins: bool
+    winner_id: int
+    loser_id: int
+    fight_rounds: int
+    dmg_to_target: int
+    dmg_to_attacker: int
+    boarded: bool = False
+    board_attacker_wins: bool = False
+    board_fight_rounds: int = 0
+    board_survivors: int = 0
+    board_surviving_garrison: int = 0
+    loot: list = []
+
+
+class ShipUpgradeResponse(BaseModel):
+    level: int
+    hull: int
+    hold: int
+    hp: int
+    cost: int
+    next_cost: Optional[int]
+
+
+class ShipRepairResponse(BaseModel):
+    hp: int
+    hull: int
+    cost: int
+
+
+class RecallResponse(BaseModel):
+    current_node_id: int
+    next_hop_node_id: Optional[int]
+    destination_node_id: Optional[int]
+    departure_epoch_seconds: int
+    arrival_epoch_seconds: int
+    final_arrival_epoch_seconds: int
+
+
+class UseItemRequest(BaseModel):
+    item_id: int
+
+
+class UseItemResponse(BaseModel):
+    message: str
+
+
+def _require_ship_owner(ship, current_player):
+    if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
+
+
+@router.post("/{ship_id}/move", response_model=MoveResponse)
+def move(ship_id: int, body: MoveRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    debug = getattr(current_player, 'debug_mode', False)
+    result = move_ship(db, ship, body.destination_node_id, debug=debug)
+    return asdict(result)
+
+
+@router.post("/{ship_id}/set-stance")
+def set_stance(ship_id: int, body: SetStanceRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    ship.stance = body.stance
+    db.commit()
+    return {"stance": ship.stance}
+
+
+@router.post("/{ship_id}/attack-ship", response_model=AttackShipResponse)
+def attack(ship_id: int, body: AttackShipRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    result = attack_ship(db, ship, body.target_ship_id, body.stance)
+    return asdict(result)
+
+
+@router.post("/{ship_id}/upgrade", response_model=ShipUpgradeResponse)
+def upgrade(ship_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    debug = getattr(current_player, 'debug_mode', False)
+    result = upgrade_ship(db, ship, debug=debug)
+    return asdict(result)
+
+
+@router.post("/{ship_id}/repair", response_model=ShipRepairResponse)
+def repair(ship_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    debug = getattr(current_player, 'debug_mode', False)
+    result = repair_ship(db, ship, debug=debug)
+    return asdict(result)
+
+
+@router.get("/{ship_id}/path/{to_node_id}")
+def get_path(ship_id: int, to_node_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    if not ship.current_node_id:
+        return {"path": []}
+    path = dijkstra_path(db, ship.current_node_id, to_node_id)
+    return {"path": path or []}
+
+
+@router.post("/{ship_id}/recall", response_model=RecallResponse)
+def do_recall(ship_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    result = recall_ship(db, ship)
+    return asdict(result)
+
+
+@router.post("/{ship_id}/use-item", response_model=UseItemResponse)
+def do_use_item(ship_id: int, body: UseItemRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    result = use_item(db, ship, body.item_id)
+    return asdict(result)

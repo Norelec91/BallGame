@@ -1,0 +1,32 @@
+from typing import List
+
+from pydantic import BaseModel
+
+
+class DirectMessageResponse(BaseModel):
+    id: int
+    sender_id: int
+    sender_username: str
+    recipient_id: int
+    text: str
+    created_at: int
+
+    @classmethod
+    def from_msg(cls, msg) -> "DirectMessageResponse":
+        return cls(
+            id=msg.id,
+            sender_id=msg.sender_id,
+            sender_username=msg.sender.username if msg.sender else "?",
+            recipient_id=msg.recipient_id,
+            text=msg.text,
+            created_at=msg.created_at,
+        )
+
+
+class ConversationResponse(BaseModel):
+    messages: List[DirectMessageResponse]
+    count: int
+
+
+class DmSendRequest(BaseModel):
+    text: str

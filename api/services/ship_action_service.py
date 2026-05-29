@@ -1,0 +1,464 @@
+"""Ship action service: move, attack-ship, upgrade, repair."""
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+
+from fastapi import HTTPException
+
+from game.combat import resolve_ship_duel
+from game.constants import (
+    DEBUG_TRAVEL_SECS_PER_HOP,
+    MAX_SHIP_LEVEL,
+    SHIP_REPAIR_COST_PER_HP,
+    TRAVEL_SECS_PER_UNIT,
+)
+from game.economy import (
+    apply_ship_upgrade,
+    effective_attack,
+    effective_cloaking,
+    effective_defense,
+    engine_speed,
+    ship_powered,
+    ship_upgrade_cost,
+)
+from game.graph import dijkstra_path, edge_weight
+from models import Planet, Player, Ship, ShipItem, SpaceNode
+from repositories.inventory import adjust_ship_item, loot_ship_hold, pay_planet_balls, pay_ship_balls, planet_balls, ship_item_qty
+from repositories.items import find_or_create_balls_item
+from repositories.notifications import add_notification
+from repositories.players import player_by_id
+from repositories.ships import orbit_planet, used_hold
+from api.notification_messages import (
+    ship_attack_report,
+    ship_attacked_notice,
+    ship_boarded_notice,
+)
+from api.services.combat_helpers import require_ready_to_fight
+
+
+@dataclass
+class MoveResult:
+    destination_node_id: int
+    next_hop_node_id: int
+    hops: int
+    total_weight: int
+    eta_seconds: int
+    total_eta_seconds: int
+    arrival_epoch_seconds: int
+    departure_epoch_seconds: int
+    final_arrival_epoch_seconds: int
+    current_node_id: int = 0
+    path: list = field(default_factory=list)
+
+
+@dataclass
+class AttackShipResult:
+    winner_id: int
+    loser_id: int
+    fight_rounds: int
+    dmg_to_target: int
+    dmg_to_attacker: int
+    attacker_wins: bool
+    boarded: bool = False
+    board_attacker_wins: bool = False
+    board_fight_rounds: int = 0
+    board_survivors: int = 0
+    board_surviving_garrison: int = 0
+    loot: list = field(default_factory=list)
+
+
+@dataclass
+class ShipUpgradeResult:
+    level: int
+    hull: int
+    hold: int
+    hp: int
+    cost: int
+    next_cost: Optional[int]
+
+
+@dataclass
+class ShipRepairResult:
+    hp: int
+    hull: int
+    cost: int
+
+
+
+@dataclass
+class UseItemResult:
+    message: str
+
+
+@dataclass
+class RecallResult:
+    current_node_id: int
+    next_hop_node_id: Optional[int]
+    destination_node_id: Optional[int]
+    departure_epoch_seconds: int
+    arrival_epoch_seconds: int
+    final_arrival_epoch_seconds: int
+
+
+def _own_planet_in_orbit(db, ship: Ship) -> Planet:
+    """Return the planet the ship orbits, requiring it to be owned by the ship's owner."""
+    if ship.arrival_epoch_seconds != 0:
+        raise HTTPException(status_code=400, detail="Cannot act while traveling")
+    planet = orbit_planet(db, ship)
+    if planet is None or planet.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail="Ship must orbit one of its owner's planets")
+    return planet
+
+
+def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = None) -> MoveResult:
+    """Turn the ship around mid-hop, sending it back to its departure node.
+
+    Sets departure_epoch_seconds to a past value so the frontend animation
+    lerp(next_hop→current) places the ship at the correct visual position at `now`.
+    If final_destination_id differs from the hop origin, the ship will continue
+    from the origin toward final_destination_id once it arrives there.
+    Returns the authoritative server path so the frontend needs no Dijkstra.
+    """
+    hop_duration = max(1, ship.arrival_epoch_seconds - ship.departure_epoch_seconds)
+    elapsed = now - ship.departure_epoch_seconds
+    f = max(0.0, min(1.0, elapsed / hop_duration))
+
+    origin_id = ship.current_node_id
+    midpoint_id = ship.next_hop_node_id
+    final_dest_id = final_destination_id if final_destination_id is not None else origin_id
+
+    if f < 0.01:
+        ship.arrival_epoch_seconds = 0
+        ship.final_arrival_epoch_seconds = 0
+        ship.next_hop_node_id = None
+        ship.destination_node_id = final_dest_id
+        if final_dest_id == origin_id:
+            server_path = [origin_id]
+        else:
+            server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
+        return MoveResult(final_dest_id, origin_id, 0, 0, 0, 0, 0, ship.departure_epoch_seconds, 0,
+                          current_node_id=origin_id, path=server_path)
+
+    return_duration = max(1, int(f * hop_duration))
+    new_departure = now - int((1.0 - f) * return_duration)
+    new_arrival = now + int(f * return_duration)
+
+    ship.current_node_id = midpoint_id
+    ship.next_hop_node_id = origin_id
+    ship.destination_node_id = final_dest_id
+    ship.departure_epoch_seconds = new_departure
+    ship.arrival_epoch_seconds = new_arrival
+    ship.final_arrival_epoch_seconds = new_arrival
+
+    if final_dest_id == origin_id:
+        server_path = [midpoint_id, origin_id]
+    else:
+        rest = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
+        server_path = [midpoint_id] + rest
+
+    return MoveResult(
+        destination_node_id=final_dest_id,
+        next_hop_node_id=origin_id,
+        hops=1,
+        total_weight=0,
+        eta_seconds=return_duration,
+        total_eta_seconds=return_duration,
+        arrival_epoch_seconds=new_arrival,
+        departure_epoch_seconds=new_departure,
+        final_arrival_epoch_seconds=new_arrival,
+        current_node_id=midpoint_id,
+        path=server_path,
+    )
+
+
+def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> MoveResult:
+    dest_node = db.get(SpaceNode, destination_node_id)
+    if dest_node is None:
+        raise HTTPException(status_code=404, detail="Destination node not found")
+
+    speed = engine_speed(db, ship)
+    if speed == 0:
+        raise HTTPException(status_code=400, detail="Ship has no engine")
+
+    if not debug and not ship_powered(db, ship):
+        raise HTTPException(status_code=400, detail="Insufficient energy to travel")
+
+    current_node_id = ship.current_node_id
+    if current_node_id is None:
+        raise HTTPException(status_code=400, detail="Ship has no current position")
+
+    now = int(time.time())
+
+    # Mid-flight: the ship is visually between current_node and next_hop.
+    # Always reverse the current hop so the ship returns to current_node_id
+    # without teleporting. If the desired destination is not current_node_id,
+    # the tick re-routes from current_node_id toward the destination once the
+    # ship arrives back there.
+    if ship.arrival_epoch_seconds != 0 and ship.next_hop_node_id is not None:
+        if destination_node_id != current_node_id:
+            path_check = dijkstra_path(db, current_node_id, destination_node_id)
+            if path_check is None:
+                raise HTTPException(status_code=422, detail="No path exists to the destination node")
+        return _reverse_current_hop(db, ship, now, final_destination_id=destination_node_id)
+
+    # Not traveling: cancel if already at destination.
+    if current_node_id == destination_node_id:
+        ship.arrival_epoch_seconds = 0
+        ship.destination_node_id = destination_node_id
+        ship.next_hop_node_id = None
+        ship.departure_epoch_seconds = 0
+        ship.final_arrival_epoch_seconds = 0
+        return MoveResult(destination_node_id, destination_node_id, 0, 0, 0, 0, 0, 0, 0,
+                          current_node_id=current_node_id, path=[current_node_id])
+
+    path = dijkstra_path(db, current_node_id, destination_node_id)
+    if path is None:
+        raise HTTPException(status_code=422, detail="No path exists to the destination node")
+
+    next_hop_id = path[1]
+    hop_weight = edge_weight(db, current_node_id, next_hop_id) or 1
+    eta_sec = DEBUG_TRAVEL_SECS_PER_HOP if debug else max(1, hop_weight * TRAVEL_SECS_PER_UNIT // speed)
+
+    hops = len(path) - 1
+    total_weight = sum(
+        edge_weight(db, path[i], path[i + 1]) or 1
+        for i in range(hops)
+    )
+    total_eta_sec = DEBUG_TRAVEL_SECS_PER_HOP * hops if debug else sum(
+        max(1, (edge_weight(db, path[i], path[i + 1]) or 1) * TRAVEL_SECS_PER_UNIT // speed)
+        for i in range(hops)
+    )
+
+    ship.destination_node_id = destination_node_id
+    ship.next_hop_node_id = next_hop_id
+    ship.departure_epoch_seconds = now
+    ship.arrival_epoch_seconds = now + eta_sec
+    ship.final_arrival_epoch_seconds = now + total_eta_sec
+
+    return MoveResult(
+        destination_node_id,
+        next_hop_id,
+        hops,
+        total_weight,
+        eta_sec,
+        total_eta_sec,
+        ship.arrival_epoch_seconds,
+        now,
+        ship.final_arrival_epoch_seconds,
+        current_node_id=current_node_id,
+        path=path,
+    )
+
+
+def _require_target_ship(db, ship: Ship, target_ship_id: int, verb: str) -> Ship:
+    target = db.get(Ship, target_ship_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Target ship not found")
+    if target.owner_id == ship.owner_id:
+        raise HTTPException(status_code=400, detail=f"Cannot {verb} own ship")
+    if target.current_node_id != ship.current_node_id:
+        raise HTTPException(status_code=400, detail="Target ship is not at the same position")
+    if target.arrival_epoch_seconds != 0:
+        raise HTTPException(status_code=400, detail="Target ship is traveling")
+    return target
+
+
+def _execute_boarding(db, ship: Ship, target: Ship) -> list:
+    """Loot a disabled target ship. Returns loot list."""
+    loot = [
+        {"item_name": item.name, "quantity": quantity}
+        for item, _, quantity in loot_ship_hold(db, ship, target)
+    ]
+    attacker_owner = db.get(Player, ship.owner_id)
+    if target.owner_id is not None:
+        attacker_name = attacker_owner.username if attacker_owner else "an enemy"
+        add_notification(
+            db, target.owner_id, ship_boarded_notice(target.name, attacker_name, True)
+        )
+    return loot
+
+
+def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral") -> AttackShipResult:
+    require_ready_to_fight(ship, "attack")
+    if effective_attack(db, ship) == 0:
+        raise HTTPException(status_code=400, detail="Ship has no weapon")
+    target = _require_target_ship(db, ship, target_ship_id, "attack")
+
+    # Already disabled — skip duel and go straight to boarding
+    if target.hp <= 1:
+        loot = _execute_boarding(db, ship, target)
+        try:
+            from api.sse_bus import publish
+            from api.services.tick_service import _ship_payload
+            publish(ship.owner_id, "ship", _ship_payload(ship))
+            if target.owner_id is not None:
+                publish(target.owner_id, "ship", _ship_payload(target))
+        except Exception:
+            pass
+        return AttackShipResult(
+            winner_id=ship.id,
+            loser_id=target.id,
+            fight_rounds=0,
+            dmg_to_target=0,
+            dmg_to_attacker=0,
+            attacker_wins=True,
+            boarded=True,
+            board_attacker_wins=True,
+            board_fight_rounds=0,
+            board_survivors=0,
+            board_surviving_garrison=0,
+            loot=loot,
+        )
+
+    att_atk = effective_attack(db, ship)
+    att_def = effective_defense(db, ship)
+    def_atk = effective_attack(db, target)
+    def_def = effective_defense(db, target)
+    def_stance = getattr(target, "stance", "neutral") or "neutral"
+    result = resolve_ship_duel(ship, target, att_atk, att_def, def_atk, def_def,
+                               att_stance=att_stance, def_stance=def_stance)
+    attacker_wins = result.winner.id == ship.id
+
+    add_notification(
+        db,
+        ship.owner_id,
+        ship_attack_report(
+            target.name,
+            attacker_wins,
+            result.fight_rounds,
+            result.dmg_to_target,
+            result.dmg_to_attacker,
+            ship.hp,
+            ship.hull,
+            target.hp,
+            target.hull,
+            att_stance,
+        ),
+        push=False,
+        toast=False,
+    )
+    if target.owner_id is not None:
+        add_notification(
+            db, target.owner_id, ship_attacked_notice(target.name, ship.name, attacker_wins)
+        )
+
+    boarded = False
+    loot = []
+    if attacker_wins and target.hp <= 1:
+        loot = _execute_boarding(db, ship, target)
+        boarded = True
+
+    try:
+        from api.sse_bus import publish
+        from api.services.tick_service import _ship_payload
+        publish(ship.owner_id, "ship", _ship_payload(ship))
+        if target.owner_id is not None:
+            publish(target.owner_id, "ship", _ship_payload(target))
+    except Exception:
+        pass
+    return AttackShipResult(
+        winner_id=result.winner.id,
+        loser_id=result.loser.id,
+        fight_rounds=result.fight_rounds,
+        dmg_to_target=result.dmg_to_target,
+        dmg_to_attacker=result.dmg_to_attacker,
+        attacker_wins=attacker_wins,
+        boarded=boarded,
+        board_attacker_wins=boarded,
+        board_fight_rounds=0,
+        board_survivors=0,
+        board_surviving_garrison=0,
+        loot=loot,
+    )
+
+
+def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
+    """Raise the ship one level, paying from the ship hold."""
+    if ship.level >= MAX_SHIP_LEVEL:
+        raise HTTPException(status_code=400, detail=f"Ship already at max level {MAX_SHIP_LEVEL}")
+
+    cost = ship_upgrade_cost(ship.level)
+    if not debug and not pay_ship_balls(db, ship, cost):
+        raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
+
+    apply_ship_upgrade(ship)
+    if ship.owner_id:
+        try:
+            from api.sse_bus import publish
+            publish(ship.owner_id, "ship", _ship_payload(ship))
+        except Exception:
+            pass
+    next_cost = ship_upgrade_cost(ship.level) if ship.level < MAX_SHIP_LEVEL else None
+    return ShipUpgradeResult(
+        level=ship.level,
+        hull=ship.hull,
+        hold=ship.hold,
+        hp=ship.hp,
+        cost=cost,
+        next_cost=next_cost,
+    )
+
+
+def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
+    """Restore the ship to full HP, paying from the ship hold."""
+    if ship.hp >= ship.hull:
+        raise HTTPException(status_code=400, detail="Ship is already at full HP")
+
+    missing = ship.hull - ship.hp
+    cost = missing * SHIP_REPAIR_COST_PER_HP
+    if not debug and not pay_ship_balls(db, ship, cost):
+        raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
+
+    ship.hp = ship.hull
+    if ship.owner_id:
+        try:
+            from api.sse_bus import publish
+            publish(ship.owner_id, "ship", _ship_payload(ship))
+        except Exception:
+            pass
+    return ShipRepairResult(hp=ship.hp, hull=ship.hull, cost=cost)
+
+
+def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
+    from models import Item as ItemModel
+    item = db.get(ItemModel, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+    if not item.usable:
+        raise HTTPException(status_code=400, detail="Item is not usable")
+    si = db.query(ShipItem).filter(ShipItem.ship_id == ship.id, ShipItem.item_id == item_id).first()
+    if si is None or si.quantity <= 0:
+        raise HTTPException(status_code=400, detail="Item not in ship hold")
+    add_notification(db, ship.owner_id, "Hello, world!", push=False)
+    return UseItemResult(message="Hello, world!")
+
+
+def recall_ship(db, ship: Ship) -> RecallResult:
+    """Reverse a traveling ship's current hop, sending it back toward its departure node."""
+    if ship.arrival_epoch_seconds == 0:
+        raise HTTPException(status_code=400, detail="Ship is not traveling")
+    if ship.next_hop_node_id is None or ship.next_hop_node_id == ship.current_node_id:
+        ship.arrival_epoch_seconds = 0
+        ship.final_arrival_epoch_seconds = 0
+        ship.next_hop_node_id = None
+        ship.destination_node_id = ship.current_node_id
+        return RecallResult(
+            current_node_id=ship.current_node_id,
+            next_hop_node_id=None,
+            destination_node_id=ship.current_node_id,
+            departure_epoch_seconds=0,
+            arrival_epoch_seconds=0,
+            final_arrival_epoch_seconds=0,
+        )
+    now = int(time.time())
+    _reverse_current_hop(db, ship, now, final_destination_id=ship.current_node_id)
+    return RecallResult(
+        current_node_id=ship.current_node_id,
+        next_hop_node_id=ship.next_hop_node_id,
+        destination_node_id=ship.destination_node_id,
+        departure_epoch_seconds=ship.departure_epoch_seconds,
+        arrival_epoch_seconds=ship.arrival_epoch_seconds,
+        final_arrival_epoch_seconds=ship.final_arrival_epoch_seconds,
+    )
+
+

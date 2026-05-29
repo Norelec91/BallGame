@@ -1,0 +1,450 @@
+"""Planet action service: terraform, load/unload items, attack, invade,
+colonization, and bio purchases."""
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+from fastapi import HTTPException
+
+from game.biology import (
+    BIO_ATTRS,
+    add_bio_to_planet,
+    apply_terraform_steps,
+    bio_prerequisite_error,
+    find_bio_on_planet,
+    recalculate_stability,
+)
+from game.constants import BIO_ENERGY_COST, TERRAFORM_ENERGY_COST
+from game.economy import ship_powered
+from game.planets import calculate_level, initialize_colonized_planet
+from models import Item, Planet, Player, Ship
+from repositories.inventory import (
+    adjust_planet_item,
+    adjust_ship_item,
+    planet_item_qty,
+    ship_item_qty,
+)
+from repositories.items import item_by_name
+from repositories.notifications import add_notification
+from repositories.ships import defender_ship_in_orbit, orbit_planet, used_hold
+from api.notification_messages import (
+    ascension_changed_notice,
+    planet_invaded_notice,
+    terraform_attacked_notice,
+)
+from api.services.combat_helpers import require_ready_to_fight
+
+
+@dataclass
+class TerraformResult:
+    attribute: str
+    new_value: int
+    old_level: int
+    new_level: int
+    stability_dropped: bool
+    new_stability: int
+    steps_done: int
+
+
+@dataclass
+class LoadUnloadResult:
+    item_id: int
+    item_name: str
+    quantity_moved: int
+    planet_qty_after: int
+    ship_qty_after: int
+
+
+@dataclass
+class InvadePlanetResult:
+    new_owner_id: Optional[int]
+
+
+@dataclass
+class InvadePlanetPreview:
+    can_invade: bool
+    blocker: Optional[str]
+    defender_ship_name: Optional[str]
+
+
+def _apply_ascension(db, player_id: int, delta: int) -> None:
+    if delta == 0:
+        return
+    actor = db.get(Player, player_id)
+    if actor is not None:
+        actor.ascension = (actor.ascension or 0) + delta
+        add_notification(db, player_id, ascension_changed_notice(delta))
+        try:
+            from api.sse_bus import publish
+            publish(player_id, "player", {"id": player_id, "ascension": actor.ascension})
+        except Exception:
+            pass
+
+
+def _planet_name(planet: Planet) -> str:
+    return planet.node.name if planet.node is not None else f"Planet {planet.id}"
+
+
+def _get_ship_at_planet(db, ship: Ship, planet: Planet):
+    if ship.arrival_epoch_seconds != 0:
+        raise HTTPException(status_code=400, detail="Cannot act while traveling")
+    actual_planet = orbit_planet(db, ship)
+    if actual_planet is None or actual_planet.id != planet.id:
+        raise HTTPException(status_code=400, detail="Ship is not orbiting this planet")
+
+
+def _require_no_defender(db, planet: Planet, verb: str) -> None:
+    defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id)
+    if defender is not None:
+        raise HTTPException(status_code=400, detail=f"Defender ship '{defender.name}' blocks {verb}")
+
+
+def terraform(
+    db,
+    ship: Ship,
+    planet: Planet,
+    attribute: str,
+    increase: bool,
+    steps: int = 1,
+    debug: bool = False,
+) -> TerraformResult:
+    if attribute not in ("atmosphere", "temperature"):
+        raise HTTPException(status_code=400, detail="attribute must be 'atmosphere' or 'temperature'")
+    if steps < 1:
+        steps = 1
+
+    _get_ship_at_planet(db, ship, planet)
+
+    if ship.terraform_id is None:
+        raise HTTPException(status_code=400, detail="Ship has no terraform module")
+    if not ship_powered(db, ship):
+        raise HTTPException(status_code=400, detail="Insufficient energy to terraform")
+    cost = TERRAFORM_ENERGY_COST * steps
+    if not debug:
+        if (ship.energy or 0) < cost:
+            raise HTTPException(status_code=400, detail=f"Not enough energy (need {cost})")
+        ship.energy -= cost
+    if planet.is_capital and planet.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail="Cannot terraform enemy capital")
+    if planet.owner_id is not None and planet.owner_id != ship.owner_id:
+        defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id)
+        if defender is not None:
+            raise HTTPException(status_code=400, detail=f"Defender ship {defender.name} blocks terraforming")
+
+    old_stability = planet.stability
+    old_bio_count = planet.grass + planet.plants + planet.trees + planet.herbivores + planet.carnivores
+
+    result = apply_terraform_steps(planet, attribute, increase, steps)
+    if result["steps_done"] == 0:
+        limit = 100 if increase else 0
+        raise HTTPException(status_code=400, detail=f"Already at limit {limit}")
+
+    if planet.owner_id is not None and planet.owner_id != ship.owner_id:
+        if result["new_level"] != result["old_level"] or result["stability_dropped"]:
+            add_notification(
+                db,
+                planet.owner_id,
+                terraform_attacked_notice(
+                    _planet_name(planet),
+                    result["old_level"],
+                    result["new_level"],
+                    result["stability_dropped"],
+                    result["new_stability"],
+                ),
+            )
+
+    new_bio_count = planet.grass + planet.plants + planet.trees + planet.herbivores + planet.carnivores
+    _apply_ascension(db, ship.owner_id, result["new_level"] - result["old_level"])
+    _apply_ascension(db, ship.owner_id, result["new_stability"] - old_stability)
+    _apply_ascension(db, ship.owner_id, new_bio_count - old_bio_count)
+
+    if planet.owner_id is not None:
+        try:
+            from api.sse_bus import publish
+            from api.services.tick_service import _planet_payload
+            publish(planet.owner_id, "planet", _planet_payload(planet))
+        except Exception:
+            pass
+
+    return TerraformResult(
+        attribute=attribute,
+        new_value=getattr(planet, attribute),
+        old_level=result["old_level"],
+        new_level=result["new_level"],
+        stability_dropped=result["stability_dropped"],
+        new_stability=result["new_stability"],
+        steps_done=result["steps_done"],
+    )
+
+
+def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, *, to_ship: bool) -> LoadUnloadResult:
+    if quantity <= 0:
+        raise HTTPException(status_code=400, detail="quantity must be positive")
+
+    _get_ship_at_planet(db, ship, planet)
+
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    source_qty = planet_item_qty(db, planet, item) if to_ship else ship_item_qty(db, ship, item)
+    source_name = "Planet" if to_ship else "Ship"
+    if source_qty < quantity:
+        raise HTTPException(status_code=400, detail=f"{source_name} only has {source_qty} of this item")
+
+    if to_ship:
+        free_hold = ship.hold - used_hold(db, ship)
+        if quantity > free_hold:
+            raise HTTPException(status_code=400, detail=f"Only {free_hold} hold space available")
+        adjust_planet_item(db, planet, item, -quantity)
+        adjust_ship_item(db, ship, item, quantity)
+    else:
+        adjust_ship_item(db, ship, item, -quantity)
+        adjust_planet_item(db, planet, item, quantity)
+
+    return LoadUnloadResult(
+        item_id=item_id,
+        item_name=item.name,
+        quantity_moved=quantity,
+        planet_qty_after=planet_item_qty(db, planet, item),
+        ship_qty_after=ship_item_qty(db, ship, item),
+    )
+
+
+def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> LoadUnloadResult:
+    """Move items from planet to ship hold."""
+    return _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
+
+
+def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> LoadUnloadResult:
+    """Move items from ship hold to planet."""
+    return _transfer_item(db, ship, planet, item_id, quantity, to_ship=False)
+
+
+def preview_invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetPreview:
+    actual_planet = None if ship.arrival_epoch_seconds != 0 else orbit_planet(db, ship)
+    in_orbit = actual_planet is not None and actual_planet.id == planet.id
+    defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id) if in_orbit and planet.owner_id else None
+
+    blocker = None
+    if ship.arrival_epoch_seconds != 0:
+        blocker = "Cannot invade while traveling"
+    elif ship.hp <= 1:
+        blocker = "Ship is too damaged to invade"
+    elif not in_orbit:
+        blocker = "Move ship into orbit"
+    elif planet.owner_id is None:
+        blocker = "Colonize unclaimed planet"
+    elif planet.owner_id == ship.owner_id:
+        blocker = "Your planet"
+    elif planet.is_capital:
+        blocker = "Enemy capital"
+    elif defender is not None:
+        blocker = f"Defender ship '{defender.name}' in orbit"
+
+    return InvadePlanetPreview(
+        can_invade=blocker is None,
+        blocker=blocker,
+        defender_ship_name=defender.name if defender is not None else None,
+    )
+
+
+def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
+    require_ready_to_fight(ship, "invade")
+    _get_ship_at_planet(db, ship, planet)
+
+    if planet.owner_id is None:
+        raise HTTPException(status_code=400, detail="Planet is unclaimed — colonize it instead")
+    if planet.owner_id == ship.owner_id:
+        raise HTTPException(status_code=400, detail="Cannot invade own planet")
+    if planet.is_capital:
+        raise HTTPException(status_code=400, detail="Cannot invade enemy capital")
+    _require_no_defender(db, planet, "invasion")
+
+    attacker = db.get(Player, ship.owner_id)
+    old_owner_id = planet.owner_id
+    planet.owner_id = ship.owner_id
+    planet.last_mine_check = int(time.time())
+
+    if old_owner_id is not None:
+        attacker_name = attacker.username if attacker else "an enemy"
+        add_notification(
+            db, old_owner_id, planet_invaded_notice(_planet_name(planet), attacker_name, True)
+        )
+
+    try:
+        from api.sse_bus import publish, broadcast
+        from api.services.tick_service import _planet_payload
+        from models import Ship as ShipModel
+        payload = _planet_payload(planet)
+        notified = {ship.owner_id}
+        publish(ship.owner_id, "planet", payload)
+        if old_owner_id is not None and old_owner_id not in notified:
+            publish(old_owner_id, "planet", payload)
+            notified.add(old_owner_id)
+        for watcher in db.query(ShipModel).filter(
+            ShipModel.current_node_id == planet.node_id,
+            ShipModel.arrival_epoch_seconds == 0,
+            ShipModel.id != ship.id,
+        ).all():
+            if watcher.owner_id and watcher.owner_id not in notified:
+                publish(watcher.owner_id, "planet", payload)
+                notified.add(watcher.owner_id)
+        broadcast("galaxy_updated", {})
+    except Exception:
+        pass
+
+    return InvadePlanetResult(new_owner_id=planet.owner_id)
+
+
+@dataclass
+class ColonizeResult:
+    planet_id: int
+    name: str
+    level: int
+    node_id: int
+    node_x: int
+    node_y: int
+    node_z: int
+
+
+@dataclass
+class BuyBioResult:
+    bio_type: str
+    name: str
+    count: int
+    limit: int
+    old_stability: int
+    new_stability: int
+
+
+def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False) -> ColonizeResult:
+    """Claim an unowned planet the ship is orbiting."""
+    if ship.arrival_epoch_seconds != 0:
+        raise HTTPException(status_code=400, detail="Cannot colonize while traveling")
+    actual_planet = orbit_planet(db, ship)
+    if actual_planet is None or actual_planet.id != planet.id:
+        raise HTTPException(status_code=400, detail="Ship is not orbiting this planet")
+    planet = db.query(Planet).filter(Planet.id == planet.id).with_for_update().first()
+    if planet is None or planet.owner_id is not None:
+        raise HTTPException(status_code=400, detail="Planet is already owned")
+
+    name = (name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Planet name is required")
+    from models import SpaceNode
+    existing_node = db.query(SpaceNode).filter(
+        SpaceNode.name == name, SpaceNode.id != planet.node_id
+    ).first()
+    if existing_node is not None:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
+
+    initialize_colonized_planet(planet, ship.owner_id, name, int(time.time()))
+    node = planet.node
+
+    try:
+        from api.sse_bus import publish, broadcast
+        from api.services.tick_service import _planet_payload
+        from models import Ship as ShipModel
+        payload = _planet_payload(planet)
+        notified = {ship.owner_id}
+        publish(ship.owner_id, "planet", payload)
+        for watcher in db.query(ShipModel).filter(
+            ShipModel.current_node_id == planet.node_id,
+            ShipModel.arrival_epoch_seconds == 0,
+            ShipModel.id != ship.id,
+        ).all():
+            if watcher.owner_id and watcher.owner_id not in notified:
+                publish(watcher.owner_id, "planet", payload)
+                notified.add(watcher.owner_id)
+        broadcast("galaxy_updated", {})
+    except Exception:
+        pass
+
+    return ColonizeResult(
+        planet_id=planet.id,
+        name=node.name,
+        level=planet.level,
+        node_id=node.id,
+        node_x=node.x,
+        node_y=node.y,
+        node_z=node.z,
+    )
+
+
+def _generated_bio_name(db, planet: Planet, bio_type: str, next_count: int) -> str:
+    prefix = BIO_ATTRS[bio_type][2]
+    base = f"{prefix} {planet.id}-{next_count}"
+    name = base
+    suffix = 2
+    while find_bio_on_planet(planet, name) is not None or item_by_name(db, name) is not None:
+        name = f"{base}-{suffix}"
+        suffix += 1
+    return name
+
+
+def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] = None, debug: bool = False) -> BuyBioResult:
+    """Buy a flora/fauna species for a planet, consuming energy from the ship."""
+    _get_ship_at_planet(db, ship, planet)
+    if ship.terraform_id is None:
+        raise HTTPException(status_code=400, detail="Ship has no terraform module")
+    if not ship_powered(db, ship):
+        raise HTTPException(status_code=400, detail="Insufficient energy to terraform")
+    if planet.is_capital and planet.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail="Cannot buy bios on enemy capital")
+    if planet.owner_id is not None and planet.owner_id != ship.owner_id:
+        defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id)
+        if defender is not None:
+            raise HTTPException(status_code=400, detail=f"Defender ship '{defender.name}' blocks bio purchase")
+    if bio_type not in BIO_ATTRS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown bio type '{bio_type}'; expected one of {sorted(BIO_ATTRS)}",
+        )
+
+    err = bio_prerequisite_error(planet, bio_type)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+
+    count_attr = BIO_ATTRS[bio_type][0]
+    current = getattr(planet, count_attr)
+    limit = calculate_level(planet.atmosphere, planet.temperature)
+    if current >= limit:
+        raise HTTPException(status_code=400, detail=f"Bio limit reached for planet level {limit}")
+
+    name = (name or "").strip() or _generated_bio_name(db, planet, bio_type, current + 1)
+    if find_bio_on_planet(planet, name) is not None:
+        raise HTTPException(status_code=400, detail=f"'{name}' already exists on this planet")
+    if item_by_name(db, name) is not None:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
+
+    if not debug:
+        if (ship.energy or 0) < BIO_ENERGY_COST:
+            raise HTTPException(status_code=400, detail=f"Not enough energy (need {BIO_ENERGY_COST})")
+        ship.energy -= BIO_ENERGY_COST
+
+    bio_item = Item(name=name, type=bio_type, ship_slot=None, bonus=0, cost=0, owner_id=None)
+    db.add(bio_item)
+    db.flush()
+    add_bio_to_planet(planet, bio_type, name)
+    old_stability, new_stability = recalculate_stability(planet)
+
+    _apply_ascension(db, ship.owner_id, 1)
+    _apply_ascension(db, ship.owner_id, new_stability - old_stability)
+
+    if planet.owner_id is not None:
+        try:
+            from api.sse_bus import publish
+            from api.services.tick_service import _planet_payload
+            publish(planet.owner_id, "planet", _planet_payload(planet))
+        except Exception:
+            pass
+
+    return BuyBioResult(
+        bio_type=bio_type,
+        name=name,
+        count=current + 1,
+        limit=limit,
+        old_stability=old_stability,
+        new_stability=new_stability,
+    )

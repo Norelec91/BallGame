@@ -1,0 +1,122 @@
+"""FastAPI microservice entry point."""
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
+
+
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
+from api.endpoints import players, planets, ships, items, nodes
+from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions
+from api.endpoints import chat as chat_ep
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: create tables if needed
+    import asyncio
+    from database import create_tables
+    from api.scheduler import start_scheduler
+    from api.services.tick_service import reset_timestamps
+    from api.sse_bus import set_loop
+    from game.galaxy_generation import ensure_planets_available, ensure_asteroids_available
+
+    set_loop(asyncio.get_running_loop())
+    create_tables()
+    logger.info("Database tables ready")
+    reset_timestamps()
+    ensure_planets_available(min_unassigned=10)
+    ensure_asteroids_available(target=5)
+    logger.info("Galaxy ready")
+    tick_task = start_scheduler()
+    logger.info("Background tick scheduler started")
+    yield
+    # Shutdown
+    tick_task.cancel()
+    logger.info("Shutting down API")
+
+
+app = FastAPI(
+    title="Ball Game API",
+    description="Microservizio REST per il gioco Ball Game",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # In produzione: specificare origini
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routers
+app.include_router(players.router)
+app.include_router(planets.router)
+app.include_router(ships.router)
+app.include_router(items.router)
+app.include_router(nodes.router)
+app.include_router(auth.router)
+app.include_router(notifications.router)
+app.include_router(ship_actions.router)
+app.include_router(planet_actions.router)
+app.include_router(module_actions.router)
+app.include_router(chat_ep.router)
+
+# Serve the mobile webapp
+_webapp_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webapp")
+if os.path.isdir(_webapp_dir):
+    app.mount("/app", NoCacheStaticFiles(directory=_webapp_dir, html=True), name="webapp")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    path = os.path.join(_webapp_dir, "icons", "icon-192.png")
+    return FileResponse(path) if os.path.exists(path) else Response(status_code=204)
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(os.path.join(_webapp_dir, "sw.js"), media_type="application/javascript")
+
+
+@app.get("/manifest.json", include_in_schema=False)
+def manifest():
+    return FileResponse(os.path.join(_webapp_dir, "manifest.json"), media_type="application/json")
+
+
+@app.get("/")
+def root():
+    return {
+        "message": "Ball Game API",
+        "docs": "/docs",
+        "redoc": "/redoc",
+    }
+
+
+@app.get("/health")
+def health_check():
+    """Endpoint per health check."""
+    return {"status": "ok"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    host = os.getenv("API_HOST", "0.0.0.0")
+    port = int(os.getenv("API_PORT", 8000))
+    uvicorn.run(app, host=host, port=port)

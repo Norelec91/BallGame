@@ -1,0 +1,114 @@
+"""Text templates for player-facing notifications.
+
+The bot used to deliver these messages directly over Telegram; the API persists
+them to the notifications table instead. Strings are kept identical to the
+former bot wording.
+"""
+
+
+# --- Background tick ---
+
+def deposit_full_notice(planet_name: str) -> str:
+    return (
+        f'The deposit of "{planet_name}" is full. '
+        "Load balls or upgrade the deposit to avoid wasting production."
+    )
+
+
+def planet_decay_notice(planet_name: str, change) -> str:
+    lines = [f'Your planet "{planet_name}" is degrading.\n']
+    if change.new_atmosphere != change.old_atmosphere:
+        lines.append(f"Atmosphere: {change.old_atmosphere} -> {change.new_atmosphere}\n")
+    if change.new_temperature != change.old_temperature:
+        lines.append(f"Temperature: {change.old_temperature} -> {change.new_temperature}\n")
+    if change.new_level != change.old_level:
+        lines.append(f"Level: L{change.old_level} -> L{change.new_level}\n")
+    if change.new_stability != change.old_stability:
+        lines.append(f"Stability: {change.old_stability} -> {change.new_stability}\n")
+    return "".join(lines)
+
+
+def ship_arrived_at_planet(ship_name: str, planet_name: str) -> str:
+    return f'Your ship "{ship_name}" has arrived at "{planet_name}"!'
+
+
+
+def ship_detected_by_planet_sensors(planet_name: str, ship_name: str) -> str:
+    return f'The sensors of "{planet_name}" detected "{ship_name}"!'
+
+
+def ship_entered_orbit(ship_name: str) -> str:
+    return f'A ship entered orbit: "{ship_name}"!'
+
+
+# --- Ship movement ---
+
+def ship_detected_by_sensors(planet_name: str, ship_name: str, username: str, eta_seconds: int) -> str:
+    return f'The sensors of "{planet_name}" detected "{ship_name}" ({username}) approaching. ETA: {eta_seconds}s'
+
+
+# --- Combat (defender-facing) ---
+
+def ship_attacked_notice(your_ship: str, enemy_ship: str, you_lost: bool) -> str:
+    if you_lost:
+        return f'Your ship "{your_ship}" was defeated by "{enemy_ship}".'
+    return f'Your ship "{your_ship}" won against "{enemy_ship}"!'
+
+
+def ship_boarded_notice(your_ship: str, attacker: str, attacker_won: bool) -> str:
+    if attacker_won:
+        return f'Your ship "{your_ship}" was boarded by {attacker}!'
+    return f'{attacker} tried to board your ship "{your_ship}" but was repelled.'
+
+
+# --- Combat (attacker archive) ---
+
+def ship_attack_report(
+    target_ship: str,
+    attacker_won: bool,
+    rounds: int,
+    damage_dealt: int,
+    damage_taken: int,
+    attacker_hp: int,
+    attacker_hull: int,
+    target_hp: int,
+    target_hull: int,
+    stance: str,
+) -> str:
+    outcome = "Victory" if attacker_won else "Defeat"
+    return (
+        f'Battle report: {outcome} vs "{target_ship}". '
+        f"Rounds: {rounds}. Damage dealt: {damage_dealt}. Damage taken: {damage_taken}. "
+        f"Final HP: {attacker_hp}/{attacker_hull}. Target HP: {target_hp}/{target_hull}. "
+        f"Stance: {stance}."
+    )
+
+
+def ship_boarding_report(target_ship: str, loot: list) -> str:
+    loot_text = (
+        ", ".join(f"{item['item_name']} x{item['quantity']}" for item in loot)
+        if loot else "nothing"
+    )
+    return f'Boarded "{target_ship}". Loot: {loot_text}.'
+
+
+def planet_invaded_notice(planet_name: str, attacker: str, conquered: bool) -> str:
+    if conquered:
+        return f'Your planet "{planet_name}" was conquered by {attacker}.'
+    return f'The garrison of "{planet_name}" repelled {attacker}.'
+
+
+def ascension_changed_notice(delta: int) -> str:
+    direction = "increased" if delta > 0 else "decreased"
+    return f"Your ascension has {direction} by {abs(delta)}."
+
+
+def terraform_attacked_notice(
+    planet_name: str, old_level: int, new_level: int, stability_dropped: bool, new_stability: int
+) -> str:
+    lines = [f'Your planet "{planet_name}" is under terraforming attack!\n']
+    if new_level != old_level:
+        lines.append(f"Level: L{old_level} -> L{new_level}\n")
+    if stability_dropped:
+        lines.append(f"Stability lowered to {new_stability}. Biological chains destroyed.\n")
+    return "".join(lines)

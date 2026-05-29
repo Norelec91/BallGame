@@ -1,0 +1,38 @@
+"""Pydantic schemas for Item."""
+from pydantic import BaseModel
+from typing import Optional, List
+
+from api.schemas.base import OrmBaseModel
+from .player import PlayerResponse
+
+
+class ItemBase(BaseModel):
+    type: str
+    ship_slot: Optional[str] = None
+    name: str
+    bonus: int = 0
+    cost: int = 0
+    owner_id: Optional[int] = None
+
+
+class ItemCreate(ItemBase):
+    pass
+
+
+class ItemUpdate(BaseModel):
+    type: Optional[str] = None
+    ship_slot: Optional[str] = None
+    name: Optional[str] = None
+    bonus: Optional[int] = None
+    cost: Optional[int] = None
+    owner_id: Optional[int] = None
+
+
+class ItemResponse(ItemBase, OrmBaseModel):
+    id: int
+    owner: Optional[PlayerResponse] = None
+
+
+class ItemListResponse(BaseModel):
+    items: List[ItemResponse]
+    count: int

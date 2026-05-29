@@ -1,0 +1,50 @@
+# Claude Code
+.claude/
+
+# Python
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+*.log
+review_artifacts/pdf_pages/
+review_artifacts/*.err
+review_artifacts/*.out
+
+# Node / npm
+node_modules/
+npm-debug.log*
+.npm/
+
+# Android build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/debug/
+webapp.zip
+android/local.properties
+*.apk
+*.aab
+*.keystore
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

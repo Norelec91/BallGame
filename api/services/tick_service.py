@@ -1,0 +1,335 @@
+"""Background tick: ball production, planet decay, ship movement/regeneration/energy,
+and arrival detection.
+
+Scheduled by api/scheduler.py. State changes are persisted as notification rows.
+"""
+import logging
+import time
+
+from sqlalchemy import text
+
+from database import get_db, get_engine
+from game.constants import DEBUG_TRAVEL_SECS_PER_HOP, TRAVEL_SECS_PER_UNIT
+from game.economy import (
+    ball_capacity,
+    ball_production_rate,
+    effective_cloaking,
+    effective_sensors,
+)
+from game.graph import dijkstra_path, edge_weight
+from game.planets import init_planet_timestamps
+from game.ticks import apply_decay, apply_regen, apply_ship_energy
+from models import Planet, Ship, SpaceNode
+from repositories.inventory import (
+    planet_balls,
+    store_balls_to_planet,
+)
+from repositories.notifications import add_notification
+from repositories.players import player_by_id
+from repositories.ships import orbit_planet
+from api.notification_messages import (
+    deposit_full_notice,
+    planet_decay_notice,
+    ship_arrived_at_planet,
+    ship_entered_orbit,
+)
+
+logger = logging.getLogger(__name__)
+_NO_TICK_LOCK = object()
+_TICK_ADVISORY_LOCK_KEY = 42004200
+
+
+def _planet_payload(planet) -> dict:
+    return {
+        "id": planet.id,
+        "node_id": planet.node_id,
+        "owner_id": planet.owner_id,
+        "atmosphere": planet.atmosphere,
+        "temperature": planet.temperature,
+        "level": planet.level,
+        "stability": planet.stability,
+        "grass": planet.grass,
+        "plants": planet.plants,
+        "trees": planet.trees,
+        "herbivores": planet.herbivores,
+        "carnivores": planet.carnivores,
+        "grass_names": list(planet.grass_names or []),
+        "plant_names": list(planet.plant_names or []),
+        "tree_names": list(planet.tree_names or []),
+        "herbivore_names": list(planet.herbivore_names or []),
+        "carnivore_names": list(planet.carnivore_names or []),
+    }
+
+
+def _ship_payload(ship) -> dict:
+    return {
+        "id": ship.id,
+        "name": ship.name,
+        "level": ship.level,
+        "hold": ship.hold,
+        "hp": ship.hp,
+        "hull": ship.hull,
+        "energy": ship.energy,
+        "current_node_id": ship.current_node_id,
+        "arrival_epoch_seconds": ship.arrival_epoch_seconds,
+        "departure_epoch_seconds": ship.departure_epoch_seconds,
+        "final_arrival_epoch_seconds": ship.final_arrival_epoch_seconds,
+        "next_hop_node_id": ship.next_hop_node_id,
+        "destination_node_id": ship.destination_node_id,
+    }
+
+
+def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
+    """Advance a ship through all overdue hops in one pass and run arrival side effects."""
+    if ship.arrival_epoch_seconds == 0:
+        return False
+    now = int(time.time()) if now is None else now
+    if now < ship.arrival_epoch_seconds:
+        return False
+
+    owner = player_by_id(db, ship.owner_id)
+
+    # Catch up every overdue hop using the actual arrival time as the next departure,
+    # so departure_epoch_seconds is accurate and the frontend animation fraction is correct.
+    while ship.arrival_epoch_seconds != 0 and now >= ship.arrival_epoch_seconds:
+        prev_arrival = ship.arrival_epoch_seconds
+        ship.current_node_id = ship.next_hop_node_id
+
+        if ship.current_node_id == ship.destination_node_id:
+            ship.arrival_epoch_seconds = 0
+            ship.final_arrival_epoch_seconds = 0
+            ship.next_hop_node_id = None
+            dest_node = db.get(SpaceNode, ship.destination_node_id)
+            if owner and dest_node:
+                dest_label = dest_node.name if dest_node.name else f"({dest_node.x}, {dest_node.y}, {dest_node.z})"
+                add_notification(db, owner.id, ship_arrived_at_planet(ship.name, dest_label))
+            break
+        else:
+            path = dijkstra_path(db, ship.current_node_id, ship.destination_node_id) if ship.destination_node_id else None
+            if path and len(path) > 1:
+                ship.next_hop_node_id = path[1]
+                w = edge_weight(db, ship.current_node_id, path[1]) or 1
+                if owner and getattr(owner, "debug_mode", False):
+                    hop_eta = DEBUG_TRAVEL_SECS_PER_HOP
+                else:
+                    from game.economy import engine_speed
+                    speed = engine_speed(db, ship) or 1
+                    hop_eta = max(1, w * TRAVEL_SECS_PER_UNIT // speed)
+                ship.departure_epoch_seconds = prev_arrival
+                ship.arrival_epoch_seconds = prev_arrival + hop_eta
+            else:
+                ship.arrival_epoch_seconds = 0
+                ship.next_hop_node_id = None
+                ship.destination_node_id = ship.current_node_id
+                break
+
+    arriving_cloaking = effective_cloaking(db, ship)
+    ship_payload = _ship_payload(ship)
+    for watcher in db.query(Ship).all():
+        if (
+            watcher.id != ship.id
+            and watcher.current_node_id == ship.current_node_id
+            and watcher.arrival_epoch_seconds == 0
+            and arriving_cloaking <= effective_sensors(db, watcher)
+        ):
+            watcher_owner = player_by_id(db, watcher.owner_id)
+            if watcher_owner:
+                add_notification(db, watcher_owner.id, ship_entered_orbit(ship.name))
+                try:
+                    from api.sse_bus import publish
+                    publish(watcher_owner.id, "ship", ship_payload)
+                except Exception:
+                    pass
+    return True
+
+
+def update_ship_travel(db, ship: Ship, now: int | None = None) -> bool:
+    """Advance movement and complete arrival for one ship."""
+    now = int(time.time()) if now is None else now
+    apply_ship_energy(db, ship, now)
+    return finalize_ship_arrival(db, ship, now)
+
+
+def _tick_mining(now: int):
+    with get_db() as db:
+        planet_query = db.query(Planet).order_by(Planet.id)
+        if db.bind.dialect.name == "postgresql":
+            planet_query = planet_query.with_for_update(skip_locked=True)
+        for planet in planet_query.all():
+            planet_id = planet.id
+            try:
+                node_name = planet.node.name
+                if planet.owner_id is None:
+                    planet.last_mine_check = now
+                    continue
+                rate = ball_production_rate(planet.stability)
+                if rate <= 0:
+                    planet.last_mine_check = now
+                    continue
+                if not planet.last_mine_check:
+                    planet.last_mine_check = now
+                    continue
+                gained = int((now - planet.last_mine_check) * rate)
+                if gained <= 0:
+                    continue
+                cap = ball_capacity(planet.stability)
+                current_balls = planet_balls(db, planet)
+                storable = max(0, cap - current_balls)
+                if storable == 0:
+                    planet.last_mine_check = now
+                    continue
+                gained = min(gained, storable)
+                was_full = current_balls >= cap
+                store_balls_to_planet(db, planet, gained, cap)
+                new_balls = planet_balls(db, planet)
+                became_full = new_balls >= cap
+                planet.last_mine_check += int(gained / rate)
+                if not was_full and became_full:
+                    add_notification(db, planet.owner_id, deposit_full_notice(node_name))
+                try:
+                    from api.sse_bus import publish
+                    publish(planet.owner_id, "planet", {"id": planet.id, "balls": new_balls})
+                except Exception:
+                    pass
+            except Exception:
+                db.rollback()
+                logger.exception("Error tick planet mine id=%s", planet_id)
+
+
+def _tick_planets(now: int):
+    with get_db() as db:
+        planet_ids = [pid for (pid,) in db.query(Planet.id).order_by(Planet.id).all()]
+
+    for planet_id in planet_ids:
+        try:
+            with get_db() as db:
+                planet_query = db.query(Planet).filter(Planet.id == planet_id)
+                if db.bind.dialect.name == "postgresql":
+                    planet_query = planet_query.with_for_update(skip_locked=True)
+                planet = planet_query.first()
+                if planet is None:
+                    continue
+                change = apply_decay(planet, now)
+                if change is not None:
+                    if planet.owner_id is not None:
+                        add_notification(db, planet.owner_id, planet_decay_notice(planet.node.name, change))
+                    try:
+                        from api.sse_bus import publish
+                        payload = _planet_payload(planet)
+                        notified = set()
+                        if planet.owner_id is not None:
+                            publish(planet.owner_id, "planet", payload)
+                            notified.add(planet.owner_id)
+                        for ship in db.query(Ship).filter(
+                            Ship.current_node_id == planet.node_id,
+                            Ship.arrival_epoch_seconds == 0,
+                        ).all():
+                            if ship.owner_id and ship.owner_id not in notified:
+                                publish(ship.owner_id, "planet", payload)
+                                notified.add(ship.owner_id)
+                    except Exception:
+                        pass
+        except Exception:
+            logger.exception("Error tick planet id=%s", planet_id)
+
+
+def _tick_ships(now: int):
+    with get_db() as db:
+        for ship in db.query(Ship).all():
+            ship_id = ship.id
+            try:
+                old_hp, old_energy = ship.hp, ship.energy or 0
+                apply_regen(ship, now)
+                apply_ship_energy(db, ship, now)
+                if (ship.hp != old_hp or (ship.energy or 0) != old_energy) and ship.owner_id:
+                    try:
+                        from api.sse_bus import publish
+                        publish(ship.owner_id, "ship", _ship_payload(ship))
+                    except Exception:
+                        pass
+            except Exception:
+                db.rollback()
+                logger.exception("Error tick ship id=%s", ship_id)
+
+
+def _tick_arrivals(now: int):
+    with get_db() as db:
+        for ship in db.query(Ship).all():
+            arrived = finalize_ship_arrival(db, ship, now)
+            if arrived and ship.owner_id:
+                try:
+                    from api.sse_bus import publish
+                    publish(ship.owner_id, "ship", _ship_payload(ship))
+                except Exception:
+                    pass
+
+
+def _acquire_tick_lock():
+    engine = get_engine()
+    if engine.dialect.name != "postgresql":
+        return _NO_TICK_LOCK
+    connection = engine.connect()
+    try:
+        locked = connection.execute(
+            text("SELECT pg_try_advisory_lock(:key)"),
+            {"key": _TICK_ADVISORY_LOCK_KEY},
+        ).scalar()
+        if not locked:
+            connection.close()
+            return None
+        return connection
+    except Exception:
+        connection.close()
+        raise
+
+
+def _release_tick_lock(lock):
+    if lock is None or lock is _NO_TICK_LOCK:
+        return
+    try:
+        lock.execute(
+            text("SELECT pg_advisory_unlock(:key)"),
+            {"key": _TICK_ADVISORY_LOCK_KEY},
+        )
+    finally:
+        lock.close()
+
+
+def run_tick():
+    """Apply one full background tick. Safe to call repeatedly."""
+    tick_lock = _acquire_tick_lock()
+    if tick_lock is None:
+        logger.debug("Skipping background tick; another scheduler holds the tick lock")
+        return
+    now = int(time.time())
+    try:
+        try:
+            _tick_mining(now)
+        except Exception:
+            logger.exception("Error ticking mining")
+        try:
+            _tick_planets(now)
+        except Exception:
+            logger.exception("Error ticking planets")
+        try:
+            _tick_ships(now)
+        except Exception:
+            logger.exception("Error ticking ships")
+        try:
+            _tick_arrivals(now)
+        except Exception:
+            logger.exception("Error ticking ship arrivals")
+    finally:
+        _release_tick_lock(tick_lock)
+
+
+def reset_timestamps():
+    """Initialize planet/ship tick counters so a restart does not produce a
+    large accrual backlog on the first tick."""
+    now = int(time.time())
+    with get_db() as db:
+        for planet in db.query(Planet).all():
+            init_planet_timestamps(planet, now)
+        for ship in db.query(Ship).all():
+            ship.last_regen_check = now
+            ship.last_energy_check = now

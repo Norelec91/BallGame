@@ -1,0 +1,1552 @@
+/* Ball Game Mobile SPA */
+
+// ── Config ────────────────────────────────────────────────────────────────────
+const API = (() => {
+  if (window.BALL_SERVER_URL) return window.BALL_SERVER_URL.replace(/\/$/, '');
+  const base = window.location.origin;
+  return base.endsWith('/app') ? base.slice(0, -4) : base;
+})();
+
+// ── State ─────────────────────────────────────────────────────────────────────
+const S = {
+  token: localStorage.getItem('auth_token'),
+  player: JSON.parse(localStorage.getItem('player') || 'null'),
+  ship: null,
+  planets: [],
+  currentPlanet: null,
+  route: 'map',
+  notifOpen: false,
+  missionOpen: false,
+  missionObjective: null,
+  missionTargetPlanet: null,
+  pendingMissionAction: null,
+  notifications: [],
+  unreadCount: 0,
+  soundEnabled: localStorage.getItem('sound_enabled') !== '0',
+  musicEnabled: localStorage.getItem('music_enabled') !== '0',
+  transferCtx: null,        // {direction, itemId, itemName, max, planetId}
+  onTransferComplete: null, // set by ship view for in-place update after load/unload
+  sseSource: null,
+  screenAbort: null,
+  etaInterval: null,
+  travelAnim: null,
+  serverClockOffsetMs: 0,
+  mapOffset: { x: 0, y: 0 },
+  mapScale: 1,
+  edges: [],
+  navHistory: [],
+  navParams: null,
+};
+
+// ── Game constants ────────────────────────────────────────────────────────────
+const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
+const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
+const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
+const FIRST_OBJECTIVE_COLONIZE_COST = 2000;
+const FIRST_OBJECTIVE_BIO_CHAIN = [
+  { type: 'grass', attr: 'grass', label: 'Grass' },
+  { type: 'plant', attr: 'plants', label: 'Plant' },
+  { type: 'tree', attr: 'trees', label: 'Tree' },
+  { type: 'herbivore', attr: 'herbivores', label: 'Herbivore' },
+  { type: 'carnivore', attr: 'carnivores', label: 'Carnivore' },
+];
+const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
+const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
+const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
+const SHIP_BATTERY_CAPACITY_PER_BONUS = 200;
+const PLAYER_COLORS = ['#1c4fd8','#d81c1c','#1ca832','#d8b41c','#0a7a96','#8c1cd8','#808080','#d8641c'];
+function rtsIcon(name, cls = '') { return `<svg class="rts-icon ${cls}" aria-hidden="true"><use href="#rts-${name}"></use></svg>`; }
+function ballColorSwatch(color, cls = '') {
+  const c = color || 'red';
+  const extra = cls ? ` ${cls}` : '';
+  const label = `${String(c).charAt(0).toUpperCase()}${String(c).slice(1)} ball`;
+  return `<span class="ball-swatch ball-${esc(c)}${extra}" role="img" aria-label="${esc(label)}" title="${esc(label)}"></span>`;
+}
+function ballColorEmoji(color) {
+  return ballColorSwatch(color);
+}
+const INVENTORY_BALL_EMOJI_COLORS = [
+  ['🔴', 'red'],
+  ['🟡', 'yellow'],
+  ['🟠', 'orange'],
+  ['🔵', 'blue'],
+  ['🟢', 'green'],
+  ['🟣', 'purple'],
+];
+const INVENTORY_BALL_LABELS = {
+  red: 'Red Ball',
+  yellow: 'Yellow Ball',
+  orange: 'Orange Ball',
+  blue: 'Blue Ball',
+  green: 'Green Ball',
+  purple: 'Purple Ball',
+};
+export const BALL_COLORS = ['red', 'yellow', 'orange', 'blue', 'green', 'purple'];
+function inventoryItemBallColor(name) {
+  const raw = String(name || '');
+  const found = INVENTORY_BALL_EMOJI_COLORS.find(([emoji]) => raw.includes(emoji));
+  if (found) return found[1];
+  const normalized = raw.toLowerCase().trim();
+  const direct = Object.keys(INVENTORY_BALL_LABELS).find(color => normalized === `${color} ball` || normalized === `${color}ball`);
+  return direct || null;
+}
+function renderInventoryItemName(name) {
+  const raw = String(name || '');
+  const color = inventoryItemBallColor(raw);
+  if (color) {
+    return `<span>${esc(INVENTORY_BALL_LABELS[color])}</span>${ballColorSwatch(color, 'inventory-ball')}`;
+  }
+  let cleaned = raw;
+  INVENTORY_BALL_EMOJI_COLORS.forEach(([emoji]) => { cleaned = cleaned.split(emoji).join(''); });
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  return `<span>${esc(cleaned || 'Item')}</span>`;
+}
+const SHIP_ARRIVAL_POLL_ATTEMPTS = 8;
+const TOP_ALERT_DURATION_MS = 5000;
+
+
+// ── Audio ─────────────────────────────────────────────────────────────────────
+const UI_SOUND_FILES = {
+  click: 'ui_click.wav',
+  hover: 'ui_hover_tick.wav',
+  confirm: 'ui_confirm.wav',
+  deny: 'ui_deny.wav',
+  notification: 'ui_notification_ping.wav',
+  mission: 'ui_mission_complete.wav',
+  conquest: 'ui_conquest_confirm.wav',
+};
+const _soundCache = {};
+function _soundUrl(file) {
+  return new URL(`./sounds/${file}`, import.meta.url).href;
+}
+function _audioFor(name) {
+  const file = UI_SOUND_FILES[name] || UI_SOUND_FILES.click;
+  if (!_soundCache[file]) {
+    const a = new Audio(_soundUrl(file));
+    a.preload = 'auto';
+    a.volume = 0.55;
+    _soundCache[file] = a;
+  }
+  return _soundCache[file];
+}
+function playUiSound(name = 'click') {
+  if (!S.soundEnabled) return;
+  try {
+    const src = _audioFor(name);
+    const a = src.cloneNode();
+    a.volume = src.volume;
+    a.play().catch(() => {});
+  } catch (_) {}
+}
+function playMusic(name = 'ambient') {
+  if (!S.musicEnabled) return;
+  // Reserved hook for future background music.
+}
+function updateSoundButton() {
+  const btn = el('sound-menu-btn');
+  if (!btn) return;
+  btn.classList.toggle('sound-off', !S.soundEnabled);
+  btn.textContent = `Sound: ${S.soundEnabled ? 'On' : 'Off'}`;
+  btn.title = S.soundEnabled ? 'Sound on' : 'Sound off';
+  btn.setAttribute('aria-label', btn.title);
+}
+function updateMusicButton() {
+  const btn = el('music-menu-btn');
+  if (!btn) return;
+  btn.classList.toggle('music-off', !S.musicEnabled);
+  btn.textContent = `Music: ${S.musicEnabled ? 'On' : 'Off'}`;
+  btn.title = S.musicEnabled ? 'Music on' : 'Music off';
+  btn.setAttribute('aria-label', btn.title);
+}
+function toggleSound() {
+  S.soundEnabled = !S.soundEnabled;
+  localStorage.setItem('sound_enabled', S.soundEnabled ? '1' : '0');
+  updateSoundButton();
+  if (S.soundEnabled) playUiSound('confirm');
+  showTopAlert('info', S.soundEnabled ? 'Sound enabled' : 'Sound disabled', { silent: true });
+}
+function toggleMusic() {
+  S.musicEnabled = !S.musicEnabled;
+  localStorage.setItem('music_enabled', S.musicEnabled ? '1' : '0');
+  updateMusicButton();
+  playUiSound('confirm');
+  showTopAlert('info', S.musicEnabled ? 'Music enabled' : 'Music disabled', { silent: true });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  };
+  if (S.token) opts.headers['Authorization'] = `Bearer ${S.token}`;
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(API + path, opts);
+  const serverDate = res.headers.get('Date');
+  const serverTime = serverDate ? Date.parse(serverDate) : NaN;
+  if (!Number.isNaN(serverTime)) S.serverClockOffsetMs = serverTime - Date.now();
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || res.statusText);
+  }
+  return res.json();
+}
+
+function serverNowEpoch() {
+  return Math.floor((Date.now() + S.serverClockOffsetMs) / 1000);
+}
+
+function shipEtaSecs(ship) {
+  if (!ship) return 0;
+  const final = ship.final_arrival_epoch_seconds;
+  if (final && final > 0) return final - serverNowEpoch();
+  return ship.arrival_epoch_seconds - serverNowEpoch();
+}
+
+function formatLoot(loot) {
+  return loot.length ? loot.map(l => `${l.item_name} ×${l.quantity}`).join(', ') : 'nothing';
+}
+
+function ts(epoch) {
+  if (!epoch) return '';
+  const d = new Date(epoch * 1000);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function eta(seconds) {
+  if (seconds <= 0) return 'Arrived';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function refreshShipArrival() {
+  return refreshShipUntil(ship => !ship || shipVisuallyArrived(ship));
+}
+
+async function refreshShipHop(previousShip) {
+  const previousNodeId = previousShip?.current_node_id ?? null;
+  const previousArrival = previousShip?.arrival_epoch_seconds ?? 0;
+  return refreshShipUntil(ship =>
+    !ship ||
+    shipVisuallyArrived(ship) ||
+    ship.current_node_id !== previousNodeId ||
+    ship.arrival_epoch_seconds !== previousArrival
+  );
+}
+
+async function refreshShipUntil(done) {
+  for (let attempt = 0; attempt < SHIP_ARRIVAL_POLL_ATTEMPTS; attempt += 1) {
+    await loadShip();
+    const orbitPlanet = await getShipOrbitPlanet(S.ship);
+    if (done(S.ship, orbitPlanet)) return orbitPlanet;
+    await sleep(1000);
+  }
+  return null;
+}
+
+function shipAtDestination(ship) {
+  return ship &&
+    ship.x === ship.dest_x &&
+    ship.y === ship.dest_y &&
+    ship.z === ship.dest_z;
+}
+
+function shipVisuallyArrived(ship) {
+  return ship &&
+    (ship.arrival_epoch_seconds === 0 ||
+      (shipAtDestination(ship) && serverNowEpoch() >= ship.arrival_epoch_seconds));
+}
+
+function shipVisuallyTraveling(ship) {
+  return ship &&
+    ship.arrival_epoch_seconds > 0 &&
+    !shipVisuallyArrived(ship) &&
+    ship.dest_x != null &&
+    ship.dest_y != null;
+}
+
+function shipAtNode(ship, nodeId) {
+  return ship && nodeId != null && ship.current_node_id === nodeId && shipVisuallyArrived(ship);
+}
+
+function shipAtPlanet(ship, planet) {
+  return shipAtNode(ship, planet?.node_id);
+}
+
+function createTravelAnim(ship, etaSeconds) {
+  if (!ship || etaSeconds <= 0) return null;
+  const dep = ship.departure_epoch_seconds;
+  const arr = ship.arrival_epoch_seconds;
+  let startMs, durationMs;
+  if (dep && arr && arr > dep) {
+    durationMs = (arr - dep) * 1000;
+    const elapsedMs = Math.max(0, serverNowEpoch() - dep) * 1000;
+    startMs = Date.now() - elapsedMs;
+  } else {
+    durationMs = etaSeconds * 1000;
+    startMs = Date.now();
+  }
+  return {
+    shipId: ship.id,
+    fromX: ship.x,
+    fromY: ship.y,
+    fromZ: ship.z,
+    destX: ship.dest_x,
+    destY: ship.dest_y,
+    destZ: ship.dest_z,
+    startMs,
+    durationMs,
+  };
+}
+
+function activeTravelAnim(ship) {
+  if (!ship || !S.travelAnim) return null;
+  if (S.travelAnim.shipId !== ship.id) return null;
+  if (S.travelAnim.fromX !== ship.x || S.travelAnim.fromY !== ship.y) return null;
+  if (S.travelAnim.destX !== ship.dest_x || S.travelAnim.destY !== ship.dest_y || S.travelAnim.destZ !== ship.dest_z) return null;
+  if (!shipVisuallyTraveling(ship)) return null;
+  return S.travelAnim;
+}
+
+function travelAnimComplete(ship) {
+  const anim = activeTravelAnim(ship);
+  return !!anim && Date.now() - anim.startMs >= anim.durationMs;
+}
+
+function startEtaTimer(arrivalEpoch) {
+  if (S.etaInterval) clearInterval(S.etaInterval);
+  S.etaInterval = setInterval(async () => {
+    const etaEl = document.getElementById('eta-value');
+    if (!etaEl) { clearInterval(S.etaInterval); S.etaInterval = null; return; }
+    const secs = arrivalEpoch - serverNowEpoch();
+    etaEl.textContent = secs > 0 ? eta(secs) : 'Arrived';
+    if (secs <= 0) {
+      clearInterval(S.etaInterval);
+      S.etaInterval = null;
+      const orbitPlanet = await refreshShipArrival();
+      if (S.route === 'planet') navigate('planet', { planet: orbitPlanet || S.currentPlanet });
+      else if (S.route === 'ship') navigate('ship');
+    }
+  }, 1000);
+}
+
+function coords(x, y, z) { return `(${x}, ${y}, ${z})`; }
+function shipDestName(ship) {
+  if (!ship) return '';
+  return ship.destination_node?.name || ship.dest_node?.name || ship.destination?.name || ship.dest_name || '';
+}
+
+function shipDestLabel(ship) {
+  const name = shipDestName(ship);
+  return name ? esc(name) : 'Selected destination';
+}
+function ownerName(entity) {
+  if (!entity?.owner_id) return null;
+  if (entity.owner_id === S.player?.id) return S.player?.username || 'Yours';
+  return entity.owner?.username || 'Unknown';
+}
+function ownerLabel(entity) {
+  if (!entity?.owner_id) return `${rtsIcon('planet', 'icon-muted')} Unclaimed`;
+  const name = ownerName(entity);
+  return esc(name);
+}
+function row(label, value) {
+  return `<div class="row"><span class="label">${label}</span><span class="value">${value}</span></div>`;
+}
+
+function etaRow(secs) {
+  return row('ETA', `<span id="eta-value">${eta(secs)}</span>`);
+}
+
+function capitalBadge(full = true) {
+  return `<span class="capital-badge">${rtsIcon('capital')} ${full ? 'Capital' : ''}</span>`;
+}
+
+async function withBtn(btn, fn) {
+  if (btn) btn.disabled = true;
+  try {
+    await fn();
+  } catch (e) {
+    showTopAlert('err', e.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function withScreen(fn) {
+  // Park the planet canvas back to its permanent holder before the DOM is replaced,
+  // so the WebGL context is never lost during navigation.
+  const _holder = document.getElementById('planet-canvas-holder');
+  const _canvas = document.getElementById('planet-canvas');
+  if (_holder && _canvas && _canvas.parentElement !== _holder) {
+    window.pausePlanetViewer?.();
+    _holder.appendChild(_canvas);
+  }
+  try {
+    await fn();
+  } catch (e) {
+    main().innerHTML = alert_('err', e.message);
+  }
+}
+function combatAlert(r, msg) { showTopAlert(r.attacker_wins ? 'ok' : 'err', msg); }
+function playerColor(ownerId) { return PLAYER_COLORS[ownerId % PLAYER_COLORS.length]; }
+function el(id) { return document.getElementById(id); }
+function main() { return el('main'); }
+
+function openBottomSheet(title, options, current, onSelect) {
+  const existing = document.getElementById('bs-backdrop');
+  if (existing) existing.remove();
+
+  const backdrop = document.createElement('div');
+  backdrop.id = 'bs-backdrop';
+  backdrop.className = 'bottom-sheet-backdrop';
+  backdrop.innerHTML = `
+    <div class="bottom-sheet">
+      <div class="bottom-sheet-title">${esc(title)}</div>
+      ${options.map(opt => {
+        const val = typeof opt === 'object' ? opt.value : opt;
+        const lbl = typeof opt === 'object' ? opt.label : opt;
+        return `
+        <div class="bottom-sheet-option${val === current ? ' selected' : ''}" data-value="${esc(val)}">
+          <span>${esc(lbl)}</span>
+          <span class="bs-check">${val === current ? rtsIcon('ok') : ''}</span>
+        </div>`;
+      }).join('')}
+      <button class="bottom-sheet-cancel">Cancel</button>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+
+  function close() {
+    backdrop.classList.remove('open');
+    setTimeout(() => backdrop.remove(), 260);
+  }
+
+  backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
+  backdrop.querySelector('.bottom-sheet-cancel').onclick = close;
+  backdrop.querySelectorAll('.bottom-sheet-option').forEach(opt => {
+    opt.onclick = () => { onSelect(opt.dataset.value); close(); };
+  });
+}
+
+const STANCE_OPTIONS = [
+  { value: 'neutral',    label: 'Neutral -- no modifier' },
+  { value: 'aggressive', label: 'Aggressive -- +30% damage, -20% defense' },
+  { value: 'defensive',  label: 'Defensive -- +30% defense, -20% damage' },
+  { value: 'evasive',    label: 'Evasive -- 25% dodge per round, -15% damage' },
+];
+const STANCE_LABELS = {
+  neutral:    'Neutral',
+  aggressive: 'Aggressive',
+  defensive:  'Defensive',
+  evasive:    'Evasive',
+};
+function showStancePicker(onSelect) {
+  openBottomSheet('Choose your attack stance', STANCE_OPTIONS, 'neutral', onSelect);
+}
+
+function esc(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function spinner() {
+  return '<div class="spinner"></div>';
+}
+
+function alert_(type, msg) {
+  const icons = { err: 'warn', ok: 'ok', info: 'info' };
+  return `<div class="alert alert-${type}">${rtsIcon(icons[type] || 'info')} <span>${esc(msg)}</span></div>`;
+}
+
+let _alertTimer = null;
+
+function clearTopAlert() {
+  const box = el('top-alert');
+  if (!box) return;
+  if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
+  box.innerHTML = '';
+  box.classList.remove('active', 'fading');
+}
+
+function _fadeOutAlert() {
+  const box = el('top-alert');
+  if (!box || !box.classList.contains('active')) return;
+  if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
+  box.classList.add('fading');
+  setTimeout(() => { if (box.classList.contains('fading')) clearTopAlert(); }, 360);
+}
+
+function showTopAlert(type, msg, opts = {}) {
+  const box = el('top-alert');
+  if (!box) return;
+  if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
+  box.classList.remove('fading');
+  box.innerHTML = alert_(type, msg);
+  box.classList.add('active');
+  if (!opts.silent) playUiSound(type === 'err' ? 'deny' : type === 'ok' ? 'confirm' : 'notification');
+
+  _alertTimer = setTimeout(_fadeOutAlert, TOP_ALERT_DURATION_MS);
+
+  const alertEl = box.querySelector('.alert');
+  if (!alertEl) return;
+  let startX = null, startY = null;
+  alertEl.addEventListener('touchstart', e => {
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    alertEl.style.transition = 'none';
+  }, { passive: true });
+  alertEl.addEventListener('touchmove', e => {
+    if (startX === null) return;
+    const dx = e.touches[0].clientX - startX;
+    const dy = e.touches[0].clientY - startY;
+    if (Math.abs(dy) > Math.abs(dx)) return;
+    alertEl.style.transform = `translateX(${dx}px)`;
+    alertEl.style.opacity = String(Math.max(0, 1 - Math.abs(dx) / 160));
+  }, { passive: true });
+  alertEl.addEventListener('touchend', e => {
+    if (startX === null) return;
+    const dx = e.changedTouches[0].clientX - startX;
+    alertEl.style.transition = 'transform 0.2s, opacity 0.2s';
+    if (Math.abs(dx) > 72) {
+      alertEl.style.transform = `translateX(${dx > 0 ? 300 : -300}px)`;
+      alertEl.style.opacity = '0';
+      setTimeout(clearTopAlert, 210);
+    } else {
+      alertEl.style.transform = '';
+      alertEl.style.opacity = '';
+    }
+    startX = null;
+  }, { passive: true });
+}
+
+function saveAuth(player, token) {
+  S.token = token;
+  S.player = player;
+  localStorage.setItem('auth_token', token);
+  localStorage.setItem('player', JSON.stringify(player));
+  updateAccountMenu();
+}
+
+function logout() {
+  S.token = null;
+  S.player = null;
+  S.ship = null;
+  S.missionObjective = null;
+  S.missionTargetPlanet = null;
+  S.pendingMissionAction = null;
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('player');
+  if (S.sseSource) { S.sseSource.close(); S.sseSource = null; }
+  el('tab-bar').style.display = 'none';
+  closeMissionDrawer();
+  closeAccountMenu();
+  updateAccountMenu();
+  updateMissionButton();
+  updateHeaderControls();
+  navigate('login');
+}
+
+function updateAccountMenu() {
+  const btn = el('account-btn');
+  const menu = el('account-menu');
+  if (!btn || !menu) return;
+  btn.textContent = S.player?.username || '';
+  btn.disabled = !S.player;
+  menu.classList.remove('open');
+  btn.setAttribute('aria-expanded', 'false');
+}
+
+function updateHeaderControls() {
+  const loggedIn = !!S.player && S.route !== 'login';
+  const account = el('account-menu');
+  const bell = el('bell-btn');
+  const mission = el('mission-btn');
+  if (account) account.style.display = loggedIn ? 'block' : 'none';
+  if (bell) bell.style.display = loggedIn ? 'inline-flex' : 'none';
+  if (mission) mission.style.display = loggedIn ? 'inline-flex' : 'none';
+  if (!loggedIn) closeAccountMenu();
+  updateSoundButton();
+  updateMusicButton();
+}
+
+function toggleAccountMenu() {
+  if (!S.player) return;
+  const menu = el('account-menu');
+  const btn = el('account-btn');
+  if (!menu || !btn) return;
+  const open = !menu.classList.contains('open');
+  menu.classList.toggle('open', open);
+  btn.setAttribute('aria-expanded', String(open));
+}
+
+function closeAccountMenu() {
+  const menu = el('account-menu');
+  const btn = el('account-btn');
+  menu?.classList.remove('open');
+  btn?.setAttribute('aria-expanded', 'false');
+}
+
+function sortPlanets(planets) {
+  return [...planets].sort((a, b) => (b.is_capital ? 1 : 0) - (a.is_capital ? 1 : 0) || a.name.localeCompare(b.name));
+}
+
+// ── Router ────────────────────────────────────────────────────────────────────
+const routes = {};
+function register(name, fn) { routes[name] = fn; }
+
+const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'leaderboard', 'login']);
+
+function _doNavigate(route, params) {
+  if (S.screenAbort) S.screenAbort.abort();
+  S.screenAbort = new AbortController();
+  if (S.etaInterval) { clearInterval(S.etaInterval); S.etaInterval = null; }
+  clearTopAlert();
+  S.navParams = params || null;
+  S.route = route;
+  const fn = routes[route];
+  if (!fn) { main().innerHTML = `<div class="section">Screen not found: ${route}</div>`; return; }
+  el('tab-bar').style.display = route === 'login' ? 'none' : 'flex';
+  const topBar = el('top-bar');
+  if (topBar) topBar.style.display = route === 'login' ? 'none' : 'flex';
+  updateHeaderControls();
+  fn(params ?? undefined);
+  el('tab-bar').querySelectorAll('button').forEach(b => {
+    b.classList.toggle('active', b.dataset.route === route);
+  });
+}
+
+function navigate(route, params) {
+  if (TAB_ROUTES.has(route)) {
+    S.navHistory = [];
+  } else if (S.route && S.route !== route) {
+    S.navHistory.push({ route: S.route, params: S.navParams });
+  }
+  _doNavigate(route, params);
+}
+
+function navigateBack() {
+  if (!S.navHistory.length) return;
+  const prev = S.navHistory.pop();
+  _doNavigate(prev.route, prev.params);
+}
+
+let _backHandlerInstalled = false;
+function _installBackHandler() {
+  if (_backHandlerInstalled) return;
+  _backHandlerInstalled = true;
+  history.pushState({}, '');
+  window.addEventListener('popstate', () => {
+    history.pushState({}, '');
+    if (S.navHistory.length) {
+      const prev = S.navHistory.pop();
+      _doNavigate(prev.route, prev.params);
+    }
+  });
+}
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+function updateBell() {
+  const btn = el('bell-btn');
+  const cnt = el('bell-count');
+  if (!btn || !cnt) return;
+  btn.style.display = S.player && S.route !== 'login' ? 'inline-flex' : 'none';
+  btn.classList.toggle('has-unread', S.unreadCount > 0);
+  if (S.unreadCount > 0) {
+    cnt.textContent = S.unreadCount > 99 ? '99+' : S.unreadCount;
+    cnt.style.display = 'block';
+  } else {
+    cnt.style.display = 'none';
+  }
+}
+
+let _sseRetryMs = 2000;
+
+const _sseHandlers = {};
+function onSSEEvent(event, fn) {
+  if (!_sseHandlers[event]) _sseHandlers[event] = [];
+  _sseHandlers[event].push(fn);
+}
+
+function startSSE() {
+  if (!S.player || S.sseSource) return;
+  const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
+  S.sseSource = src;
+  src.onopen = () => { _sseRetryMs = 2000; };
+  // Unnamed events: initial unread_count on connect
+  src.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; updateBell(); }
+  };
+  // Named event: notification
+  src.addEventListener('notification', (e) => {
+    const data = JSON.parse(e.data);
+    if (Array.isArray(data)) {
+      S.notifications.unshift(...data);
+      S.unreadCount += data.filter(n => !n.read).length;
+      updateBell();
+      if (S.notifOpen) renderNotifList();
+      if (data.some(n => !n.silent)) playUiSound('notification');
+      data.filter(n => !n.silent).forEach(n => showTopAlert('info', n.text, { silent: true }));
+    }
+  });
+  // Named event: planet state change from tick / colonize
+  src.addEventListener('planet', (e) => {
+    const data = JSON.parse(e.data);
+    const idx = S.planets.findIndex(p => p.id === data.id);
+    if (idx !== -1) Object.assign(S.planets[idx], data);
+    if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
+    (_sseHandlers['planet'] || []).forEach(fn => fn(data));
+    if (S.missionOpen) refreshMissionObjective().catch(() => {});
+  });
+  // Named event: ship state change from tick
+  src.addEventListener('ship', (e) => {
+    const data = JSON.parse(e.data);
+    if (S.ship?.id === data.id) {
+      S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
+      (_sseHandlers['ship'] || []).forEach(fn => fn(data));
+      if (S.missionOpen) refreshMissionObjective().catch(() => {});
+    } else {
+      (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
+    }
+  });
+  // Named event: player profile updated (debug_mode etc.)
+  src.addEventListener('player', (e) => {
+    const data = JSON.parse(e.data);
+    if (S.player?.id === data.id) Object.assign(S.player, data);
+    (_sseHandlers['player'] || []).forEach(fn => fn(data));
+  });
+  // Named event: new planets added to galaxy
+  src.addEventListener('galaxy_updated', () => {
+    (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
+  });
+  src.onerror = () => {
+    src.close();
+    S.sseSource = null;
+    setTimeout(() => { _sseRetryMs = Math.min(_sseRetryMs * 2, 60000); startSSE(); }, _sseRetryMs);
+  };
+}
+
+function _loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function registerPush() {
+  if (!S.player) return;
+
+  // ── Native (Capacitor) ────────────────────────────────────────────────────
+  if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+    const { PushNotifications } = window.Capacitor.Plugins;
+    try {
+      const perm = await PushNotifications.requestPermissions();
+      if (perm.receive !== 'granted') return;
+      PushNotifications.addListener('registration', async ({ value }) => {
+        try {
+          await api('POST', `/players/${S.player.id}/fcm-token`, { token: value });
+        } catch (err) {
+          console.warn('FCM token upload failed:', err);
+        }
+      });
+      PushNotifications.addListener('registrationError', err => {
+        console.warn('FCM registration error:', err);
+      });
+      await PushNotifications.register();
+    } catch (err) {
+      console.warn('Native push setup failed:', err);
+    }
+    return;
+  }
+
+  // ── Web / PWA ─────────────────────────────────────────────────────────────
+  if (!('serviceWorker' in navigator) || !('Notification' in window)) return;
+  if (Notification.permission === 'denied') return;
+  if (!window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.projectId) return;
+  try {
+    if (typeof firebase === 'undefined') {
+      await _loadScript('/app/vendor/firebase/firebase-app-compat.js');
+      await _loadScript('/app/vendor/firebase/firebase-messaging-compat.js');
+    }
+    if (typeof firebase === 'undefined') return;
+
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return;
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(window.FIREBASE_CONFIG);
+    }
+    const messaging = firebase.messaging();
+    const reg = await navigator.serviceWorker.ready;
+    const token = await messaging.getToken({
+      vapidKey: window.FIREBASE_VAPID_KEY || undefined,
+      serviceWorkerRegistration: reg,
+    });
+    if (!token) return;
+    await api('POST', `/players/${S.player.id}/fcm-token`, { token });
+  } catch (err) {
+    console.warn('FCM registration failed:', err);
+  }
+}
+
+async function loadNotifications() {
+  if (!S.player) return;
+  try {
+    const data = await api('GET', `/players/${S.player.id}/notifications`);
+    S.notifications = data.notifications;
+    S.unreadCount = data.notifications.filter(n => !n.read).length;
+    updateBell();
+  } catch (e) { console.warn('loadNotifications:', e); }
+}
+
+function renderNotifList() {
+  const list = el('notif-list');
+  if (!S.notifications.length) {
+    list.innerHTML = '<div class="notif-empty">NO NOTIFICATIONS</div>';
+    return;
+  }
+  list.innerHTML = S.notifications.map(n => `
+    <div class="notif-item ${n.read ? '' : 'unread'}">
+      <div>${esc(n.text)}</div>
+      <div class="notif-time">${ts(n.created_at)}</div>
+    </div>
+  `).join('');
+}
+
+function openNotifDrawer() {
+  S.notifOpen = true;
+  el('notif-drawer').classList.add('open');
+  renderNotifList();
+}
+
+// Mission log
+function updateMissionButton() {
+  const btn = el('mission-btn');
+  const dot = el('mission-dot');
+  if (!btn) return;
+  btn.style.display = S.player && S.route !== 'login' ? 'flex' : 'none';
+  btn.classList.toggle('has-objective', !!S.missionObjective);
+  btn.title = S.missionObjective ? `Mission: ${S.missionObjective.title}` : 'Mission log';
+  if (dot) dot.style.display = S.missionObjective ? 'block' : 'none';
+}
+
+function ballColorName(color) {
+  const c = color || 'red';
+  return `${c.charAt(0).toUpperCase()}${c.slice(1)}`;
+}
+
+function ballQty(items, color = 'red') {
+  const type = `balls_${color}`;
+  const label = `${color} ball`;
+  return (items || [])
+    .filter(item => item.type === type || String(item.name || '').toLowerCase().includes(label))
+    .reduce((sum, item) => sum + (item.quantity || 0), 0);
+}
+
+function ballItemId(items, color = 'red') {
+  const type = `balls_${color}`;
+  const label = `${color} ball`;
+  const item = (items || []).find(row =>
+    row.type === type || String(row.name || '').toLowerCase().includes(label)
+  );
+  return item?.item_id ?? null;
+}
+
+function ballEtaToAfford(cost, have, ratePerSec) {
+  if (have >= cost || ratePerSec <= 0) return null;
+  const secs = Math.ceil((cost - have) / ratePerSec);
+  if (secs < 60) return '<1m';
+  if (secs < 3600) return `~${Math.ceil(secs / 60)}m`;
+  if (secs < 86400) return `~${Math.ceil(secs / 3600)}h`;
+  return `~${Math.ceil(secs / 86400)}d`;
+}
+
+function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], shipItems = []) {
+  if (!p?.is_capital || ownedPlanetCount !== 1) return null;
+
+  const color = p.ball_color || 'red';
+  const colorLabel = ballColorName(color);
+  const planetBalls = ballQty(planetItems, color);
+  const shipBalls = ballQty(shipItems, color);
+  const shipEnergy = S.ship?.energy || 0;
+  const completedBio = FIRST_OBJECTIVE_BIO_CHAIN
+    .filter(step => (p[step.attr] || 0) > 0)
+    .length;
+
+  const checks = [
+    { label: 'Level 1 climate', done: (p.level || 0) >= 1 },
+    { label: 'First biosphere', done: completedBio > 0 },
+    { label: 'Stability 1', done: (p.stability || 0) >= 1 },
+    { label: `${FIRST_OBJECTIVE_COLONIZE_COST} balls aboard`, done: shipBalls >= FIRST_OBJECTIVE_COLONIZE_COST },
+  ];
+
+  if ((p.level || 0) < 1) {
+    const attr = (p.atmosphere < 9 || p.atmosphere > 89) ? 'atmosphere' : 'temperature';
+    const value = p[attr];
+    const direction = value < 9 ? 'increase' : 'decrease';
+    return {
+      step: '1/4',
+      title: `Tune ${attr}`,
+      body: `Use ${direction === 'increase' ? '+' : '-'} until atmosphere and temperature both enter the 9-89 band. Current ${attr}: ${value}/100.`,
+      action: `terraform:${attr}:${direction}`,
+      cta: `Focus ${attr}`,
+      checks,
+    };
+  }
+
+  if (shipHere && completedBio < FIRST_OBJECTIVE_BIO_CHAIN.length && shipEnergy < 100) {
+    return {
+      step: '2/4',
+      title: 'Charge ship energy',
+      body: `Adding biology uses 100 ship energy. Current energy: ${shipEnergy}. Keep the ship in orbit while the generator charges.`,
+      action: 'ship',
+      cta: 'Open ship',
+      checks,
+    };
+  }
+
+  const missingBio = FIRST_OBJECTIVE_BIO_CHAIN.find(step => (p[step.attr] || 0) < 1);
+  if (missingBio) {
+    return {
+      step: '2/4',
+      title: `Add ${missingBio.label}`,
+      body: `Use the ${missingBio.label} action in Biosphere Health. Complete the five-part chain to raise production from its base rate.`,
+      action: `bio:${missingBio.type}`,
+      cta: `Add ${missingBio.label}`,
+      checks,
+    };
+  }
+
+  if ((p.stability || 0) < 1) {
+    return {
+      step: '2/4',
+      title: 'Complete the biosphere',
+      body: 'Stability is the lowest completed biosphere layer. Bring every layer to 1 to increase ball production.',
+      action: 'bio:grass',
+      cta: 'Check biosphere',
+      checks,
+    };
+  }
+
+  if (shipBalls < FIRST_OBJECTIVE_COLONIZE_COST) {
+    if (!shipHere) {
+      return {
+        step: '3/4',
+        title: 'Bring the ship home',
+        body: `${colorLabel} balls are produced on the capital. Your ship must be in orbit before it can load cargo.`,
+        action: 'map',
+        cta: 'Open map',
+        checks,
+      };
+    }
+
+    const needed = FIRST_OBJECTIVE_COLONIZE_COST - shipBalls;
+    return {
+      step: '3/4',
+      title: `Load ${colorLabel} Balls`,
+      body: planetBalls > 0
+        ? `Move ${needed.toLocaleString()} more ${colorLabel.toLowerCase()} balls into the ship hold. Colonizing a second planet costs ${FIRST_OBJECTIVE_COLONIZE_COST.toLocaleString()} red balls.`
+        : `Wait for the next production tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
+      action: `load-balls:${ballItemId(planetItems, color) || ''}`,
+      cta: planetBalls > 0 ? 'Load balls' : 'Check inventory',
+      checks,
+    };
+  }
+
+  return {
+    step: '4/4',
+    title: 'Claim a second planet',
+    body: 'Open Space Map, select an unclaimed planet, move there, then colonize it from the Planet screen.',
+    action: 'map',
+    cta: 'Open map',
+    checks,
+  };
+}
+
+function renderMissionLoading(text = 'LOADING MISSION') {
+  const body = el('mission-body');
+  if (body) body.innerHTML = `<div class="mission-empty">${esc(text)}</div>`;
+}
+
+function renderMissionDrawer() {
+  const body = el('mission-body');
+  if (!body) return;
+
+  const objective = S.missionObjective;
+  if (!objective) {
+    body.innerHTML = `
+      <div class="mission-empty">
+        <div class="mission-empty-title">NO ACTIVE MISSION</div>
+        <div class="mission-empty-copy">Expansion objective complete.</div>
+      </div>`;
+    return;
+  }
+
+  body.innerHTML = `
+    <div class="mission-briefing" data-mission-action="${esc(objective.action)}">
+      <div class="mission-kicker">
+        <span class="chip chip-accent">Step ${esc(objective.step)}</span>
+      </div>
+      <div class="mission-title">${esc(objective.title)}</div>
+      <div class="mission-copy">${esc(objective.body)}</div>
+      <div class="mission-checklist">
+        ${objective.checks.map(check => `
+          <div class="mission-check ${check.done ? 'done' : ''}">
+            ${check.done ? rtsIcon('ok') : '<span class="mission-dot"></span>'}
+            <span>${esc(check.label)}</span>
+          </div>`).join('')}
+      </div>
+      <button class="btn btn-primary btn-full mission-cta" id="mission-cta" data-mission-action="${esc(objective.action)}">${esc(objective.cta)}</button>
+    </div>`;
+
+  const cta = el('mission-cta');
+  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', e.message));
+}
+
+async function refreshMissionObjective() {
+  if (!S.player) {
+    S.missionObjective = null;
+    S.missionTargetPlanet = null;
+    updateMissionButton();
+    if (S.missionOpen) renderMissionDrawer();
+    return null;
+  }
+
+  const data = await api('GET', '/planets/');
+  S.planets = data.planets || [];
+  const owned = S.planets.filter(p => p.owner_id === S.player?.id);
+  if (owned.length !== 1) {
+    S.missionObjective = null;
+    S.missionTargetPlanet = null;
+    updateMissionButton();
+    if (S.missionOpen) renderMissionDrawer();
+    return null;
+  }
+
+  const base = owned.find(p => p.is_capital) || owned[0];
+  const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
+  const shipHere = shipAtPlanet(S.ship, planet);
+  const [planetItems, shipItems] = await Promise.all([
+    getPlanetInventory(planet.id),
+    S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
+  ]);
+
+  S.missionTargetPlanet = planet;
+  S.missionObjective = firstObjectiveState(planet, owned.length, shipHere, planetItems, shipItems);
+  updateMissionButton();
+  if (S.missionOpen) renderMissionDrawer();
+  return S.missionObjective;
+}
+
+async function openMissionDrawer({ refresh = true } = {}) {
+  if (!S.player) return;
+  S.missionOpen = true;
+  el('mission-drawer')?.classList.add('open');
+  if (refresh) {
+    renderMissionLoading();
+    try {
+      await refreshMissionObjective();
+    } catch (e) {
+      const body = el('mission-body');
+      if (body) body.innerHTML = `<div class="mission-empty">${esc(e.message)}</div>`;
+    }
+  } else {
+    renderMissionDrawer();
+  }
+}
+
+function closeMissionDrawer() {
+  S.missionOpen = false;
+  el('mission-drawer')?.classList.remove('open');
+}
+
+async function runMissionAction(action) {
+  if (!action) return;
+  closeMissionDrawer();
+  const [kind] = action.split(':');
+
+  if (kind === 'map') {
+    navigate('map');
+    return;
+  }
+  if (kind === 'ship') {
+    navigate('ship');
+    return;
+  }
+
+  if (!S.missionTargetPlanet) await refreshMissionObjective();
+  if (!S.missionTargetPlanet) return;
+
+  S.pendingMissionAction = action;
+  navigate('planet', { planet: S.missionTargetPlanet });
+}
+
+function pulseMissionTarget(target) {
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.add('objective-pulse');
+  setTimeout(() => target.classList.remove('objective-pulse'), 1400);
+}
+
+function completePendingMissionAction() {
+  const action = S.pendingMissionAction;
+  if (!action) return false;
+
+  const [kind, arg1, arg2] = action.split(':');
+  let handled = false;
+
+  if (kind === 'terraform') {
+    const value = arg2 === 'increase' ? '1' : '0';
+    const btn = document.querySelector(`[data-terraform="${arg1}:${value}"]`);
+    pulseMissionTarget(btn);
+    handled = !!btn;
+  } else if (kind === 'bio') {
+    const panel = el('biosphere-panel');
+    if (panel) {
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const buyBtn = arg1
+        ? panel.querySelector(`[data-bio-add="${arg1}"]`)
+        : panel.querySelector('[data-bio-add]');
+      setTimeout(() => pulseMissionTarget(buyBtn), 300);
+      handled = true;
+    }
+  } else if (kind === 'load-balls') {
+    const inventory = el('planet-inventory');
+    if (inventory) {
+      inventory.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const loadTarget = arg1
+        ? inventory.querySelector(`[data-item-menu][data-transfer-direction="load"][data-item-id="${arg1}"], [data-direction="load"][data-item-id="${arg1}"]`)
+        : null;
+      if (loadTarget) pulseMissionTarget(loadTarget);
+      handled = true;
+    }
+  }
+
+  if (handled) S.pendingMissionAction = null;
+  return handled;
+}
+
+function closeNotifDrawer() {
+  S.notifOpen = false;
+  el('notif-drawer').classList.remove('open');
+}
+
+async function markAllRead() {
+  if (!S.player) return;
+  await api('POST', `/players/${S.player.id}/notifications/mark-read`);
+  S.notifications.forEach(n => n.read = true);
+  S.unreadCount = 0;
+  updateBell();
+  renderNotifList();
+}
+
+
+// ── Transfer modal ─────────────────────────────────────────────────────────────
+function openTransfer(ctx) {
+  S.transferCtx = ctx;
+  el('transfer-title').textContent = ctx.direction === 'load'
+    ? `Load: ${ctx.itemName}`
+    : `Unload: ${ctx.itemName}`;
+  const qtyInput = el('transfer-qty');
+  qtyInput.max = ctx.max;
+  qtyInput.value = Math.min(1, ctx.max);
+  el('transfer-modal').classList.add('open');
+}
+
+function closeTransfer() {
+  el('transfer-modal').classList.remove('open');
+  S.transferCtx = null;
+}
+
+async function confirmTransfer() {
+  const ctx = S.transferCtx;
+  if (!ctx) return;
+  const qty = parseInt(el('transfer-qty').value, 10);
+  if (!qty || qty < 1) return;
+  const path = ctx.direction === 'load'
+    ? `/planets/${ctx.planetId}/load-item`
+    : `/planets/${ctx.planetId}/unload-item`;
+  try {
+    await api('POST', path, { ship_id: S.ship.id, item_id: ctx.itemId, quantity: qty });
+    closeTransfer();
+    if (S.onTransferComplete) await S.onTransferComplete();
+  } catch (e) {
+    el('transfer-box').insertAdjacentHTML('afterbegin', alert_('err', e.message));
+  }
+}
+
+async function afterLogin({ showCapital = false, showMissionBriefing = false } = {}) {
+  _installBackHandler();
+  updateAccountMenu();
+  await loadShip();
+  const capital = await getShipOrbitPlanet(S.ship);
+  await loadNotifications();
+  await refreshMissionObjective().catch(e => console.warn('refreshMissionObjective:', e));
+  startSSE();
+  registerPush();
+  if (showCapital && capital) {
+    S.currentPlanet = capital;
+    navigate('planet', { planet: capital });
+  } else {
+    navigate('map');
+  }
+  if (showMissionBriefing) {
+    setTimeout(() => openMissionDrawer({ refresh: false }), 300);
+  }
+}
+
+async function loadShip() {
+  try {
+    const data = await api('GET', `/ships/?owner_id=${S.player.id}`);
+    const ships = data.ships || [];
+    S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
+    if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
+      try {
+        const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
+        if (S.ship) S.ship.serverPath = r.path || null;
+      } catch (_) {}
+    }
+  } catch (e) { console.warn('loadShip:', e); S.ship = null; }
+}
+
+async function getShipOrbitPlanet(ship) {
+  if (!ship || !shipVisuallyArrived(ship)) return null;
+  const samePosition = p => p && p.x === ship.x && p.y === ship.y && p.z === ship.z;
+  if (samePosition(S.currentPlanet)) return S.currentPlanet;
+
+  const known = S.planets.find(samePosition);
+  if (known) {
+    try {
+      const fresh = await api('GET', `/planets/${known.id}`);
+      S.currentPlanet = fresh;
+      return fresh;
+    } catch (e) {
+      console.warn('getShipOrbitPlanet refresh:', e);
+      S.currentPlanet = known;
+      return known;
+    }
+  }
+
+  try {
+    const data = await api('GET', '/planets/');
+    S.planets = data.planets || [];
+    const planet = S.planets.find(samePosition);
+    if (!planet) return null;
+    const fresh = await api('GET', `/planets/${planet.id}`).catch(() => planet);
+    S.currentPlanet = fresh;
+    return fresh;
+  } catch (e) {
+    console.warn('getShipOrbitPlanet:', e);
+    return null;
+  }
+}
+
+async function safeFetch(path, key) {
+  try {
+    const data = await api('GET', path);
+    return data[key] || [];
+  } catch (e) { console.warn(`safeFetch ${path}:`, e); return []; }
+}
+
+async function getShipInventory(shipId) {
+  if (!shipId) return [];
+  return safeFetch(`/ships/${shipId}/inventory`, 'items');
+}
+
+async function getPlanetInventory(planetId) {
+  if (!planetId) return [];
+  return safeFetch(`/planets/${planetId}/inventory`, 'items');
+}
+
+function renderInventoryInlineActions({ canTransfer, canEquip, canUse, source }) {
+  const buttons = [];
+  if (canTransfer) {
+    const isLoad = source === 'planet';
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="transfer">${rtsIcon(isLoad ? 'load' : 'unload')} ${isLoad ? 'Load' : 'Unload'}</button>`);
+  }
+  if (canEquip) {
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="equip">${rtsIcon('gear')} Equip</button>`);
+  }
+  if (canUse) {
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="use">${rtsIcon('ok')} Use</button>`);
+  }
+  return buttons.join('');
+}
+
+function renderInventoryInlineTransfer({ source, max }) {
+  const isLoad = source === 'planet';
+  const directionLabel = isLoad ? 'Load' : 'Unload';
+  const initialQty = Math.max(1, Math.min(5, Number(max || 1)));
+  return `
+    <div class="inventory-inline-transfer" aria-label="${directionLabel} quantity">
+      <div class="inventory-inline-transfer-row">
+        <span class="inventory-inline-transfer-label">Quantity:</span>
+        <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="-1" aria-label="Decrease quantity">−</button>
+        <span class="inventory-inline-transfer-value" data-transfer-qty-value>${initialQty}</span>
+        <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="1" aria-label="Increase quantity">+</button>
+        <button type="button" class="btn btn-ghost btn-sm inventory-qty-max" data-transfer-qty-max>MAX</button>
+      </div>
+      <div class="inventory-inline-transfer-actions">
+        <button type="button" class="btn btn-primary btn-sm inventory-transfer-confirm" data-transfer-confirm>${rtsIcon(isLoad ? 'load' : 'unload')} Confirm ${directionLabel}</button>
+        <button type="button" class="btn btn-ghost btn-sm inventory-transfer-cancel" data-transfer-cancel>Cancel</button>
+      </div>
+    </div>`;
+}
+
+function renderItemList(items, source, planetId) {
+  if (!items.length) return '<div class="empty-muted">EMPTY INVENTORY</div>';
+  const sortedItems = [...items].sort((a, b) => {
+    const aEquip = source === 'ship' && a.type === 'module' ? 1 : 0;
+    const bEquip = source === 'ship' && b.type === 'module' ? 1 : 0;
+    if (bEquip !== aEquip) return bEquip - aEquip;
+
+    const aUsable = source === 'ship' && a.usable ? 1 : 0;
+    const bUsable = source === 'ship' && b.usable ? 1 : 0;
+    if (bUsable !== aUsable) return bUsable - aUsable;
+
+    const qtyDiff = (b.quantity || 0) - (a.quantity || 0);
+    if (qtyDiff !== 0) return qtyDiff;
+
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+  const rows = sortedItems.map(item => {
+    const canTransfer = !!planetId;
+    const canEquip = source === 'ship' && item.type === 'module';
+    const canUse = source === 'ship' && item.usable;
+    const hasActions = canTransfer || canEquip || canUse;
+    const hasBallIcon = inventoryItemBallColor(item.name);
+    const rowAttrs = hasActions ? `
+        role="button"
+        tabindex="0"
+        aria-expanded="false"
+        title="Toggle item actions"
+        data-item-menu="1"
+        data-item-source="${esc(source)}"
+        data-item-id="${item.item_id}"
+        data-item-name="${esc(item.name)}"
+        data-max="${item.quantity}"
+        data-planet-id="${planetId || ''}"
+        data-can-transfer="${canTransfer ? '1' : '0'}"
+        data-transfer-direction="${source === 'planet' ? 'load' : 'unload'}"
+        data-can-equip="${canEquip ? '1' : '0'}"
+        data-can-use="${canUse ? '1' : '0'}"` : '';
+    const ballColorAttr = hasBallIcon ? ` data-ball-color="${esc(hasBallIcon)}"` : '';
+    return `
+      <div class="item-row inventory-item-row${hasActions ? ' item-row-actionable' : ''}"${rowAttrs}${ballColorAttr}>
+        <div class="inventory-item-main">
+          <span class="item-name ${hasBallIcon ? 'item-name-ball' : ''}">${renderInventoryItemName(item.name)}</span>
+          <span class="item-qty">${item.quantity}</span>
+          ${hasActions ? '<span class="inventory-item-expand-indicator" aria-hidden="true">▾</span>' : ''}
+        </div>
+        ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ canTransfer, canEquip, canUse, source })}</div>` : ''}
+        ${canTransfer ? renderInventoryInlineTransfer({ source, max: item.quantity }) : ''}
+      </div>
+    `;
+  }).join('');
+  return `
+    <div class="inventory-table">
+      <div class="inventory-head"><span>Item</span><span>Quantity</span></div>
+      ${rows}
+    </div>`;
+}
+
+function setInventoryRowExpanded(row, expanded) {
+  if (!row) return;
+  row.classList.toggle('is-expanded', !!expanded);
+  row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  if (!expanded) row.classList.remove('is-transfer-open', 'is-transfer-busy');
+}
+
+function toggleInventoryItemMenu(row) {
+  if (!row) return;
+  const willExpand = !row.classList.contains('is-expanded');
+  const container = row.closest('.inventory-table');
+  if (container) {
+    container.querySelectorAll('.inventory-item-row.is-expanded').forEach(openRow => {
+      if (openRow !== row) setInventoryRowExpanded(openRow, false);
+    });
+  }
+  setInventoryRowExpanded(row, willExpand);
+}
+
+function getInventoryInlineTransferQty(row) {
+  const valueEl = row?.querySelector('[data-transfer-qty-value]');
+  const maxQty = parseInt(row?.dataset.max, 10) || 1;
+  const rawQty = parseInt(valueEl?.textContent || '1', 10) || 1;
+  return Math.max(1, Math.min(maxQty, rawQty));
+}
+
+function setInventoryInlineTransferQty(row, qty) {
+  const valueEl = row?.querySelector('[data-transfer-qty-value]');
+  if (!valueEl) return;
+  const maxQty = parseInt(row.dataset.max, 10) || 1;
+  valueEl.textContent = String(Math.max(1, Math.min(maxQty, qty || 1)));
+}
+
+function openInventoryInlineTransfer(row) {
+  if (!row || row.dataset.canTransfer !== '1') return;
+  const maxQty = parseInt(row.dataset.max, 10) || 1;
+  setInventoryInlineTransferQty(row, Math.max(1, Math.min(5, maxQty)));
+  row.classList.add('is-expanded', 'is-transfer-open');
+  row.setAttribute('aria-expanded', 'true');
+}
+
+async function confirmInventoryInlineTransfer(row) {
+  if (!row || row.dataset.canTransfer !== '1' || row.classList.contains('is-transfer-busy')) return;
+  const itemId = parseInt(row.dataset.itemId, 10);
+  const planetId = parseInt(row.dataset.planetId, 10);
+  const qty = getInventoryInlineTransferQty(row);
+  const direction = row.dataset.transferDirection;
+  const path = direction === 'load'
+    ? `/planets/${planetId}/load-item`
+    : `/planets/${planetId}/unload-item`;
+
+  row.classList.add('is-transfer-busy');
+  try {
+    await api('POST', path, { ship_id: S.ship.id, item_id: itemId, quantity: qty });
+    row.classList.remove('is-transfer-open');
+    if (S.onTransferComplete) await S.onTransferComplete();
+    showTopAlert('ok', `${direction === 'load' ? 'Loaded' : 'Unloaded'} ${qty}`);
+  } catch (e) {
+    row.classList.remove('is-transfer-busy');
+    showTopAlert('err', e.message);
+  }
+}
+
+function runInventoryItemAction(row, action, handlers = {}) {
+  if (!row || !action) return;
+  const itemId = parseInt(row.dataset.itemId, 10);
+
+  if (action === 'transfer' && row.dataset.canTransfer === '1') {
+    openInventoryInlineTransfer(row);
+    return;
+  }
+
+  setInventoryRowExpanded(row, false);
+
+  if (action === 'equip' && row.dataset.canEquip === '1' && handlers.equip) {
+    handlers.equip(itemId);
+  } else if (action === 'use' && row.dataset.canUse === '1' && handlers.use) {
+    handlers.use(itemId);
+  }
+}
+
+function wireInventoryItemMenus(container, handlers = {}) {
+  if (!container) return;
+  container.querySelectorAll('[data-item-menu]').forEach(row => {
+    row.onclick = e => {
+      if (e.target.closest('button, input, a')) return;
+      toggleInventoryItemMenu(row);
+    };
+    row.onkeydown = e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('button, input, a')) return;
+      e.preventDefault();
+      toggleInventoryItemMenu(row);
+    };
+    row.querySelectorAll('[data-inventory-action]').forEach(btn => {
+      btn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        runInventoryItemAction(row, btn.dataset.inventoryAction, handlers);
+      };
+    });
+    row.querySelectorAll('[data-transfer-qty-step]').forEach(btn => {
+      btn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = parseInt(btn.dataset.transferQtyStep, 10) || 0;
+        setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row) + step);
+      };
+    });
+    const maxBtn = row.querySelector('[data-transfer-qty-max]');
+    if (maxBtn) {
+      maxBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        setInventoryInlineTransferQty(row, parseInt(row.dataset.max, 10) || 1);
+      };
+    }
+    const confirmBtn = row.querySelector('[data-transfer-confirm]');
+    if (confirmBtn) {
+      confirmBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        confirmInventoryInlineTransfer(row);
+      };
+    }
+    const cancelBtn = row.querySelector('[data-transfer-cancel]');
+    if (cancelBtn) {
+      cancelBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove('is-transfer-open', 'is-transfer-busy');
+      };
+    }
+  });
+}
+
+
+async function getDetectedShips(shipId) {
+  if (!shipId) return [];
+  return safeFetch(`/ships/${shipId}/detected-ships`, 'ships');
+}
+
+function syncShipTravelAnimation(ship) {
+  if (!ship) return null;
+  const now = serverNowEpoch();
+  if (ship.arrival_epoch_seconds === 0) {
+    if (S.travelAnim?.shipId === ship.id) S.travelAnim = null;
+  } else if (!activeTravelAnim(ship)) {
+    if (S.travelAnim?.shipId === ship.id) S.travelAnim = null;
+    if (!S.travelAnim) S.travelAnim = createTravelAnim(ship, Math.max(1, ship.arrival_epoch_seconds - now));
+  }
+  return ship;
+}
+
+export {
+  S, api, serverNowEpoch, shipEtaSecs, formatLoot, ts, eta, clamp01, sleep,
+  refreshShipArrival, refreshShipHop, shipAtDestination, shipVisuallyArrived,
+  shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
+  activeTravelAnim, travelAnimComplete, startEtaTimer, coords, shipDestLabel, shipDestName,
+  ownerName, ownerLabel, row, etaRow, capitalBadge,
+  withBtn, withScreen, combatAlert, playerColor, el, main,
+  openBottomSheet, esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
+  saveAuth, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
+  sortPlanets, register, navigate, navigateBack,
+  openNotifDrawer, closeNotifDrawer, markAllRead,
+  updateMissionButton, refreshMissionObjective, openMissionDrawer,
+  closeMissionDrawer, completePendingMissionAction,
+  openTransfer, closeTransfer, confirmTransfer,
+  afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
+  getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
+  wireInventoryItemMenus,
+  syncShipTravelAnimation, onSSEEvent,
+  BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
+  SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
+  SHIP_BATTERY_CAPACITY_PER_BONUS, PLAYER_COLORS,
+  rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
+  SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
+  STANCE_OPTIONS, STANCE_LABELS, showStancePicker,
+};

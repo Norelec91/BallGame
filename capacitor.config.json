@@ -1,0 +1,13 @@
+{
+  "appId": "com.norelec.norelecbot",
+  "appName": "Ball Game",
+  "webDir": "webapp",
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}
