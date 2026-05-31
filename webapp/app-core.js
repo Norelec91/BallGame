@@ -1661,11 +1661,11 @@ function openAttackPreviewModal(targetShip, onConfirm) {
   }, onConfirm);
 }
 
-function openConquerPreviewModal(planet, onConfirm) {
+function openInvadePreviewModal(planet, onConfirm) {
   const target = planetGarrisonStats(planet);
   openCombatPreviewModal({
-    title: 'CONQUER PREVIEW',
-    confirmLabel: 'CONQUER',
+    title: 'INVASION PREVIEW',
+    confirmLabel: 'INVADE',
     confirmClass: 'btn-danger',
     targetName: planet?.name || 'Unknown planet',
     targetOwner: ownerName(planet) || 'Unknown',
@@ -1677,7 +1677,7 @@ function openConquerPreviewModal(planet, onConfirm) {
       ['Defense', target.defense],
     ],
     warnings: [],
-    errorLabel: 'Conquest failed',
+    errorLabel: 'Invasion failed',
   }, onConfirm);
 }
 
@@ -1746,14 +1746,14 @@ function openAttackResultModal(r, targetName = 'target') {
   });
 }
 
-function openConquerResultModal(r, planetName = 'planet') {
+function openInvadeResultModal(r, planetName = 'planet') {
   const won = r.success;
   openCombatResultModal({
-    title: 'CONQUEST RESULT',
+    title: 'INVASION RESULT',
     tone: won ? 'good' : 'bad',
-    outcomeLabel: won ? `${planetName} conquered` : `Repelled at ${planetName}`,
+    outcomeLabel: won ? `${planetName} invaded` : `Repelled at ${planetName}`,
     rows: [
-      ['Result', won ? 'Conquered' : 'Repelled'],
+      ['Result', won ? 'Invaded' : 'Repelled'],
       ['Rounds', r.rounds],
       ['Ship damage taken', r.ship_damage_taken],
     ],
@@ -1794,8 +1794,8 @@ export {
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
-  wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
-  openAttackResultModal, openConquerResultModal,
+  wireInventoryItemMenus, openAttackPreviewModal, openInvadePreviewModal,
+  openAttackResultModal, openInvadeResultModal,
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,

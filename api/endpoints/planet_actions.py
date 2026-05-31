@@ -1,4 +1,4 @@
-"""Planet action endpoints: terraform, load/unload items, conquer."""
+"""Planet action endpoints: terraform, load/unload items, invade."""
 from dataclasses import asdict
 from typing import Optional
 
@@ -131,7 +131,7 @@ def do_unload_item(planet_id: int, body: ItemTransferRequest, db=Depends(get_db)
     return asdict(result)
 
 
-@router.post("/{planet_id}/conquer", response_model=InvadeResponse)
+@router.post("/{planet_id}/invade", response_model=InvadeResponse)
 def do_invade(planet_id: int, body: InvadeRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     planet = get_planet_or_404(planet_id, db)
     ship = get_ship_or_404(body.ship_id, db)

@@ -93,7 +93,7 @@ def ship_boarding_report(target_ship: str, loot: list) -> str:
 
 
 def planet_invaded_notice(planet_name: str, attacker: str) -> str:
-    return f'Your planet "{planet_name}" was conquered by {attacker}.'
+    return f'Your planet "{planet_name}" was invaded by {attacker}.'
 
 
 def ascension_changed_notice(delta: int) -> str:

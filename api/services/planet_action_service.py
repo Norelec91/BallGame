@@ -304,7 +304,7 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
         new_owner_id=planet.owner_id,
         rounds=combat.rounds,
         ship_damage_taken=combat.ship_damage_taken,
-        message=f"Planet \"{_planet_name(planet)}\" conquered.",
+        message=f"Planet \"{_planet_name(planet)}\" invaded.",
     )
 
 
