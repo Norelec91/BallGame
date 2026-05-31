@@ -1,13 +1,14 @@
 import {
-  S, api, eta, coords, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
-  main, spinner, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
+  S, api, errorMessage, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
+  main, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
   shipEtaSecs, shipDestLabel, startEtaTimer, refreshShipArrival,
-  renderItemList, withBtn, withScreen, combatAlert, openAttackPreviewModal, openConquerPreviewModal,
-  formatLoot, showTopAlert, capitalBadge, BIO_TYPE_LABELS,
+  renderItemList, withBtn, withScreen, openAttackPreviewModal, openConquerPreviewModal,
+  openAttackResultModal, openConquerResultModal,
+  showTopAlert, BIO_TYPE_LABELS,
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
   refreshMissionObjective, completePendingMissionAction,
-  ballQty, BALL_COLORS,
+  ballQty, BALL_COLORS, playUiSound,
 } from './app-core.js';
 import { moveShipTo } from './app-map.js';
 
@@ -159,6 +160,58 @@ function _initPlanetCanvas(p) {
   updatePlanetViewerProgress(p);
 }
 
+function productionRateLabel(value) {
+  const amount = Number(value || 0);
+  return `${amount} ${amount === 1 ? 'ball' : 'balls'}/second`;
+}
+
+
+function sensoryLabelForPlanetProgress(kind, amount = 1) {
+  if (kind === 'level') return 'LEVEL UP';
+  return amount > 1 ? `STABILITY +${amount}` : 'STABILITY UP';
+}
+
+function triggerPlanetSensoryFeedback(kind, amount = 1) {
+  const target = kind === 'level'
+    ? el('planet-level-chip')
+    : (el('planet-stability-val')?.closest('.row') || el('planet-stability-val'));
+  if (!target) return;
+
+  target.classList.remove('planet-sensory-rise', 'planet-sensory-level', 'planet-sensory-stability');
+  // Restart the animation even when two upgrades happen in quick succession.
+  void target.offsetWidth;
+  target.classList.add('planet-sensory-rise', kind === 'level' ? 'planet-sensory-level' : 'planet-sensory-stability');
+  setTimeout(() => target.classList.remove('planet-sensory-rise', 'planet-sensory-level', 'planet-sensory-stability'), 1050);
+
+  const host = el('planet-command') || main();
+  const burst = document.createElement('div');
+  burst.className = `planet-sensory-burst planet-sensory-burst-${kind}`;
+  burst.innerHTML = `<span>${esc(sensoryLabelForPlanetProgress(kind, amount))}</span>`;
+  host.appendChild(burst);
+  setTimeout(() => burst.remove(), 1300);
+
+  playUiSound(kind === 'level' ? 'mission' : 'confirm');
+  if (navigator?.vibrate) navigator.vibrate(kind === 'level' ? [18, 34, 18] : [14, 22, 14]);
+}
+
+function renderPlanetHeaderVitals(p) {
+  const diagnostics = biosphereDiagnostics(p);
+  const colonized = !!p.owner_id;
+  return `
+    <div class="row">
+      <span class="label">Stability</span>
+      <span class="value" id="planet-stability-val">${diagnostics.stability}/5</span>
+    </div>
+    <div class="row">
+      <span class="label">Ball</span>
+      <span class="value planet-header-ball-value" id="planet-output-val">${renderBallOutput(p.ball_color)}</span>
+    </div>
+    ${colonized ? `<div class="row">
+      <span class="label">Production</span>
+      <span class="value" id="planet-production-val">${productionRateLabel(diagnostics.production)}</span>
+    </div>` : ''}`;
+}
+
 function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, shipHere = false) {
   return `
     <div class="section" id="planet-command">
@@ -179,6 +232,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
             <button id="owner-profile-btn" class="btn btn-ghost owner-profile-btn planet-owner-name-link ${isOwner ? 'text-self' : ''}">${esc(ownerName(p) || 'Unknown')}</button>
           </span>
         </div>` : row('Owner', ownerLabel(p))}
+      ${renderPlanetHeaderVitals(p)}
       ${Array.isArray(planetItems) ? `
         <div class="planet-owner-stockpile">
           ${renderPlanetInventoryCard(p, planetItems, shipHere)}
@@ -190,18 +244,35 @@ function planetStatLabel(label, iconName) {
   return `<span class="planet-stat-label">${rtsIcon(iconName, 'planet-stat-icon')}<span class="planet-stat-label-text">${esc(label)}</span></span>`;
 }
 
-function terraformStatRowV2(label, id, value, attribute, planet, showTerraform = true) {
+function climateCenterRatio(value) {
   const numericValue = Math.max(0, Math.min(100, Number(value || 0)));
+  return 1 - (Math.abs(numericValue - 50) / 50);
+}
+
+function climateMeterColor(value) {
+  const t = Math.max(0, Math.min(1, climateCenterRatio(value)));
+  const red = [224, 64, 64];
+  const yellow = [214, 182, 66];
+  const green = [48, 208, 96];
+  const mix = (from, to, amount) => from.map((channel, index) => Math.round(channel + ((to[index] - channel) * amount)));
+  const rgb = t < 0.5
+    ? mix(red, yellow, t / 0.5)
+    : mix(yellow, green, (t - 0.5) / 0.5);
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+function terraformStatRowV2(id, value, attribute, planet, showTerraform = true) {
+  const numericValue = Math.max(0, Math.min(100, Number(value || 0)));
+  const meterColor = climateMeterColor(numericValue);
   return `
     <div class="bio-climate-control">
       <div class="bio-climate-control-head">
-        <span>${planetStatLabel(label, attribute === 'atmosphere' ? 'atmo' : 'temp')}</span>
         <strong id="${id}">${numericValue}/100</strong>
       </div>
-      <div class="bio-health-meter climate-value-meter"><span style="width:${numericValue}%"></span></div>
+      <div class="bio-health-meter climate-value-meter"><span style="width:${numericValue}%;background:${meterColor}"></span></div>
       ${showTerraform ? `<div class="terraform-preview-row" data-terraform-row="${attribute}">
-        ${renderTerraformPreviewButton(planet, attribute, true)}
         ${renderTerraformPreviewButton(planet, attribute, false)}
+        ${renderTerraformPreviewButton(planet, attribute, true)}
       </div>` : ''}
     </div>`;
 }
@@ -302,7 +373,6 @@ function renderTerraformPreviewButton(p, attribute, increase) {
       aria-label="${esc(preview.title)}"
       ${preview.disabled ? 'disabled' : ''}>
       <span class="terraform-btn-sign">${preview.sign}</span>
-      <span class="terraform-btn-change">${esc(preview.change)}</span>
       <span class="terraform-btn-energy">(${_TERRAFORM_ENERGY_COST} ${rtsIcon('battery')})</span>
     </button>`;
 }
@@ -311,16 +381,23 @@ function refreshPlanetReadouts(p) {
   const levelEl = el('planet-level-chip');
   const atmoEl = el('planet-atmo-val');
   const tempEl = el('planet-temp-val');
+  const stabilityEl = el('planet-stability-val');
+  const productionEl = el('planet-production-val');
+  const outputEl = el('planet-output-val');
+  const diagnostics = biosphereDiagnostics(p);
   if (levelEl) levelEl.textContent = `Level ${p.level}`;
   if (atmoEl) atmoEl.textContent = `${p.atmosphere}/100`;
   if (tempEl) tempEl.textContent = `${p.temperature}/100`;
+  if (stabilityEl) stabilityEl.textContent = `${diagnostics.stability}/5`;
+  if (productionEl) productionEl.textContent = `${productionRateLabel(diagnostics.production)}`;
+  if (outputEl) outputEl.innerHTML = renderBallOutput(p.ball_color);
 
   ['atmosphere', 'temperature'].forEach(attribute => {
     const row = document.querySelector(`[data-terraform-row="${attribute}"]`);
     if (row) {
       row.innerHTML = `
-        ${renderTerraformPreviewButton(p, attribute, true)}
-        ${renderTerraformPreviewButton(p, attribute, false)}`;
+        ${renderTerraformPreviewButton(p, attribute, false)}
+        ${renderTerraformPreviewButton(p, attribute, true)}`;
     }
   });
   wireTerraformButtons(p);
@@ -483,7 +560,7 @@ async function openPlanetHoldModal() {
       wireInventoryItemMenus(itemsEl);
     }
   } catch (e) {
-    if (itemsEl) itemsEl.innerHTML = `<div class="alert alert-err">${esc(e.message || 'Unable to load deposit')}</div>`;
+    if (itemsEl) itemsEl.innerHTML = `<div class="alert alert-err">${esc(errorMessage(e, 'Unable to load deposit'))}</div>`;
   }
 }
 
@@ -551,7 +628,7 @@ register('planet', async ({ planet } = {}) => {
       }
     }
   } catch (e) {
-    main().innerHTML = alert_('err', 'Error: ' + e.message);
+    main().innerHTML = alert_('err', errorMessage(e));
     return;
   }
 
@@ -621,16 +698,10 @@ function applyPlanetSSEUpdate(data) {
   refreshMissionObjective().catch(() => {});
 }
 
+const _BIO_SPECIES_MAX = 5;
+
 function bioCount(p, step) {
-  return Number(p[step.attr] || 0);
-}
-
-function bioLowerLabel(step) {
-  return step.type === 'grass' ? 'grass' : step.label.toLowerCase();
-}
-
-function bioMissingVerb(step) {
-  return step.type === 'grass' ? 'is' : 'are';
+  return Math.max(0, Math.min(_BIO_SPECIES_MAX, Number(p[step.attr] || 0)));
 }
 
 function currentBioLimit(p) {
@@ -647,58 +718,34 @@ function biosphereDiagnostics(p) {
     return bioCount(p, step) < bioCount(p, current) ? step : current;
   }, null);
   let tone = 'good';
-  let diagnosis = 'Production online.';
-  let reason = `Balls/sec: ${production}. Base production is 1 plus stability.`;
-  let recommendation = 'Keep the biosphere balanced as climate level rises.';
   let bioType = null;
 
   if (level < 1) {
     tone = 'danger';
-    diagnosis = 'Biosphere blocked: climate is outside the viable 9-89 range.';
-    reason = `Balls/sec: ${production}. Base production continues; stability bonuses need viable climate.`;
-    recommendation = 'Tune atmosphere and temperature into 9-89.';
   } else if (missing) {
     tone = 'danger';
-    diagnosis = `Biosphere blocked: ${missing.label} ${bioMissingVerb(missing)} missing.`;
-    reason = `Balls/sec: ${production}. Base production continues; stability is the weakest biosphere layer.`;
-    recommendation = `Add ${bioLowerLabel(missing)} to raise stability.`;
     bioType = missing.type;
   } else if (stability < level && weakest) {
     tone = 'warn';
-    diagnosis = `Production limited by ${weakest.label}: ${bioCount(p, weakest)}.`;
-    reason = `Balls/sec: ${production}. Raise the weakest layer to improve output.`;
-    recommendation = `Add ${bioLowerLabel(weakest)} to unlock more ball production.`;
     bioType = weakest.type;
-  } else if (stability < 5) {
-    const nextLevel = Math.min(5, level + 1);
-    tone = 'good';
-    diagnosis = `Production stable at Level ${stability}.`;
-    reason = `Balls/sec: ${production}. Current biology fully matches planet level ${level}.`;
-    recommendation = `Improve climate toward Level ${nextLevel}, then extend each biosphere layer.`;
-  } else {
-    diagnosis = 'Production maxed: the biosphere is fully stable.';
-    reason = `Balls/sec: ${production}. No layer is currently limiting output.`;
-    recommendation = 'Defend the planet and use production for expansion.';
   }
 
-  return { level, stability, production, tone, diagnosis, reason, recommendation, bioType };
+  return { level, stability, production, tone, bioType };
 }
 
-
-
-function renderClimateHealthStep(p, diagnostics) {
+function renderClimateHealthStep(p) {
   return `
     <div class="bio-health-step bio-climate-step is-ready">
       <div class="bio-health-top">
         <span>Atmosphere</span>
       </div>
-      ${terraformStatRowV2('Atmosphere', 'planet-atmo-val', p.atmosphere, 'atmosphere', p, true)}
+      ${terraformStatRowV2('planet-atmo-val', p.atmosphere, 'atmosphere', p, true)}
     </div>
     <div class="bio-health-step bio-climate-step is-ready">
       <div class="bio-health-top">
         <span>Temperature</span>
       </div>
-      ${terraformStatRowV2('Temperature', 'planet-temp-val', p.temperature, 'temperature', p, true)}
+      ${terraformStatRowV2('planet-temp-val', p.temperature, 'temperature', p, true)}
     </div>`;
 }
 
@@ -793,14 +840,16 @@ function renderBioHealthStep(p, step, diagnostics) {
   } else if (count < target) {
     tone = 'limiting';
   }
-  const fill = diagnostics.level > 0 ? Math.min(100, Math.round((count / target) * 100)) : 0;
+  const displayTarget = _BIO_SPECIES_MAX;
+  const displayCount = Math.max(0, Math.min(_BIO_SPECIES_MAX, count));
+  const fill = Math.max(0, Math.min(100, Math.round((displayCount / displayTarget) * 100)));
   const recommendedClass = step.type === diagnostics.bioType ? ' is-recommended' : '';
   return `
     <div class="bio-health-step is-${tone}${recommendedClass}">
       <div class="bio-health-top">
         <span>${planetStatLabel(step.label, ({ grass: 'grass', plant: 'plant', tree: 'tree', herbivore: 'herbivore', carnivore: 'carnivore' }[step.type] || 'bio'))}</span>
       </div>
-      <div class="bio-health-count">${count}/${target}</div>
+      <div class="bio-health-count">${displayCount}/${displayTarget}</div>
       <div class="bio-health-meter"><span style="width:${fill}%"></span></div>
       ${renderBioActionButton(p, step, diagnostics)}
     </div>`;
@@ -810,13 +859,8 @@ function renderBiosphereHealth(p) {
   const diagnostics = biosphereDiagnostics(p);
   return `
     <div id="biosphere-health" class="biosphere-health">
-      <div class="bio-output-grid">
-        <div><span>Stability</span><strong>${diagnostics.stability}/5</strong></div>
-        <div><span>Balls/sec</span><strong>${diagnostics.production}</strong></div>
-        <div><span>Output</span><strong>${renderBallOutput(p.ball_color)}</strong></div>
-      </div>
       <div class="bio-health-steps biosphere-card-grid">
-        ${renderClimateHealthStep(p, diagnostics)}
+        ${renderClimateHealthStep(p)}
         ${_BIO_CHAIN.map(step => renderBioHealthStep(p, step, diagnostics)).join('')}
       </div>
     </div>`;
@@ -914,7 +958,7 @@ function initPlanetHeaderRename(p) {
         p.name = name;
         if (S.currentPlanet) S.currentPlanet.node = { ...S.currentPlanet.node, name };
       } catch (e) {
-        showTopAlert('err', e.message);
+        showTopAlert('err', errorMessage(e));
         revert();
       }
     };
@@ -941,6 +985,7 @@ async function doBuyBio(p, bio_type) {
     return;
   }
   try {
+    const oldStability = Number(p.stability ?? biosphereDiagnostics(p).stability ?? 0);
     const r = await api('POST', `/planets/${p.id}/buy-bio`, { ship_id: S.ship.id, bio_type });
     const [countAttr, namesAttr] = _BIO_ATTRS[bio_type] || [];
     if (countAttr) {
@@ -955,6 +1000,8 @@ async function doBuyBio(p, bio_type) {
       }
     }
     refreshBiospherePanel(p);
+    const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
+    if (newStability > oldStability) triggerPlanetSensoryFeedback('stability', newStability - oldStability);
     if (window.updatePlanetViewer) {
       window.updatePlanetViewer({
         atmosphere: p.atmosphere, temperature: p.temperature,
@@ -965,7 +1012,7 @@ async function doBuyBio(p, bio_type) {
     await refreshMissionObjective().catch(() => {});
     showTopAlert('ok', `${BIO_TYPE_LABELS[bio_type] ?? bio_type} added`);
   } catch (e) {
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   }
 }
 
@@ -977,9 +1024,8 @@ async function doColonize(p) {
     await loadShip();
     await refreshMissionObjective().catch(() => {});
     await refreshAndNavigateToPlanet(p.id);
-    showTopAlert('ok', 'Planet colonized');
   } catch (e) {
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   }
 }
 
@@ -988,6 +1034,7 @@ async function doColonize(p) {
 
 async function doTerraform(p, attribute, increase) {
   try {
+    const previousLevel = Number(p.level ?? calculatePlanetLevel(p.atmosphere, p.temperature) ?? 0);
     const r = await api('POST', `/planets/${p.id}/terraform`, {
       ship_id: S.ship.id, attribute, increase, steps: 1,
     });
@@ -999,6 +1046,8 @@ async function doTerraform(p, attribute, increase) {
     if (S.currentPlanet) Object.assign(S.currentPlanet, fresh);
 
     refreshBiospherePanel(fresh);
+    const nextLevel = Number(fresh.level ?? r.new_level ?? calculatePlanetLevel(fresh.atmosphere, fresh.temperature) ?? 0);
+    if (nextLevel > previousLevel) triggerPlanetSensoryFeedback('level', nextLevel - previousLevel);
 
     // Update planet viewer in-place (no re-init, renderer/camera/controls stay alive)
     if (window.updatePlanetViewer) {
@@ -1014,13 +1063,13 @@ async function doTerraform(p, attribute, increase) {
     await refreshMissionObjective().catch(() => {});
     showTopAlert('ok', msg);
   } catch (e) {
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   }
 }
 
 
 // ── Screen: Attack ship ─────────────────────────────────────────────────────
-function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, cardSubFn, btnClass, btnStyle, btnLabel, apiSuffix, resultMsg, useStancePicker = false }) {
+function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, cardSubFn, btnClass, btnStyle, btnLabel, apiSuffix, useStancePicker = false }) {
   register(routeName, async ({ planet } = {}) => {
     await withScreen(async () => {
       const detected = S.ship?.id ? await getDetectedShips(S.ship.id) : [];
@@ -1050,8 +1099,8 @@ function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, car
         openAttackPreviewModal(targetShip, async confirmBtn => {
           await withBtn(confirmBtn || btn, async () => {
             const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, { target_ship_id: targetShipId, ...extraBody });
-            combatAlert(r, resultMsg(r));
             await loadShip();
+            openAttackResultModal(r, targetShip.name || 'target');
           });
         });
       }, { signal: S.screenAbort.signal });
@@ -1067,9 +1116,6 @@ registerCombatScreen('attack-ship', {
   btnStyle: null,
   btnLabel: `${rtsIcon('attack')} Attack`,
   apiSuffix: 'attack-ship',
-  resultMsg: r => r.attacker_wins
-    ? `Victory. Rounds: ${r.fight_rounds}, damage dealt: ${r.dmg_to_target}`
-    : `Defeat. Rounds: ${r.fight_rounds}, damage taken: ${r.dmg_to_attacker}`,
   useStancePicker: true,
 });
 
@@ -1135,11 +1181,11 @@ async function doConquer(p) {
     const r = await api('POST', `/planets/${p.id}/conquer`, { ship_id: S.ship.id });
     await loadShip();
     if (r?.success === false) {
-      showTopAlert('err', r?.message || 'Conquest failed');
+      openConquerResultModal(r, p.name || 'planet');
     } else {
       await refreshMissionObjective().catch(() => {});
       await refreshAndNavigateToPlanet(p.id);
-      showTopAlert('ok', r?.message || 'Planet conquered');
+      openConquerResultModal(r, p.name || 'planet');
     }
   });
 }

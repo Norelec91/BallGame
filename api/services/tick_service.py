@@ -239,7 +239,7 @@ def _tick_ships(now: int):
             ship_id = ship.id
             try:
                 old_hp, old_energy = ship.hp, ship.energy or 0
-                apply_regen(ship, now)
+                apply_regen(ship, now, db=db)
                 apply_ship_energy(db, ship, now)
                 if (ship.hp != old_hp or (ship.energy or 0) != old_energy) and ship.owner_id:
                     try:

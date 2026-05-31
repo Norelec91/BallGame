@@ -1,11 +1,11 @@
 import {
-  S, api, register, navigate, el, main, withScreen, withBtn, showTopAlert,
-  loadShip, getShipInventory, renderItemList, safeFetch,
-  shipVisuallyTraveling, shipEtaSecs, coords, shipDestLabel, shipDestName, esc, row, etaRow, ownerName,
-  startEtaTimer, SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
+  S, api, errorMessage, register, el, main, withScreen, withBtn, showTopAlert,
+  loadShip, getShipInventory, renderItemList,
+  shipVisuallyTraveling, shipEtaSecs, shipDestName, esc, row, etaRow,
+  startEtaTimer,
   SHIP_BATTERY_CAPACITY_PER_BONUS,
   wireInventoryItemMenus,
-  getShipOrbitPlanet, onSSEEvent, rtsIcon, ballColorSwatch, ballColorEmoji,
+  getShipOrbitPlanet, onSSEEvent, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
 } from './app-core.js';
 
@@ -14,7 +14,7 @@ const _UPGRADE_BASE = 10_000;
 const _UPGRADE_FACTOR = 1.5;
 const _CRAFT_COST_PER_BONUS = 4_000;
 const _SLOT_BALL_COLOR = { generator: 'yellow', battery: 'yellow', weapon: 'orange', shields: 'orange', sensors: 'orange', cloaking: 'orange', engine: 'blue', terraform: 'green' };
-const _REPAIR_COST_PER_HP = 5;
+const _REPAIR_COST_PER_HP = 1;
 const _SHIP_GENERATOR_ENERGY_PER_BONUS = 10;
 const _MODULE_ENERGY_PER_BONUS = 1;
 
@@ -241,7 +241,7 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
   const v = shipVitalsDiagnostics(s, holdUsed);
   const repairCost = (s.hull - s.hp) * _REPAIR_COST_PER_HP;
   const repairBtn = s.hp < s.hull
-    ? `<button class="btn btn-ghost btn-sm bio-add-btn" id="ship-repair" style="margin-top:6px">${rtsIcon('repair')} Repair ${_costEta(repairCost, shipBalls, prodRate)}</button>`
+    ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px">${rtsIcon('repair')} ${_costOnly(repairCost)}</button>`
     : '';
   return `
     <div class="vitals-steps">
@@ -324,21 +324,21 @@ function moduleRow(label, slot, item, ballsByColor = {}, prodRate = 1, s = null,
         <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
       </div>
       <div class="module-name"><span>Not installed</span></div>
-      <div class="module-actions">
-        <button class="btn btn-ghost btn-sm module-upgrade" data-upmod="${slot}" title="Create / upgrade (${_fmt(_CRAFT_COST_PER_BONUS)})">Upgrade ${_costOnly(_CRAFT_COST_PER_BONUS, color)}</button>
-      </div>
     </div>`;
   }
-  return `<div class="module-card">
+  const colorChips = [
+    ['yellow', item.bonus_yellow], ['orange', item.bonus_orange],
+    ['blue', item.bonus_blue], ['green', item.bonus_green],
+  ].filter(([, v]) => v > 0)
+   .map(([c, v]) => `<span class="chip module-color-bonus">${ballColorSwatch(c, 'cost-ball')}×${v}</span>`)
+   .join('');
+  const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
+  return `<div class="module-card module-card-compact">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
-      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${item.bonus}</span></span>
+      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${item.bonus}</span>${excChip}${colorChips}</span>
     </div>
-    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span></div>
-    <div class="module-actions">
-      <button class="btn btn-ghost btn-sm module-upgrade" data-upmod="${slot}" title="Upgrade (${_fmt(_CRAFT_COST_PER_BONUS)})">Upgrade ${_costOnly(_CRAFT_COST_PER_BONUS, color)}</button>
-      <button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip="${item.id}" title="Unequip">${rtsIcon('close')}</button>
-    </div>
+    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip="${item.id}" title="Unequip">${rtsIcon('close')}</button></div>
   </div>`;
 }
 
@@ -461,7 +461,7 @@ async function openShipHoldModal() {
     const meter = el('ship-hold-card')?.querySelector('.bio-health-meter span');
     if (meter) meter.style.width = `${pct}%`;
   } catch (e) {
-    if (itemsEl) itemsEl.innerHTML = `<div class="alert alert-err">${esc(e.message || 'Unable to load cargo manifest')}</div>`;
+    if (itemsEl) itemsEl.innerHTML = `<div class="alert alert-err">${esc(errorMessage(e, 'Unable to load cargo manifest'))}</div>`;
   }
 }
 
@@ -474,10 +474,6 @@ function closeShipHoldModal() {
 
 
 function wireModuleButtons(container) {
-  container.querySelectorAll('[data-upmod]').forEach(b => {
-    b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/upgrade-module`, { slot: b.dataset.upmod },
-      r => r.action === 'upgraded' ? `${r.name} upgraded to +${r.bonus}` : `${r.name} +${r.bonus} created`);
-  });
   container.querySelectorAll('[data-unequip]').forEach(b => {
     b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: parseInt(b.dataset.unequip) },
       r => `${r.item_name} unequipped`);
@@ -538,7 +534,7 @@ function initShipHeaderRename(s) {
         s.name = name;
         if (S.ship) S.ship.name = name;
       } catch (e) {
-        showTopAlert('err', e.message);
+        showTopAlert('err', errorMessage(e));
         revert();
       }
     };
@@ -569,9 +565,8 @@ function wireShipInventoryMenus(container) {
         const r = await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId });
         await loadShip();
         await applyShipActionUpdate();
-        showTopAlert('ok', r.message || 'Item used');
       } catch (e) {
-        showTopAlert('err', e.message);
+        showTopAlert('err', errorMessage(e));
       }
     },
   });
@@ -586,7 +581,7 @@ async function shipAction(method, path, body, messageFn) {
     const msg = messageFn ? messageFn(r) : 'Action completed';
     showTopAlert('ok', msg);
   } catch (e) {
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   }
 }
 

@@ -85,13 +85,13 @@
     <div class="account-menu" id="account-menu">
       <button class="title" id="account-btn" type="button" aria-haspopup="true" aria-expanded="false"></button>
       <div class="account-dropdown" id="account-dropdown">
-        <button type="button" id="myplanets-btn">My planets</button>
         <button type="button" id="profile-btn">Manage profile</button>
         <button type="button" id="sound-menu-btn">Sound: On</button>
         <button type="button" id="music-menu-btn">Music: On</button>
         <button type="button" id="logout-btn">Exit</button>
       </div>
     </div>
+    <button id="rankings-btn" title="Rankings" aria-label="Rankings"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-trophy"></use></svg></button>
     <button id="mission-btn" title="Mission log" aria-label="Mission log" style="display:none"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-flag"></use></svg><span id="mission-dot"></span></button>
     <button id="bell-btn" title="Notifications"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-bell"></use></svg><span id="bell-count"></span></button>
   </header>
@@ -104,8 +104,37 @@
     <button data-route="ship"                ><svg class="rts-icon" aria-hidden="true"><use href="#rts-ship"></use></svg>Ship</button>
     <button data-route="planet" class="active"><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>Planet</button>
     <button data-route="map"                 ><svg class="rts-icon" aria-hidden="true"><use href="#rts-map"></use></svg>Space Map</button>
-    <button data-route="leaderboard"         ><svg class="rts-icon" aria-hidden="true"><use href="#rts-trophy"></use></svg>Leaderboard</button>
+    <button data-route="forge"               ><svg class="rts-icon" aria-hidden="true"><use href="#rts-gear"></use></svg>Forge</button>
+    <button data-route="myplanets"           ><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>My Planets</button>
   </nav>
+</div>
+
+<!-- My Planets drawer -->
+<div id="myplanets-drawer">
+  <div id="myplanets-backdrop"></div>
+  <div id="myplanets-panel">
+    <div id="myplanets-header" class="drawer-header">
+      <h3>My Planets</h3>
+      <div class="drawer-header-actions">
+        <button class="btn btn-ghost btn-icon drawer-close" id="myplanets-close" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
+      </div>
+    </div>
+    <div id="myplanets-body"></div>
+  </div>
+</div>
+
+<!-- Leaderboard drawer -->
+<div id="leaderboard-drawer">
+  <div id="leaderboard-backdrop"></div>
+  <div id="leaderboard-panel">
+    <div id="leaderboard-header" class="drawer-header">
+      <h3>Rankings</h3>
+      <div class="drawer-header-actions">
+        <button class="btn btn-ghost btn-icon drawer-close" id="leaderboard-close" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
+      </div>
+    </div>
+    <div id="leaderboard-body"></div>
+  </div>
 </div>
 
 <!-- Mission drawer -->
@@ -177,6 +206,17 @@
   </div>
 </div>
 
+<!-- Combat result modal -->
+<div id="combat-result-modal" class="rts-modal attack-preview-modal">
+  <div id="combat-result-box" class="rts-modal-box">
+    <div id="combat-result-title" class="rts-modal-title">BATTLE RESULT</div>
+    <div id="combat-result-body" class="rts-modal-body"></div>
+    <div id="combat-result-actions" class="rts-modal-compose attack-preview-actions">
+      <button class="btn btn-ghost rts-modal-close combat-result-close" id="combat-result-close" type="button">CLOSE</button>
+    </div>
+  </div>
+</div>
+
 
 <script src="server-config.js"></script>
 <script src="firebase-sw-config.js"></script>
@@ -186,6 +226,7 @@
 <script type="module" src="app-myplanets.js"></script>
 <script type="module" src="app-profile.js"></script>
 <script type="module" src="app-leaderboard.js"></script>
+<script type="module" src="app-forge.js"></script>
 <script type="module" src="app-boot.js"></script>
 <script type="module" src="planet-viewer.js"></script>
 <script>

@@ -1,19 +1,23 @@
 """Module action service: equip/unequip modules, create items, craft and
 upgrade ship modules."""
+import random
 import time
 from dataclasses import dataclass
 from typing import Optional
 
 from fastapi import HTTPException
 
-from game.constants import CRAFT_COST_PER_BONUS, MAX_MODULE_BONUS, SLOT_BALL_COLOR
+from game.constants import (
+    CRAFT_RED_PER_BONUS,
+    CRAFT_YELLOW_PER_BONUS, CRAFT_ORANGE_PER_BONUS, CRAFT_BLUE_PER_BONUS, CRAFT_GREEN_PER_BONUS,
+    MAX_MODULE_BONUS, MAX_MODULE_TOTAL_BALLS, MAX_MODULE_EXCEPTIONAL_BALLS,
+    EXCEPTIONAL_CHANCE,
+)
 from game.economy import ship_battery_capacity
-from game.naming import upgraded_item_name
 from game.ticks import apply_ship_energy
 from models import Item, Ship
 from repositories.inventory import adjust_ship_item, pay_ship_balls, ship_item_qty
 from repositories.items import item_by_name
-from repositories.players import player_by_id
 from repositories.ships import used_hold
 
 def _publish_ship(ship):
@@ -57,13 +61,18 @@ class CreateItemResult:
 
 @dataclass
 class UpgradeModuleResult:
-    action: str  # "upgraded" or "created"
+    action: str  # "upgraded" | "created" | "craft_failed"
     slot: str
     item_id: int
     name: str
     bonus: int
     cost: int
     swapped_out: Optional[str] = None
+    bonus_yellow: int = 0
+    bonus_orange: int = 0
+    bonus_blue:   int = 0
+    bonus_green:  int = 0
+    exceptional:  bool = False
 
 
 def equip_module(db, ship: Ship, item_id: int) -> EquipResult:
@@ -143,90 +152,67 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
 
 
 def upgrade_module(
-    db, ship: Ship, slot: str, bonus: Optional[int] = None, name: Optional[str] = None, debug: bool = False
+    db, ship: Ship, slot: str, name: Optional[str] = None,
+    red: int = 0, yellow: int = 0, orange: int = 0, blue: int = 0, green: int = 0,
+    debug: bool = False,
 ) -> UpgradeModuleResult:
-    """Upgrade the module currently mounted in a slot, or — when bonus and name
-    are given — craft a new module of that bonus and mount it."""
+    """Craft a new module in the given slot using balls. A name is required."""
     if slot not in _SLOT_MAP:
         raise HTTPException(
             status_code=400, detail=f"Unknown slot '{slot}'; expected one of {sorted(_SLOT_MAP)}"
         )
-    if bonus is None and name is None:
-        result = _upgrade_mounted_module(db, ship, slot, debug=debug)
-    elif bonus is None or not (name or "").strip():
-        raise HTTPException(status_code=400, detail="Both bonus and name are required to craft a module")
-    else:
-        result = _create_module(db, ship, slot, bonus, name, debug=debug)
+    if name is None:
+        raise HTTPException(status_code=400, detail="A module name is required; use the Forge to craft a module")
+    result = _create_module(db, ship, slot, name, red=red, yellow=yellow, orange=orange, blue=blue, green=green, debug=debug)
     _publish_ship(ship)
     return result
 
 
-def _upgrade_mounted_module(db, ship: Ship, slot: str, debug: bool = False) -> UpgradeModuleResult:
-    attr = _SLOT_MAP[slot]
-    current_id = getattr(ship, attr)
-    if current_id is None:
-        raise HTTPException(status_code=400, detail=f"No module mounted in slot '{slot}'")
-    current_item = db.get(Item, current_id)
-    if current_item is None:
-        raise HTTPException(status_code=400, detail="Mounted module no longer exists")
-    if current_item.ship_slot != slot:
-        raise HTTPException(status_code=400, detail="Mounted module does not match the slot")
-
-    old_bonus = current_item.bonus or 0
-    if old_bonus >= MAX_MODULE_BONUS:
-        raise HTTPException(status_code=400, detail=f"Module already at max bonus {MAX_MODULE_BONUS}")
-    new_bonus = old_bonus + 1
-
-    player = player_by_id(db, ship.owner_id)
-    username = player.username if player else "player"
-    source_name = f"{current_item.name} ({username})" if current_item.owner_id is None else current_item.name
-    new_name = upgraded_item_name(source_name, new_bonus)
-    cost = CRAFT_COST_PER_BONUS
-
-    existing = item_by_name(db, new_name)
-    if existing is not None and existing.id != current_item.id:
-        if existing.owner_id != ship.owner_id:
-            raise HTTPException(status_code=400, detail=f"Name '{new_name}' is reserved by another player")
-        if existing.ship_slot != slot or existing.bonus != new_bonus:
-            raise HTTPException(status_code=400, detail=f"'{new_name}' already exists with different stats")
-
-    ball_color = SLOT_BALL_COLOR.get(slot, "red")
-    if not debug and not pay_ship_balls(db, ship, cost, color=ball_color):
-        raise HTTPException(status_code=400, detail=f"Not enough {ball_color} balls in hold (need {cost})")
-
-    if existing is not None and existing.id != current_item.id:
-        upgraded = existing
-        setattr(ship, attr, int(upgraded.id))
-    elif current_item.owner_id == ship.owner_id:
-        current_item.name = new_name
-        current_item.bonus = new_bonus
-        current_item.cost = cost
-        upgraded = current_item
-    else:
-        upgraded = Item(name=new_name, type="module", ship_slot=slot, bonus=new_bonus, cost=cost, owner_id=ship.owner_id)
-        db.add(upgraded)
-        db.flush()
-        setattr(ship, attr, int(upgraded.id))
-
-    return UpgradeModuleResult(
-        action="upgraded",
-        slot=slot,
-        item_id=upgraded.id,
-        name=upgraded.name,
-        bonus=new_bonus,
-        cost=cost,
-    )
+def _calc_color_bonus(balls: int, rate: int, color: str) -> int:
+    if balls == 0:
+        return 0
+    b = balls // rate
+    if b > MAX_MODULE_BONUS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many {color} balls; max bonus is {MAX_MODULE_BONUS} (use at most {MAX_MODULE_BONUS * rate})",
+        )
+    return b
 
 
-def _create_module(db, ship: Ship, slot: str, bonus: int, name: str, debug: bool = False) -> UpgradeModuleResult:
-    if bonus <= 0:
-        raise HTTPException(status_code=400, detail="bonus must be positive")
-    if bonus > MAX_MODULE_BONUS:
-        raise HTTPException(status_code=400, detail=f"bonus cannot exceed {MAX_MODULE_BONUS}")
+def _create_module(
+    db, ship: Ship, slot: str, name: str,
+    red: int = 0, yellow: int = 0, orange: int = 0, blue: int = 0, green: int = 0,
+    debug: bool = False,
+) -> UpgradeModuleResult:
     name = name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Module name is required")
+    if red < CRAFT_RED_PER_BONUS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Minimum {CRAFT_RED_PER_BONUS} red balls required to craft a module",
+        )
 
-    # Bonus 1 is free like the base module; only points beyond the first are paid.
-    cost = (bonus - 1) * CRAFT_COST_PER_BONUS
+    bonus = red // CRAFT_RED_PER_BONUS
+    if bonus > MAX_MODULE_BONUS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many red balls; max bonus is {MAX_MODULE_BONUS} (use at most {MAX_MODULE_BONUS * CRAFT_RED_PER_BONUS})",
+        )
+
+    bonus_yellow = _calc_color_bonus(yellow, CRAFT_YELLOW_PER_BONUS, 'yellow')
+    bonus_orange = _calc_color_bonus(orange, CRAFT_ORANGE_PER_BONUS, 'orange')
+    bonus_blue   = _calc_color_bonus(blue,   CRAFT_BLUE_PER_BONUS,   'blue')
+    bonus_green  = _calc_color_bonus(green,  CRAFT_GREEN_PER_BONUS,  'green')
+
+    total_balls = red + yellow + orange + blue + green
+    if total_balls > MAX_MODULE_EXCEPTIONAL_BALLS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Total balls exceed absolute cap ({total_balls:,} > {MAX_MODULE_EXCEPTIONAL_BALLS:,})",
+        )
+    attempting_exceptional = total_balls > MAX_MODULE_TOTAL_BALLS
 
     existing = item_by_name(db, name)
     if existing is not None:
@@ -237,11 +223,33 @@ def _create_module(db, ship: Ship, slot: str, bonus: int, name: str, debug: bool
 
     if used_hold(db, ship) >= ship.hold:
         raise HTTPException(status_code=400, detail="No free hold space")
-    ball_color = SLOT_BALL_COLOR.get(slot, "red")
-    if not debug and not pay_ship_balls(db, ship, cost, color=ball_color):
-        raise HTTPException(status_code=400, detail=f"Not enough {ball_color} balls in hold (need {cost})")
 
-    item = existing or Item(name=name, type="module", ship_slot=slot, bonus=bonus, cost=cost, owner_id=ship.owner_id)
+    if not debug:
+        for color, amount in [('red', red), ('yellow', yellow), ('orange', orange), ('blue', blue), ('green', green)]:
+            if amount > 0 and not pay_ship_balls(db, ship, amount, color=color):
+                raise HTTPException(status_code=400, detail=f"Not enough {color} balls in hold (need {amount})")
+
+    is_exceptional = False
+    if attempting_exceptional:
+        success = debug or (random.random() < EXCEPTIONAL_CHANCE)
+        if not success:
+            return UpgradeModuleResult(
+                action="craft_failed",
+                slot=slot,
+                item_id=0,
+                name=name,
+                bonus=bonus,
+                cost=total_balls,
+            )
+        is_exceptional = True
+
+    item = existing or Item(
+        name=name, type="module", ship_slot=slot,
+        bonus=bonus, bonus_yellow=bonus_yellow, bonus_orange=bonus_orange,
+        bonus_blue=bonus_blue, bonus_green=bonus_green,
+        exceptional=is_exceptional,
+        cost=red, owner_id=ship.owner_id,
+    )
     if existing is None:
         db.add(item)
         db.flush()
@@ -265,6 +273,11 @@ def _create_module(db, ship: Ship, slot: str, bonus: int, name: str, debug: bool
         item_id=item.id,
         name=name,
         bonus=bonus,
-        cost=cost,
+        cost=red,
         swapped_out=swapped_out,
+        bonus_yellow=bonus_yellow,
+        bonus_orange=bonus_orange,
+        bonus_blue=bonus_blue,
+        bonus_green=bonus_green,
+        exceptional=is_exceptional,
     )

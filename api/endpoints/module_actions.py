@@ -22,8 +22,12 @@ class CreateItemRequest(BaseModel):
 
 class UpgradeModuleRequest(BaseModel):
     slot: str
-    bonus: Optional[int] = None
-    name: Optional[str] = None
+    name: Optional[str] = None  # None → upgrade mounted; provided → craft new module
+    red:    int = 0
+    yellow: int = 0
+    orange: int = 0
+    blue:   int = 0
+    green:  int = 0
 
 
 class EquipResponse(BaseModel):
@@ -48,6 +52,11 @@ class UpgradeModuleResponse(BaseModel):
     bonus: int
     cost: int
     swapped_out: Optional[str] = None
+    bonus_yellow: int = 0
+    bonus_orange: int = 0
+    bonus_blue:   int = 0
+    bonus_green:  int = 0
+    exceptional:  bool = False
 
 
 def _require_ship_owner(ship, current_player):
@@ -77,5 +86,9 @@ def do_upgrade_module(ship_id: int, body: UpgradeModuleRequest, db=Depends(get_d
     ship = get_ship_or_404(ship_id, db)
     _require_ship_owner(ship, current_player)
     debug = getattr(current_player, 'debug_mode', False)
-    result = upgrade_module(db, ship, body.slot, body.bonus, body.name, debug=debug)
+    result = upgrade_module(
+        db, ship, body.slot, body.name,
+        red=body.red, yellow=body.yellow, orange=body.orange, blue=body.blue, green=body.green,
+        debug=debug,
+    )
     return asdict(result)

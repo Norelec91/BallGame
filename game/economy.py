@@ -43,8 +43,10 @@ def apply_ship_upgrade(ship) -> None:
 
 
 def ship_generator_production(db, ship) -> int:
-    """Energy/second produced by the ship generator module."""
-    return effective_stat(db, ship.generator_id, 0) * SHIP_GENERATOR_ENERGY_PER_BONUS
+    """Energy/second produced by the ship generator module plus yellow bonuses from all modules."""
+    base = effective_stat(db, ship.generator_id, 0) * SHIP_GENERATOR_ENERGY_PER_BONUS
+    yellow = sum((m.bonus_yellow or 0) for m in _equipped_modules(db, ship))
+    return base + yellow * SHIP_GENERATOR_ENERGY_PER_BONUS
 
 
 def ship_battery_capacity(db, ship) -> int:
@@ -79,16 +81,38 @@ def effective_stat(db, slot_id: Optional[int], base: int) -> int:
     return (base + item.bonus) if item else base
 
 
+_SLOT_ID_ATTRS = [
+    'generator_id', 'battery_id', 'engine_id', 'terraform_id',
+    'weapon_id', 'shields_id', 'sensors_id', 'cloaking_id',
+]
+
+
+def _equipped_modules(db, ship):
+    """Return all equipped module Item objects for the ship."""
+    items = []
+    for attr in _SLOT_ID_ATTRS:
+        item_id = getattr(ship, attr, None)
+        if item_id:
+            m = db.get(Item, item_id)
+            if m:
+                items.append(m)
+    return items
+
+
 def effective_attack(db, ship) -> int:
     if not ship_powered(db, ship):
         return 0
-    return effective_stat(db, ship.weapon_id, 0)
+    base = effective_stat(db, ship.weapon_id, 0)
+    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship) if m.ship_slot != 'shields')
+    return base + orange
 
 
 def effective_defense(db, ship) -> int:
     if not ship_powered(db, ship):
         return 0
-    return effective_stat(db, ship.shields_id, 0)
+    base = effective_stat(db, ship.shields_id, 0)
+    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship) if m.ship_slot != 'weapon')
+    return base + orange
 
 
 def effective_sensors(db, ship) -> int:
@@ -104,7 +128,11 @@ def effective_cloaking(db, ship) -> int:
 
 
 def engine_speed(db, ship) -> int:
-    return effective_stat(db, ship.engine_id, 0)
+    base = effective_stat(db, ship.engine_id, 0)
+    if base == 0:
+        return 0  # no engine mounted → can't move regardless of blue bonuses
+    blue = sum((m.bonus_blue or 0) for m in _equipped_modules(db, ship))
+    return base + blue
 
 
 def effective_terraform(db, ship) -> int:

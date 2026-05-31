@@ -1,9 +1,9 @@
 import {
-  S, el, main, register, navigate, api, saveAuth, afterLogin, logout,
+  S, el, main, register, navigate, api, errorMessage, saveAuth, afterLogin, logout,
   updateAccountMenu, toggleAccountMenu, closeAccountMenu, openNotifDrawer,
   closeNotifDrawer, markAllRead, confirmTransfer, closeTransfer, openTransfer,
   openMissionDrawer, closeMissionDrawer, updateMissionButton, playUiSound, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
-  alert_, rtsIcon, ballColorSwatch,
+  alert_, ballColorSwatch,
 } from './app-core.js';
 
 // ── Screen: Login ─────────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ register('login', () => {
       saveAuth(r.player, r.token);
       await afterLogin();
     } catch (e) {
-      el('login-alert').innerHTML = alert_('err', e.message);
+      el('login-alert').innerHTML = alert_('err', errorMessage(e));
     } finally {
       if (el('do-login')) el('do-login').disabled = false;
     }
@@ -99,7 +99,7 @@ register('login', () => {
       saveAuth(r.player, r.token);
       await afterLogin({ showCapital: true, showMissionBriefing: true });
     } catch (e) {
-      el('login-alert').innerHTML = alert_('err', e.message);
+      el('login-alert').innerHTML = alert_('err', errorMessage(e));
     } finally {
       if (el('do-register')) el('do-register').disabled = false;
     }
@@ -123,7 +123,6 @@ el('account-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   toggleAccountMenu();
 });
-el('myplanets-btn').addEventListener('click', () => { closeAccountMenu(); navigate('myplanets'); });
 el('profile-btn').addEventListener('click', () => { closeAccountMenu(); navigate('profile'); });
 el('sound-menu-btn')?.addEventListener('click', () => { toggleSound(); closeAccountMenu(); });
 el('music-menu-btn')?.addEventListener('click', () => { toggleMusic(); closeAccountMenu(); });
@@ -175,7 +174,7 @@ main().addEventListener('click', (e) => {
 
 // ── UI sounds ─────────────────────────────────────────────────────────────────
 document.addEventListener('click', e => {
-  const btn = e.target.closest('button, .bottom-sheet-option, [role="button"]');
+  const btn = e.target.closest('button, [role="button"]');
   if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
   if (btn.id === 'sound-menu-btn' || btn.id === 'music-menu-btn') return;
   const strongAction = btn.matches('.btn-primary, .mission-cta, #ship-upgrade, .module-upgrade, #colonize-btn, #empty-move-btn, #profile-save, #do-login, #do-register');

@@ -288,3 +288,5 @@
 - Brightened Planet screen sections so management, inventory, biosphere, conquest, nearby/empty-space panels use the same illuminated treatment as Planet command.
 
 - Integrated RTS UI sound pack, added persistent Sound/Music toggles in the account menu, and wired button/alert/notification sound hooks.
+
+- Repositioned My Planets on the Space Map into its own left-side territory dock, separated from the Sensor control on the right, with the owned-planets panel opening from the same side.

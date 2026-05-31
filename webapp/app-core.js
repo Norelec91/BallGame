@@ -163,17 +163,32 @@ function toggleSound() {
   localStorage.setItem('sound_enabled', S.soundEnabled ? '1' : '0');
   updateSoundButton();
   if (S.soundEnabled) playUiSound('confirm');
-  showTopAlert('info', S.soundEnabled ? 'Sound enabled' : 'Sound disabled', { silent: true });
 }
 function toggleMusic() {
   S.musicEnabled = !S.musicEnabled;
   localStorage.setItem('music_enabled', S.musicEnabled ? '1' : '0');
   updateMusicButton();
   playUiSound('confirm');
-  showTopAlert('info', S.musicEnabled ? 'Music enabled' : 'Music disabled', { silent: true });
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+function isNetworkError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return err instanceof TypeError ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('network request failed');
+}
+
+function errorMessage(err, fallback = 'Something went wrong.') {
+  if (isNetworkError(err)) {
+    return 'Connection error. Check the server or your network, then try again.';
+  }
+  const msg = String(err?.message || err || '').trim();
+  return msg || fallback;
+}
+
 async function api(method, path, body) {
   const opts = {
     method,
@@ -181,7 +196,14 @@ async function api(method, path, body) {
   };
   if (S.token) opts.headers['Authorization'] = `Bearer ${S.token}`;
   if (body !== undefined) opts.body = JSON.stringify(body);
-  const res = await fetch(API + path, opts);
+
+  let res;
+  try {
+    res = await fetch(API + path, opts);
+  } catch (err) {
+    throw new Error(errorMessage(err));
+  }
+
   const serverDate = res.headers.get('Date');
   const serverTime = serverDate ? Date.parse(serverDate) : NaN;
   if (!Number.isNaN(serverTime)) S.serverClockOffsetMs = serverTime - Date.now();
@@ -378,7 +400,7 @@ async function withBtn(btn, fn) {
   try {
     await fn();
   } catch (e) {
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -395,58 +417,14 @@ async function withScreen(fn) {
   try {
     await fn();
   } catch (e) {
-    main().innerHTML = alert_('err', e.message);
+    main().innerHTML = alert_('err', errorMessage(e));
   }
 }
-function combatAlert(r, msg) { showTopAlert(r.attacker_wins ? 'ok' : 'err', msg); }
 function playerColor(ownerId) { return PLAYER_COLORS[ownerId % PLAYER_COLORS.length]; }
 function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }
 
-function openBottomSheet(title, options, current, onSelect) {
-  const existing = document.getElementById('bs-backdrop');
-  if (existing) existing.remove();
 
-  const backdrop = document.createElement('div');
-  backdrop.id = 'bs-backdrop';
-  backdrop.className = 'bottom-sheet-backdrop';
-  backdrop.innerHTML = `
-    <div class="bottom-sheet">
-      <div class="bottom-sheet-title">${esc(title)}</div>
-      ${options.map(opt => {
-        const val = typeof opt === 'object' ? opt.value : opt;
-        const lbl = typeof opt === 'object' ? opt.label : opt;
-        return `
-        <div class="bottom-sheet-option${val === current ? ' selected' : ''}" data-value="${esc(val)}">
-          <span>${esc(lbl)}</span>
-          <span class="bs-check">${val === current ? rtsIcon('ok') : ''}</span>
-        </div>`;
-      }).join('')}
-      <button class="bottom-sheet-cancel">Cancel</button>
-    </div>
-  `;
-
-  document.body.appendChild(backdrop);
-  requestAnimationFrame(() => backdrop.classList.add('open'));
-
-  function close() {
-    backdrop.classList.remove('open');
-    setTimeout(() => backdrop.remove(), 260);
-  }
-
-  backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
-  backdrop.querySelector('.bottom-sheet-cancel').onclick = close;
-  backdrop.querySelectorAll('.bottom-sheet-option').forEach(opt => {
-    opt.onclick = () => { onSelect(opt.dataset.value); close(); };
-  });
-}
-
-const STANCE_OPTIONS = [
-  { value: 'neutral',    label: 'Neutral -- no modifier' },
-  { value: 'aggressive', label: 'Aggressive -- +30% damage, -20% defense' },
-  { value: 'defensive',  label: 'Defensive -- +30% defense, -20% damage' },
-  { value: 'evasive',    label: 'Evasive -- 25% dodge per round, -15% damage' },
-];
 const STANCE_LABELS = {
   neutral:    'Neutral',
   aggressive: 'Aggressive',
@@ -456,9 +434,6 @@ const STANCE_LABELS = {
 const GARRISON_BASE_HP          = 100;
 const GARRISON_HP_PER_LEVEL     = 150;
 const GARRISON_HP_PER_STABILITY = 3;
-function showStancePicker(onSelect) {
-  openBottomSheet('Choose your attack stance', STANCE_OPTIONS, 'neutral', onSelect);
-}
 
 function esc(str) {
   if (str == null) return '';
@@ -614,7 +589,7 @@ function sortPlanets(planets) {
 const routes = {};
 function register(name, fn) { routes[name] = fn; }
 
-const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'leaderboard', 'login']);
+const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'forge', 'myplanets', 'login']);
 
 function _doNavigate(route, params) {
   if (S.screenAbort) S.screenAbort.abort();
@@ -1001,7 +976,6 @@ function renderMissionDrawer() {
     body.innerHTML = `
       <div class="mission-empty">
         <div class="mission-empty-title">NO ACTIVE MISSION</div>
-        <div class="mission-empty-copy">Expansion objective complete.</div>
       </div>`;
     return;
   }
@@ -1024,7 +998,7 @@ function renderMissionDrawer() {
     </div>`;
 
   const cta = el('mission-cta');
-  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', e.message));
+  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', errorMessage(e)));
 }
 
 async function refreshMissionObjective() {
@@ -1072,7 +1046,7 @@ async function openMissionDrawer({ refresh = true } = {}) {
       await refreshMissionObjective();
     } catch (e) {
       const body = el('mission-body');
-      if (body) body.innerHTML = `<div class="mission-empty">${esc(e.message)}</div>`;
+      if (body) body.innerHTML = `<div class="mission-empty">${esc(errorMessage(e))}</div>`;
     }
   } else {
     renderMissionDrawer();
@@ -1195,7 +1169,7 @@ async function confirmTransfer() {
     closeTransfer();
     if (S.onTransferComplete) await S.onTransferComplete();
   } catch (e) {
-    el('transfer-box').insertAdjacentHTML('afterbegin', alert_('err', e.message));
+    el('transfer-box').insertAdjacentHTML('afterbegin', alert_('err', errorMessage(e)));
   }
 }
 
@@ -1288,9 +1262,7 @@ function renderInventoryInlineActions({ canTransfer, canEquip, canUse, source })
     const isLoad = source === 'planet';
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="transfer">${rtsIcon(isLoad ? 'load' : 'unload')} ${isLoad ? 'Load' : 'Unload'}</button>`);
   }
-  if (canEquip) {
-    buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="equip">${rtsIcon('gear')} Equip</button>`);
-  }
+  // Equip is intentionally not exposed as an inline inventory action.
   if (canUse) {
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="use">${rtsIcon('ok')} Use</button>`);
   }
@@ -1433,7 +1405,7 @@ async function confirmInventoryInlineTransfer(row) {
     showTopAlert('ok', `${direction === 'load' ? 'Loaded' : 'Unloaded'} ${qty}`);
   } catch (e) {
     row.classList.remove('is-transfer-busy');
-    showTopAlert('err', e.message);
+    showTopAlert('err', errorMessage(e));
   }
 }
 
@@ -1667,7 +1639,7 @@ function openCombatPreviewModal({
       await onConfirm?.(confirmBtn, close);
       close();
     } catch (err) {
-      showTopAlert('err', err.message || errorLabel);
+      showTopAlert('err', errorMessage(err, errorLabel));
     }
   };
   document.addEventListener('keydown', onKey);
@@ -1709,6 +1681,85 @@ function openConquerPreviewModal(planet, onConfirm) {
   }, onConfirm);
 }
 
+function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcomeLabel = '', rows = [], loot = null } = {}) {
+  const modal = el('combat-result-modal');
+  const titleEl = el('combat-result-title');
+  const body = el('combat-result-body');
+  const closeBtn = el('combat-result-close');
+  if (!modal || !body || !closeBtn) return;
+
+  if (titleEl) titleEl.textContent = title;
+
+  const rowsHtml = rows.map(([label, value]) =>
+    `<div class="attack-preview-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
+  let lootHtml = '';
+  if (loot) {
+    const lootText = loot.length
+      ? loot.map(it => `${it.quantity}x ${it.item_name}`).join(', ')
+      : 'nothing';
+    lootHtml = `<div class="attack-preview-stat"><span>Loot</span><strong>${esc(lootText)}</strong></div>`;
+  }
+
+  body.innerHTML = `
+    <div class="attack-preview-panel">
+      <div class="attack-preview-success attack-preview-success-${tone}">
+        <strong>${esc(outcomeLabel)}</strong>
+      </div>
+      ${rowsHtml}
+      ${lootHtml}
+    </div>
+  `;
+
+  const close = () => {
+    modal.classList.remove('open');
+    document.removeEventListener('keydown', onKey);
+    closeBtn.onclick = null;
+    modal.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+  };
+
+  closeBtn.onclick = close;
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.classList.add('open');
+}
+
+function openAttackResultModal(r, targetName = 'target') {
+  const won = r.attacker_wins;
+  const rows = [
+    ['Result', won ? 'Victory' : 'Defeat'],
+    ['Rounds', r.fight_rounds],
+    ['Damage dealt', r.dmg_to_target],
+    ['Damage taken', r.dmg_to_attacker],
+  ];
+  if (S.ship?.hull > 0) rows.push(['Your ship HP', `${S.ship.hp}/${S.ship.hull}`]);
+  openCombatResultModal({
+    title: 'BATTLE RESULT',
+    tone: won ? 'good' : 'bad',
+    outcomeLabel: `${won ? 'Victory' : 'Defeat'} vs ${targetName}`,
+    rows,
+    loot: r.boarded ? (r.loot || []) : null,
+  });
+}
+
+function openConquerResultModal(r, planetName = 'planet') {
+  const won = r.success;
+  openCombatResultModal({
+    title: 'CONQUEST RESULT',
+    tone: won ? 'good' : 'bad',
+    outcomeLabel: won ? `${planetName} conquered` : `Repelled at ${planetName}`,
+    rows: [
+      ['Result', won ? 'Conquered' : 'Repelled'],
+      ['Rounds', r.rounds],
+      ['Ship damage taken', r.ship_damage_taken],
+    ],
+  });
+}
+
 
 async function getDetectedShips(shipId) {
   if (!shipId) return [];
@@ -1728,13 +1779,13 @@ function syncShipTravelAnimation(ship) {
 }
 
 export {
-  S, api, serverNowEpoch, shipEtaSecs, formatLoot, ts, eta, clamp01, sleep,
+  S, api, errorMessage, serverNowEpoch, shipEtaSecs, formatLoot, ts, eta, clamp01, sleep,
   refreshShipArrival, refreshShipHop, shipAtDestination, shipVisuallyArrived,
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
   activeTravelAnim, travelAnimComplete, startEtaTimer, coords, shipDestLabel, shipDestName,
   ownerName, ownerLabel, row, etaRow, capitalBadge,
-  withBtn, withScreen, combatAlert, playerColor, el, main,
-  openBottomSheet, esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
+  withBtn, withScreen, playerColor, el, main,
+  esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
   saveAuth, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
   sortPlanets, register, navigate, navigateBack,
   openNotifDrawer, closeNotifDrawer, markAllRead,
@@ -1744,11 +1795,12 @@ export {
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
+  openAttackResultModal, openConquerResultModal,
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
   SHIP_BATTERY_CAPACITY_PER_BONUS, PLAYER_COLORS,
   rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
-  STANCE_OPTIONS, STANCE_LABELS, showStancePicker,
+  STANCE_LABELS,
 };

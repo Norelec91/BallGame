@@ -197,6 +197,16 @@ def create_tables():
         ))
         con.commit()
 
+        # --- Colored module bonus columns ---
+        for col in ("bonus_yellow", "bonus_orange", "bonus_blue", "bonus_green"):
+            con.execute(text(
+                f"ALTER TABLE items ADD COLUMN IF NOT EXISTS {col} BIGINT NOT NULL DEFAULT 0"
+            ))
+        con.execute(text(
+            "ALTER TABLE items ADD COLUMN IF NOT EXISTS exceptional BOOLEAN NOT NULL DEFAULT FALSE"
+        ))
+        con.commit()
+
 
 @contextmanager
 def get_db():

@@ -1,11 +1,11 @@
 import {
-  S, api, eta, coords, esc, ownerLabel, row, navigate, el, main, spinner, alert_,
+  S, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
   register, loadShip, shipAtNode, shipVisuallyTraveling,
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
-  refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon, combatAlert,
-  formatLoot, getDetectedShips, openBottomSheet, STANCE_OPTIONS, STANCE_LABELS,
-  openAttackPreviewModal,
+  refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
+  getDetectedShips, STANCE_LABELS,
+  openAttackPreviewModal, openAttackResultModal,
 } from './app-core.js';
 
 // ── Map palette helpers ────────────────────────────────────────────────────
@@ -38,13 +38,17 @@ register('map', async () => {
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-canvas"></canvas>
-      <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
-        <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
-        <span id="map-sensor-count" class="map-sensor-count">0</span>
-      </button>
+      <div class="map-tools">
+        <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
+          <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
+          <span id="map-sensor-count" class="map-sensor-count">0</span>
+        </button>
+      </div>
       <div id="map-sensor-panel" class="map-sensor-panel section is-hidden">
         <div class="card-title secondary-title">SENSORS</div>
-        <button id="map-stance-btn" class="btn btn-ghost btn-sm map-stance-btn" type="button" title="Set combat stance">${rtsIcon('attack')} STANCE: <strong id="map-stance-label">${STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral'}</strong></button>
+        <div class="map-sensor-controls">
+          <button id="map-stance-btn" class="btn btn-ghost btn-sm map-stance-btn" data-stance="${S.ship?.stance || 'neutral'}" type="button" title="Set combat stance">${rtsIcon('attack')} STANCE: <strong id="map-stance-label">${STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral'}</strong></button>
+        </div>
         <div id="map-sensor-list" class="map-sensor-list"><div class="empty-muted">SCANNING...</div></div>
       </div>
       <div id="map-panel" class="is-empty">
@@ -60,7 +64,7 @@ register('map', async () => {
   try {
     await Promise.all([reloadMapData(), loadShip()]);
   } catch (e) {
-    main().innerHTML = alert_('err', 'Map loading error: ' + e.message);
+    main().innerHTML = alert_('err', errorMessage(e, 'Unable to load map.'));
     return;
   }
 
@@ -119,6 +123,7 @@ register('map', async () => {
 
   initMapPanelSwipe();
   initMapSensors();
+  document.dispatchEvent(new CustomEvent('map:rendered'));
 
   const canvas = el('map-canvas');
 
@@ -215,6 +220,7 @@ function renderMapSensorContacts(ships = []) {
         tabindex="0"
         data-sensor-actions="${ship.id}"
         data-sensor-name="${esc(ship.name)}"
+        data-owner-name="${owner}"
         data-dm-owner-id="${ship.owner_id}">
         <div class="map-target-head" data-sensor-select="1">
           <div class="map-target-id">
@@ -231,6 +237,7 @@ function renderMapSensorContacts(ships = []) {
             </div>
             <div class="map-target-meter"><span style="width:${hullPct}%"></span></div>
             <div class="map-target-actions">
+              <button class="btn sensor-profile-detail-btn" type="button" data-map-sensor-action="profile">${rtsIcon('edit')} PROFILE</button>
               <button class="btn sensor-msg-btn" type="button" data-map-sensor-action="dm">${rtsIcon('msg')} MESSAGE</button>
               <button class="btn btn-danger sensor-attack-btn" type="button" data-map-sensor-action="attack">${rtsIcon('attack')} ATTACK</button>
             </div>
@@ -270,9 +277,23 @@ async function refreshMapSensors() {
   }
 }
 
+const MAP_STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
+
+function nextMapStance(current) {
+  const idx = MAP_STANCE_ORDER.indexOf(current || 'neutral');
+  return MAP_STANCE_ORDER[(idx + 1) % MAP_STANCE_ORDER.length];
+}
+
 function refreshMapStanceLabel() {
+  const stance = S.ship?.stance || 'neutral';
   const lbl = el('map-stance-label');
-  if (lbl) lbl.textContent = STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral';
+  const btn = el('map-stance-btn');
+  if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
+  if (btn) {
+    btn.dataset.stance = stance;
+    btn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
+    btn.setAttribute('aria-label', `Toggle combat stance. Current stance: ${STANCE_LABELS[stance] || 'Neutral'}`);
+  }
 }
 
 function wireMapStanceButton() {
@@ -284,14 +305,11 @@ function wireMapStanceButton() {
       showTopAlert('err', 'No active ship');
       return;
     }
-    openBottomSheet('Combat stance', STANCE_OPTIONS, S.ship.stance || 'neutral', async val => {
-      try {
-        await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: val });
-        S.ship.stance = val;
-        refreshMapStanceLabel();
-      } catch (e) {
-        showTopAlert('err', e.message);
-      }
+    withBtn(stanceBtn, async () => {
+      const nextStance = nextMapStance(S.ship.stance);
+      await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: nextStance });
+      S.ship.stance = nextStance;
+      refreshMapStanceLabel();
     });
   };
 }
@@ -310,7 +328,11 @@ function initMapSensors() {
   toggle.onclick = () => {
     const isHidden = panel.classList.toggle('is-hidden');
     toggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
-    if (!isHidden) refreshMapSensors().catch(e => showTopAlert('err', e.message));
+    if (!isHidden) {
+      el('map-myplanets-panel')?.classList.add('is-hidden');
+      el('map-myplanets-toggle')?.setAttribute('aria-expanded', 'false');
+      refreshMapSensors().catch(e => showTopAlert('err', errorMessage(e)));
+    }
   };
 
   if (_map.sensorOutsideHandler) {
@@ -330,16 +352,16 @@ function initMapSensors() {
   initDmModal();
 }
 
-async function doMapSensorAction(targetShipId, btn, apiSuffix, resultMsg, stance = null) {
+async function doMapSensorAction(targetShipId, btn, apiSuffix, targetName, stance = null) {
   await withBtn(btn, async () => {
     const body = { target_ship_id: targetShipId };
     if (stance !== null) body.stance = stance;
     const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, body);
-    combatAlert(r, resultMsg(r));
     await loadShip();
     await refreshMapSensors();
     drawMap();
     updateMapInfo(_map.selected);
+    openAttackResultModal(r, targetName);
   });
 }
 
@@ -374,14 +396,25 @@ function wireMapSensorButtons(container) {
       if (!row) return;
       const targetShipId = parseInt(row.dataset.sensorActions, 10);
       const action = btn.dataset.mapSensorAction;
+      if (action === 'profile') {
+        const ownerId = parseInt(row.dataset.dmOwnerId, 10);
+        if (!ownerId) {
+          showTopAlert('err', 'No owner profile available.');
+          return;
+        }
+        el('map-sensor-panel')?.classList.add('is-hidden');
+        el('map-sensor-toggle')?.setAttribute('aria-expanded', 'false');
+        navigate('player-profile', {
+          player_id: ownerId,
+          username: row.dataset.ownerName || 'Unknown',
+        });
+        return;
+      }
       if (action === 'attack') {
         const targetEntry = (S.mapDetectedShips || []).find(entry => String(entry.ship?.id) === String(targetShipId));
+        const targetName = targetEntry?.ship?.name || row.dataset.sensorName || 'target';
         openAttackPreviewModal(targetEntry?.ship || { id: targetShipId, name: row.dataset.sensorName, owner_id: parseInt(row.dataset.dmOwnerId, 10) }, async confirmBtn => {
-          await doMapSensorAction(targetShipId, confirmBtn || btn, 'attack-ship', r =>
-            r.attacker_wins
-              ? `Victory! Rounds: ${r.fight_rounds}, damage dealt: ${r.dmg_to_target}`
-              : `Defeat. Rounds: ${r.fight_rounds}, damage taken: ${r.dmg_to_attacker}`,
-            S.ship.stance || 'neutral');
+          await doMapSensorAction(targetShipId, confirmBtn || btn, 'attack-ship', targetName, S.ship.stance || 'neutral');
         });
       } else if (action === 'dm') {
         const recipientId = parseInt(row.dataset.dmOwnerId, 10);
@@ -415,7 +448,7 @@ async function openDmModal(recipientId, recipientName) {
     el('dm-history').innerHTML = renderDmHistory(r.messages || []);
     el('dm-history').scrollTop = el('dm-history').scrollHeight;
   } catch (e) {
-    el('dm-history').innerHTML = `<div class="empty-muted">${esc(e.message)}</div>`;
+    el('dm-history').innerHTML = `<div class="empty-muted">${esc(errorMessage(e))}</div>`;
   }
 }
 
