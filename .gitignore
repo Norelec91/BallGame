@@ -23,6 +23,10 @@ review_artifacts/pdf_pages/
 review_artifacts/*.err
 review_artifacts/*.out
 
+# Generated review reports
+*.pdf
+tools/build_game_review_pdf.py
+
 # Node / npm
 node_modules/
 npm-debug.log*

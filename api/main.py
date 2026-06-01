@@ -19,6 +19,7 @@ class NoCacheStaticFiles(StaticFiles):
 from api.endpoints import players, planets, ships, items, nodes
 from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions
 from api.endpoints import chat as chat_ep
+from api.endpoints import config as config_ep
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -41,6 +42,14 @@ async def lifespan(app: FastAPI):
     ensure_planets_available(min_unassigned=10)
     ensure_asteroids_available(target=5)
     logger.info("Galaxy ready")
+    if os.path.isdir(_webapp_dir):
+        from api.services.client_constants_check import check_client_constants
+        mismatches = check_client_constants(_webapp_dir)
+        if mismatches:
+            logger.warning(
+                "Client/backend cost mismatch — players may see costs the server does not charge:\n  %s",
+                "\n  ".join(mismatches),
+            )
     tick_task = start_scheduler()
     logger.info("Background tick scheduler started")
     yield
@@ -77,6 +86,7 @@ app.include_router(ship_actions.router)
 app.include_router(planet_actions.router)
 app.include_router(module_actions.router)
 app.include_router(chat_ep.router)
+app.include_router(config_ep.router)
 
 # Serve the mobile webapp
 _webapp_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webapp")

@@ -2,8 +2,8 @@ import {
   S, el, main, register, navigate, api, errorMessage, saveAuth, afterLogin, logout,
   updateAccountMenu, toggleAccountMenu, closeAccountMenu, openNotifDrawer,
   closeNotifDrawer, markAllRead, confirmTransfer, closeTransfer, openTransfer,
-  openMissionDrawer, closeMissionDrawer, updateMissionButton, playUiSound, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
-  alert_, ballColorSwatch,
+  closeMissionDrawer, updateMissionButton, runMissionAction, playUiSound, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
+  alert_, showTopAlert, ballColorSwatch, loadGameConfig,
 } from './app-core.js';
 
 // ── Screen: Login ─────────────────────────────────────────────────────────────
@@ -118,7 +118,6 @@ el('tab-bar').addEventListener('click', (e) => {
 });
 
 el('bell-btn').addEventListener('click', openNotifDrawer);
-el('mission-btn').addEventListener('click', () => openMissionDrawer());
 el('account-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   toggleAccountMenu();
@@ -131,6 +130,14 @@ updateMusicButton();
 el('logout-btn').addEventListener('click', logout);
 document.addEventListener('click', (e) => {
   if (!el('account-menu')?.contains(e.target)) closeAccountMenu();
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('#mission-objective-btn');
+  if (!btn) return;
+  e.preventDefault();
+  runMissionAction(btn.dataset.missionAction).catch(err => {
+    showTopAlert('err', errorMessage(err));
+  });
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -162,6 +169,7 @@ main().addEventListener('click', (e) => {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 (async function boot() {
+  await loadGameConfig();
   if (S.token && S.player) {
     await afterLogin();
   } else {
@@ -177,7 +185,7 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('button, [role="button"]');
   if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
   if (btn.id === 'sound-menu-btn' || btn.id === 'music-menu-btn') return;
-  const strongAction = btn.matches('.btn-primary, .mission-cta, #ship-upgrade, .module-upgrade, #colonize-btn, #empty-move-btn, #profile-save, #do-login, #do-register');
+  const strongAction = btn.matches('.btn-primary, .mission-cta, .mission-objective-pill, #ship-upgrade, .module-upgrade, #colonize-btn, #empty-move-btn, #profile-save, #do-login, #do-register');
   const dangerAction = btn.matches('.btn-danger, .sensor-attack-btn');
   playUiSound(dangerAction ? 'conquest' : strongAction ? 'confirm' : 'click');
 }, true);

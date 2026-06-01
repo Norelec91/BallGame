@@ -8,7 +8,7 @@ import {
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
   refreshMissionObjective, completePendingMissionAction,
-  ballQty, BALL_COLORS, playUiSound,
+  ballQty, BALL_COLORS, playUiSound, GAME,
 } from './app-core.js';
 import { moveShipTo } from './app-map.js';
 
@@ -65,11 +65,8 @@ const _LEVEL_RANGES = {
   4: { level: 4, min: 39, max: 59 },
   5: { level: 5, min: 49, max: 51 },
 };
-const _BIO_ENERGY_COST = 100;
-const _TERRAFORM_ENERGY_COST = 100;
-const _BASE_BALL_PRODUCTION = 1;
-const _BALLS_PER_STABILITY = 1;
-const _BALL_CAPACITY_PER_STABILITY = 100_000;
+// Cost/balance values come from the backend via GAME (see app-core.js) so the
+// labels here always match what the server charges.
 
 let _planetBallTimer = null;
 let _planetBalls = 0;
@@ -85,7 +82,7 @@ function startPlanetBallTimer(p, balls) {
 
   const production = biosphereDiagnostics(p).production;
   if (production <= 0) return;
-  const capacity = _BALL_CAPACITY_PER_STABILITY * (Math.max(0, Number(p.stability || 0)) + 1);
+  const capacity = GAME.BALL_CAPACITY_PER_STABILITY * (Math.max(0, Number(p.stability || 0)) + 1);
 
   _planetBalls = balls;
   const nativeBalls0 = balls - (S.planetNonNativeBalls || 0);
@@ -359,7 +356,7 @@ function terraformPreview(p, attribute, increase) {
     change: `${oldValue}→${newValue}`,
     sign: increase ? '+' : '-',
     tone: blocked ? 'disabled' : tone,
-    title: blocked ? blocked : `${verb} ${label}: ${oldValue} → ${newValue}. Cost: ${_TERRAFORM_ENERGY_COST} energy`,
+    title: blocked ? blocked : `${verb} ${label}: ${oldValue} → ${newValue}. Cost: ${GAME.TERRAFORM_ENERGY_COST} energy`,
     disabled: !!blocked,
   };
 }
@@ -373,7 +370,7 @@ function renderTerraformPreviewButton(p, attribute, increase) {
       aria-label="${esc(preview.title)}"
       ${preview.disabled ? 'disabled' : ''}>
       <span class="terraform-btn-sign">${preview.sign}</span>
-      <span class="terraform-btn-energy">(${_TERRAFORM_ENERGY_COST} ${rtsIcon('battery')})</span>
+      <span class="terraform-btn-energy">(${GAME.TERRAFORM_ENERGY_COST} ${rtsIcon('battery')})</span>
     </button>`;
 }
 
@@ -711,7 +708,7 @@ function currentBioLimit(p) {
 function biosphereDiagnostics(p) {
   const level = currentBioLimit(p);
   const stability = Math.max(0, Number(p.stability || 0));
-  const production = _BASE_BALL_PRODUCTION + (stability * _BALLS_PER_STABILITY);
+  const production = GAME.BALL_PRODUCTION_PER_STABILITY * (stability + 1);
   const missing = _BIO_CHAIN.find(step => bioCount(p, step) < 1);
   const weakest = _BIO_CHAIN.reduce((current, step) => {
     if (!current) return step;
@@ -779,7 +776,7 @@ function bioActionState(p, step, diagnostics) {
     if (!S.ship?.id) disabledReason = 'No ship';
     else if (!shipAtPlanet(S.ship, p)) disabledReason = 'Ship away';
     else if (!S.ship.terraform_id && !S.ship.terraform) disabledReason = 'Need terraformer';
-    else if (Number(S.ship.energy || 0) < _BIO_ENERGY_COST) disabledReason = 'Need energy';
+    else if (Number(S.ship.energy || 0) < GAME.BIO_ENERGY_COST) disabledReason = 'Need energy';
   }
 
   const disabled = !!disabledReason;
@@ -788,8 +785,8 @@ function bioActionState(p, step, diagnostics) {
     disabled,
     recommended,
     label: `Add ${speciesLabel}`,
-    metaHtml: `(${_BIO_ENERGY_COST} ${rtsIcon('battery')})`,
-    title: `Add ${speciesLabel} for ${_BIO_ENERGY_COST} energy`,
+    metaHtml: `(${GAME.BIO_ENERGY_COST} ${rtsIcon('battery')})`,
+    title: `Add ${speciesLabel} for ${GAME.BIO_ENERGY_COST} energy`,
   };
 }
 
@@ -873,8 +870,6 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
 
   if (isOwner) {
   } else if (!p.owner_id) {
-    const _COLONIZE_COST = 2000;
-    const costLabel = `<span class="action-cost">(${_COLONIZE_COST.toLocaleString()} ${ballColorSwatch('red', 'cost-ball')})</span>`;
     html += `
       <div class="section">
         <div class="card-title secondary-title">COLONIZE</div>
@@ -882,7 +877,7 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
           <label>Planet name</label>
           <input type="text" id="colonize-name">
         </div>
-        <button class="btn btn-primary btn-full" id="colonize-btn">Colonize ${costLabel}</button>
+        <button class="btn btn-primary btn-full" id="colonize-btn">Colonize</button>
       </div>`;
   }
 

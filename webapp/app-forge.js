@@ -1,12 +1,7 @@
 import {
   S, api, register, el, main, withScreen, withBtn, showTopAlert,
-  loadShip, getShipInventory, SHIP_SLOT_OPTIONS, esc, rtsIcon, ballColorSwatch, ballQty,
+  loadShip, getShipInventory, SHIP_SLOT_OPTIONS, esc, rtsIcon, ballColorSwatch, ballQty, GAME,
 } from './app-core.js';
-
-const _MAX_MODULE_BONUS              = 6;
-const _MAX_MODULE_TOTAL_BALLS        = 60_000;
-const _MAX_MODULE_EXCEPTIONAL_BALLS  = 90_000;
-const _EXCEPTIONAL_CHANCE            = 0.20;
 
 const _FORGE_SLOT_META = {
   generator: { icon: 'generator', hint: 'Energy output' },
@@ -18,47 +13,51 @@ const _FORGE_SLOT_META = {
   sensors: { icon: 'sensor', hint: 'Map range' },
   cloaking: { icon: 'cloak', hint: 'Stealth' },
 };
-const _CRAFT_RED_PER_BONUS           = 3_600;
-const _CRAFT_YELLOW_PER_BONUS = 5_000;
-const _CRAFT_ORANGE_PER_BONUS = 7_000;
-const _CRAFT_BLUE_PER_BONUS   = 10_000;
-const _CRAFT_GREEN_PER_BONUS  = 18_000;
 
 const _BALL_COLORS = ['red', 'yellow', 'orange', 'blue', 'green'];
 const _BALL_LABELS = { red: 'Red', yellow: 'Yellow', orange: 'Orange', blue: 'Blue', green: 'Green' };
-const _BALL_RATES  = {
-  red:    _CRAFT_RED_PER_BONUS,
-  yellow: _CRAFT_YELLOW_PER_BONUS,
-  orange: _CRAFT_ORANGE_PER_BONUS,
-  blue:   _CRAFT_BLUE_PER_BONUS,
-  green:  _CRAFT_GREEN_PER_BONUS,
+// Balls-per-bonus rate for each color comes from the backend (GAME) so the
+// forge always charges what the server expects. Read at call time, not at load.
+const _RATE_KEY = {
+  red:    'CRAFT_RED_PER_BONUS',
+  yellow: 'CRAFT_YELLOW_PER_BONUS',
+  orange: 'CRAFT_ORANGE_PER_BONUS',
+  blue:   'CRAFT_BLUE_PER_BONUS',
+  green:  'CRAFT_GREEN_PER_BONUS',
 };
+function _ballRate(color) { return GAME[_RATE_KEY[color]]; }
 
-const _BALL_EFFECTS = {
-  red:    { title: 'Base power',   rule: '+1 module level every 3,600 red balls' },
-  yellow: { title: 'Energy',       rule: '+10 energy/seconds every 5,000 yellow balls' },
-  orange: { title: 'Combat',       rule: '+1 attack/defense every 7,000 orange balls' },
-  blue:   { title: 'Speed',        rule: '+1 speed every 10,000 blue balls' },
-  green:  { title: 'Repair',       rule: '+1 HP regen/min every 18,000 green balls' },
-};
+const _BALL_TITLES = { red: 'Base power', yellow: 'Energy', orange: 'Combat', blue: 'Speed', green: 'Repair' };
+// Build the per-color rule text from the live rates so the words match the cost.
+function _ballRule(color) {
+  switch (color) {
+    case 'red':    return `+1 module level every ${_fmt(_ballRate('red'))} red balls`;
+    case 'yellow': return `+${GAME.SHIP_GENERATOR_ENERGY_PER_BONUS} energy/seconds every ${_fmt(_ballRate('yellow'))} yellow balls`;
+    case 'orange': return `+1 attack/defense every ${_fmt(_ballRate('orange'))} orange balls`;
+    case 'blue':   return `+1 speed every ${_fmt(_ballRate('blue'))} blue balls`;
+    case 'green':  return `+1 HP regen/min every ${_fmt(_ballRate('green'))} green balls`;
+    default:       return '';
+  }
+}
 
 function _fmt(n) { return n.toLocaleString(); }
 
 function _sliderMax(color, available) {
+  const rate = _ballRate(color);
   const hardCap = color === 'red'
-    ? _MAX_MODULE_EXCEPTIONAL_BALLS
-    : _MAX_MODULE_BONUS * _BALL_RATES[color];
+    ? GAME.MAX_MODULE_EXCEPTIONAL_BALLS
+    : GAME.MAX_MODULE_BONUS * rate;
   const capped = Math.max(0, Math.min(available, hardCap));
-  return Math.floor(capped / _BALL_RATES[color]) * _BALL_RATES[color];
+  return Math.floor(capped / rate) * rate;
 }
 
 function _colorBonus(color, balls) {
   if (balls <= 0) return 0;
-  return Math.min(_MAX_MODULE_BONUS, Math.floor(balls / _BALL_RATES[color]));
+  return Math.min(GAME.MAX_MODULE_BONUS, Math.floor(balls / _ballRate(color)));
 }
 
 function _colorOverCap(color, balls) {
-  return balls > 0 && Math.floor(balls / _BALL_RATES[color]) > _MAX_MODULE_BONUS;
+  return balls > 0 && Math.floor(balls / _ballRate(color)) > GAME.MAX_MODULE_BONUS;
 }
 
 register('forge', async () => {
@@ -79,7 +78,7 @@ register('forge', async () => {
         <div class="forge-card">
           <div class="forge-intro">
             <strong>Build one ship module from balls.</strong>
-            <span>Red balls create the base level. Other colors add extra traits. Above ${_fmt(_MAX_MODULE_TOTAL_BALLS)} total balls becomes an Exceptional attempt.</span>
+            <span>Red balls create the base level. Other colors add extra traits. Above ${_fmt(GAME.MAX_MODULE_TOTAL_BALLS)} total balls becomes an Exceptional attempt.</span>
           </div>
 
           <div class="forge-step">
@@ -130,13 +129,13 @@ register('forge', async () => {
                 return `
                   <div class="forge-ball-row forge-ball-row-${c}">
                     <div class="forge-ball-main">
-                      <div class="forge-ball-title">${ballColorSwatch(c, 'cost-ball')} <strong>${_BALL_LABELS[c]}</strong> <span>${esc(_BALL_EFFECTS[c].title)}</span></div>
-                      <div class="forge-ball-rule">${esc(_BALL_EFFECTS[c].rule)}</div>
+                      <div class="forge-ball-title">${ballColorSwatch(c, 'cost-ball')} <strong>${_BALL_LABELS[c]}</strong> <span>${esc(_BALL_TITLES[c])}</span></div>
+                      <div class="forge-ball-rule">${esc(_ballRule(c))}</div>
                       <div class="forge-ball-have">Available ${_fmt(have[c])}</div>
                     </div>
                     <div class="forge-ball-slider-wrap">
                       <div class="forge-ball-slider-value" id="forge-ball-${c}-value">0</div>
-                      <input type="range" id="forge-ball-${c}" class="forge-ball-input forge-ball-slider" min="0" max="${max}" step="${_BALL_RATES[c]}" value="0" aria-label="${_BALL_LABELS[c]} balls to use">
+                      <input type="range" id="forge-ball-${c}" class="forge-ball-input forge-ball-slider" min="0" max="${max}" step="${_ballRate(c)}" value="0" aria-label="${_BALL_LABELS[c]} balls to use">
                       <div class="forge-ball-slider-max">max ${_fmt(max)}</div>
                     </div>
                   </div>
@@ -153,9 +152,9 @@ register('forge', async () => {
                 <div class="forge-step-sub">Review the module before forging.</div>
               </div>
             </div>
-            <div id="forge-total" class="forge-total-box">Materials: 0 / ${_fmt(_MAX_MODULE_TOTAL_BALLS)} balls</div>
+            <div id="forge-total" class="forge-total-box">Materials: 0 / ${_fmt(GAME.MAX_MODULE_TOTAL_BALLS)} balls</div>
             <div id="forge-exceptional-warn" class="forge-exceptional-warn" style="display:none"></div>
-            <div id="forge-preview" class="forge-bonus-preview">Needs at least ${_fmt(_CRAFT_RED_PER_BONUS)} red balls to forge a module.</div>
+            <div id="forge-preview" class="forge-bonus-preview">Needs at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls to forge a module.</div>
           </div>
 
           <button class="btn btn-primary btn-full forge-primary-action" id="forge-craft-btn">FORGE MODULE</button>
@@ -182,25 +181,25 @@ register('forge', async () => {
         const max = parseInt(input.max) || 0;
         input.style.setProperty('--forge-fill', max > 0 ? `${Math.max(0, Math.min(100, (value / max) * 100))}%` : '0%');
         input.classList.toggle('input-error', c === 'red'
-          ? red > _MAX_MODULE_BONUS * _CRAFT_RED_PER_BONUS
+          ? red > GAME.MAX_MODULE_BONUS * GAME.CRAFT_RED_PER_BONUS
           : _colorOverCap(c, value));
       }
 
       // Total counter
       const total = red + yellow + orange + blue + green;
       const totalEl = el('forge-total');
-      const overExceptionalCap = total > _MAX_MODULE_EXCEPTIONAL_BALLS;
-      const attemptingExceptional = total > _MAX_MODULE_TOTAL_BALLS && !overExceptionalCap;
-      totalEl.textContent = `Materials: ${_fmt(total)} / ${_fmt(_MAX_MODULE_TOTAL_BALLS)} balls`;
+      const overExceptionalCap = total > GAME.MAX_MODULE_EXCEPTIONAL_BALLS;
+      const attemptingExceptional = total > GAME.MAX_MODULE_TOTAL_BALLS && !overExceptionalCap;
+      totalEl.textContent = `Materials: ${_fmt(total)} / ${_fmt(GAME.MAX_MODULE_TOTAL_BALLS)} balls`;
       totalEl.className = `forge-total-box${overExceptionalCap ? ' forge-bonus-none' : attemptingExceptional ? ' forge-bonus-warn' : total > 0 ? ' forge-bonus-ok' : ''}`;
 
       const warnEl = el('forge-exceptional-warn');
       if (overExceptionalCap) {
-        warnEl.textContent = `Exceeds absolute cap (max ${_fmt(_MAX_MODULE_EXCEPTIONAL_BALLS)} balls)`;
+        warnEl.textContent = `Exceeds absolute cap (max ${_fmt(GAME.MAX_MODULE_EXCEPTIONAL_BALLS)} balls)`;
         warnEl.className = 'forge-exceptional-warn forge-exceptional-over';
         warnEl.style.display = '';
       } else if (attemptingExceptional) {
-        warnEl.textContent = `EXCEPTIONAL attempt — ${Math.round(_EXCEPTIONAL_CHANCE * 100)}% chance · ${100 - Math.round(_EXCEPTIONAL_CHANCE * 100)}% balls lost`;
+        warnEl.textContent = `EXCEPTIONAL attempt — ${Math.round(GAME.EXCEPTIONAL_CHANCE * 100)}% chance · ${100 - Math.round(GAME.EXCEPTIONAL_CHANCE * 100)}% balls lost`;
         warnEl.className = 'forge-exceptional-warn forge-exceptional-active';
         warnEl.style.display = '';
       } else {
@@ -208,17 +207,17 @@ register('forge', async () => {
       }
 
       const preview = el('forge-preview');
-      if (red < _CRAFT_RED_PER_BONUS) {
-        preview.textContent = `Needs at least ${_fmt(_CRAFT_RED_PER_BONUS)} red balls to forge a module.`;
+      if (red < GAME.CRAFT_RED_PER_BONUS) {
+        preview.textContent = `Needs at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls to forge a module.`;
         preview.className = 'forge-bonus-preview';
         return;
       }
 
-      const bonus = Math.min(_MAX_MODULE_BONUS, Math.floor(red / _CRAFT_RED_PER_BONUS));
-      const lines = [`Module level +${bonus}${Math.floor(red / _CRAFT_RED_PER_BONUS) > _MAX_MODULE_BONUS ? ' (max)' : ''}`];
+      const bonus = Math.min(GAME.MAX_MODULE_BONUS, Math.floor(red / GAME.CRAFT_RED_PER_BONUS));
+      const lines = [`Module level +${bonus}${Math.floor(red / GAME.CRAFT_RED_PER_BONUS) > GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
 
       const yb = _colorBonus('yellow', yellow);
-      if (yb > 0) lines.push(`Energy production +${yb * 10}/seconds (yellow ×${yb})`);
+      if (yb > 0) lines.push(`Energy production +${yb * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS}/seconds (yellow ×${yb})`);
 
       const ob = _colorBonus('orange', orange);
       if (ob > 0) {
@@ -266,18 +265,18 @@ register('forge', async () => {
       const green  = parseInt(el('forge-ball-green').value)  || 0;
 
       if (!name) { showTopAlert('err', 'Enter a module name'); return; }
-      if (red < _CRAFT_RED_PER_BONUS) {
-        showTopAlert('err', `Need at least ${_fmt(_CRAFT_RED_PER_BONUS)} red balls`);
+      if (red < GAME.CRAFT_RED_PER_BONUS) {
+        showTopAlert('err', `Need at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls`);
         return;
       }
       const totalBalls = red + yellow + orange + blue + green;
-      if (totalBalls > _MAX_MODULE_EXCEPTIONAL_BALLS) {
-        showTopAlert('err', `Total balls exceed absolute cap (${_fmt(totalBalls)} > ${_fmt(_MAX_MODULE_EXCEPTIONAL_BALLS)})`);
+      if (totalBalls > GAME.MAX_MODULE_EXCEPTIONAL_BALLS) {
+        showTopAlert('err', `Total balls exceed absolute cap (${_fmt(totalBalls)} > ${_fmt(GAME.MAX_MODULE_EXCEPTIONAL_BALLS)})`);
         return;
       }
       for (const [c, v] of [['yellow', yellow], ['orange', orange], ['blue', blue], ['green', green]]) {
         if (_colorOverCap(c, v)) {
-          showTopAlert('err', `Too many ${c} balls (max +${_MAX_MODULE_BONUS}, use at most ${_fmt(_MAX_MODULE_BONUS * _BALL_RATES[c])})`);
+          showTopAlert('err', `Too many ${c} balls (max +${GAME.MAX_MODULE_BONUS}, use at most ${_fmt(GAME.MAX_MODULE_BONUS * _ballRate(c))})`);
           return;
         }
       }

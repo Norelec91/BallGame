@@ -3,21 +3,14 @@ import {
   loadShip, getShipInventory, renderItemList,
   shipVisuallyTraveling, shipEtaSecs, shipDestName, esc, row, etaRow,
   startEtaTimer,
-  SHIP_BATTERY_CAPACITY_PER_BONUS,
+  GAME,
   wireInventoryItemMenus,
   getShipOrbitPlanet, onSSEEvent, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
 } from './app-core.js';
 
 
-const _UPGRADE_BASE = 10_000;
-const _UPGRADE_FACTOR = 1.5;
-const _CRAFT_COST_PER_BONUS = 4_000;
 const _SLOT_BALL_COLOR = { generator: 'yellow', battery: 'yellow', weapon: 'orange', shields: 'orange', sensors: 'orange', cloaking: 'orange', engine: 'blue', terraform: 'green' };
-const _REPAIR_COST_PER_HP = 1;
-const _SHIP_GENERATOR_ENERGY_PER_BONUS = 10;
-const _MODULE_ENERGY_PER_BONUS = 1;
-const _ENGINE_ENERGY_PER_BONUS = 1;
 
 function _fmt(n) { return n.toLocaleString(); }
 function _cost(n, color = 'red') { return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`; }
@@ -32,7 +25,7 @@ function _costOnly(n, color = 'red') {
   return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`;
 }
 
-function _shipUpgradeCost(level) { return Math.round(_UPGRADE_BASE * Math.pow(_UPGRADE_FACTOR, level - 1)); }
+function _shipUpgradeCost(level) { return Math.round(GAME.SHIP_UPGRADE_BASE_COST * Math.pow(GAME.SHIP_UPGRADE_FACTOR, level - 1)); }
 
 // ── Screen: Ship ──────────────────────────────────────────────────────────────
 
@@ -48,10 +41,10 @@ function startVitalsTimer(s) {
 
   const combat = shipCombatDiagnostics(s);
   const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
-  const engineConsumption = moving ? (s.engine?.bonus || 0) * _ENGINE_ENERGY_PER_BONUS : 0;
+  const engineConsumption = moving ? (s.engine?.bonus || 0) * GAME.ENGINE_ENERGY_PER_BONUS : 0;
   const netEnergyPerSec = combat.generatorProduction - combat.totalConsumption - engineConsumption;
   const hpRegenPerSec = s.hp < s.hull ? (s.level || 1) / 60 : 0;
-  const energyMax = Math.max(0, (s.battery?.bonus || 0) * SHIP_BATTERY_CAPACITY_PER_BONUS);
+  const energyMax = Math.max(0, (s.battery?.bonus || 0) * GAME.SHIP_BATTERY_CAPACITY_PER_BONUS);
 
   const t0 = Date.now();
   const e0 = Number(s.energy || 0);
@@ -86,7 +79,7 @@ function shipVitalsDiagnostics(s, holdUsed) {
   const hpPct      = Math.round((s.hp / (s.hull || 1)) * 100);
   const hullTone   = hpPct < 30 ? 'blocking' : hpPct < 70 ? 'limiting' : 'ready';
 
-  const energyMax    = Math.max(0, (s.battery?.bonus || 0) * SHIP_BATTERY_CAPACITY_PER_BONUS);
+  const energyMax    = Math.max(0, (s.battery?.bonus || 0) * GAME.SHIP_BATTERY_CAPACITY_PER_BONUS);
   const hasBattery   = !!s.battery;
   const energyPct    = hasBattery && energyMax > 0
     ? Math.min(100, Math.round(((s.energy || 0) / energyMax) * 100)) : 0;
@@ -126,8 +119,8 @@ function summarizeShipHoldItems(items = []) {
 }
 
 function shipCombatDiagnostics(s) {
-  const generatorProduction = (s.generator?.bonus || 0) * _SHIP_GENERATOR_ENERGY_PER_BONUS;
-  const totalConsumption    = ((s.sensors?.bonus || 0) + (s.cloaking?.bonus || 0) + (s.terraform?.bonus || 0)) * _MODULE_ENERGY_PER_BONUS;
+  const generatorProduction = (s.generator?.bonus || 0) * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS;
+  const totalConsumption    = ((s.sensors?.bonus || 0) + (s.cloaking?.bonus || 0) + (s.terraform?.bonus || 0)) * GAME.MODULE_ENERGY_PER_BONUS;
   const powered      = (s.energy || 0) > 0 || generatorProduction >= totalConsumption;
   const effectiveAtk = powered ? (s.weapon?.bonus  || 0) : 0;
   const effectiveDef = powered ? (s.shields?.bonus || 0) : 0;
@@ -240,7 +233,7 @@ function renderPrimarySystems(s, shipBalls = 0, prodRate = 1) {
 
 function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
   const v = shipVitalsDiagnostics(s, holdUsed);
-  const repairCost = (s.hull - s.hp) * _REPAIR_COST_PER_HP;
+  const repairCost = (s.hull - s.hp) * GAME.SHIP_REPAIR_COST_PER_HP;
   const repairBtn = s.hp < s.hull
     ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px">${rtsIcon('repair')} ${_costOnly(repairCost)}</button>`
     : '';

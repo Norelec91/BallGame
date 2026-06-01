@@ -53,8 +53,46 @@ const FIRST_OBJECTIVE_BIO_CHAIN = [
 const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
 const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
 const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
-const SHIP_BATTERY_CAPACITY_PER_BONUS = 200;
 const PLAYER_COLORS = ['#1c4fd8','#d81c1c','#1ca832','#d8b41c','#0a7a96','#8c1cd8','#808080','#d8641c'];
+
+// Cost/balance constants. The backend (game/constants.py) is the source of truth
+// and serves these via GET /config/game-constants; loadGameConfig() fetches them
+// at boot. The values below are fallback defaults used before that fetch resolves
+// (or offline). Keys must match the backend names — the server's startup check
+// compares this object against game/constants.py and warns on any drift.
+const GAME = {
+  TERRAFORM_ENERGY_COST: 10,
+  BIO_ENERGY_COST: 100,
+  CRAFT_RED_PER_BONUS: 3_600,
+  CRAFT_YELLOW_PER_BONUS: 5_000,
+  CRAFT_ORANGE_PER_BONUS: 7_000,
+  CRAFT_BLUE_PER_BONUS: 10_000,
+  CRAFT_GREEN_PER_BONUS: 18_000,
+  MAX_MODULE_BONUS: 6,
+  MAX_MODULE_TOTAL_BALLS: 60_000,
+  MAX_MODULE_EXCEPTIONAL_BALLS: 90_000,
+  EXCEPTIONAL_CHANCE: 0.20,
+  SHIP_UPGRADE_BASE_COST: 10_000,
+  SHIP_UPGRADE_FACTOR: 1.5,
+  SHIP_REPAIR_COST_PER_HP: 1,
+  SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
+  SHIP_BATTERY_CAPACITY_PER_BONUS: 200,
+  MODULE_ENERGY_PER_BONUS: 1,
+  ENGINE_ENERGY_PER_BONUS: 1,
+  BALL_PRODUCTION_PER_STABILITY: 1,
+  BALL_CAPACITY_PER_STABILITY: 100_000,
+};
+
+// Pull the authoritative cost constants from the backend so UI labels always
+// match what the server charges. Failures keep the fallback defaults above.
+async function loadGameConfig() {
+  try {
+    const data = await api('GET', '/config/game-constants');
+    if (data && typeof data === 'object') Object.assign(GAME, data);
+  } catch (e) {
+    console.warn('loadGameConfig failed; using fallback constants', e);
+  }
+}
 function rtsIcon(name, cls = '') { return `<svg class="rts-icon ${cls}" aria-hidden="true"><use href="#rts-${name}"></use></svg>`; }
 function ballColorSwatch(color, cls = '') {
   const c = color || 'red';
@@ -563,8 +601,12 @@ function updateHeaderControls() {
   const mission = el('mission-btn');
   if (account) account.style.display = loggedIn ? 'block' : 'none';
   if (bell) bell.style.display = loggedIn ? 'inline-flex' : 'none';
-  if (mission) mission.style.display = loggedIn ? 'inline-flex' : 'none';
+  if (mission) {
+    mission.hidden = true;
+    mission.style.display = 'none';
+  }
   if (!loggedIn) closeAccountMenu();
+  updateMissionButton();
   updateSoundButton();
   updateMusicButton();
 }
@@ -823,15 +865,44 @@ function openNotifDrawer() {
   renderNotifList();
 }
 
-// Mission log
+// Active objective
 function updateMissionButton() {
   const btn = el('mission-btn');
   const dot = el('mission-dot');
-  if (!btn) return;
-  btn.style.display = S.player && S.route !== 'login' ? 'flex' : 'none';
-  btn.classList.toggle('has-objective', !!S.missionObjective);
-  btn.title = S.missionObjective ? `Mission: ${S.missionObjective.title}` : 'Mission log';
+  if (btn) {
+    btn.hidden = true;
+    btn.style.display = 'none';
+    btn.classList.toggle('has-objective', false);
+    btn.title = 'Mission log';
+  }
   if (dot) dot.style.display = S.missionObjective ? 'block' : 'none';
+  renderMissionObjectiveBar();
+}
+
+function renderMissionObjectiveBar() {
+  const bar = el('mission-objective-bar');
+  if (!bar) return;
+  const objective = S.player && S.route !== 'login' ? S.missionObjective : null;
+  if (!objective) {
+    bar.classList.remove('active');
+    bar.innerHTML = '';
+    return;
+  }
+
+  bar.classList.add('active');
+  bar.innerHTML = `
+    <button type="button" class="mission-objective-pill" id="mission-objective-btn"
+      data-mission-action="${esc(objective.action)}"
+      title="${esc(objective.body)}"
+      aria-label="${esc(`${objective.title}. ${objective.cta}`)}">
+      <span class="mission-objective-icon">${rtsIcon('flag')}</span>
+      <span class="mission-objective-copy">
+        <span class="mission-objective-kicker">Objective ${esc(objective.step)}</span>
+        <strong>${esc(objective.title)}</strong>
+      </span>
+      <span class="mission-objective-cta">${esc(objective.cta)}</span>
+    </button>`;
+
 }
 
 function ballColorName(color) {
@@ -1193,9 +1264,7 @@ async function afterLogin({ showCapital = false, showMissionBriefing = false } =
   } else {
     navigate('map');
   }
-  if (showMissionBriefing) {
-    setTimeout(() => openMissionDrawer({ refresh: false }), 300);
-  }
+  if (showMissionBriefing) updateMissionButton();
 }
 
 async function loadShip() {
@@ -1799,7 +1868,7 @@ export {
   sortPlanets, register, navigate, navigateBack,
   openNotifDrawer, closeNotifDrawer, markAllRead,
   updateMissionButton, refreshMissionObjective, openMissionDrawer,
-  closeMissionDrawer, completePendingMissionAction,
+  closeMissionDrawer, runMissionAction, completePendingMissionAction,
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
@@ -1808,7 +1877,7 @@ export {
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
-  SHIP_BATTERY_CAPACITY_PER_BONUS, PLAYER_COLORS,
+  GAME, loadGameConfig, PLAYER_COLORS,
   rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
   STANCE_LABELS,
