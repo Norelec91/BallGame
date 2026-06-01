@@ -22,7 +22,7 @@ from api.services.planet_service import (
 )
 from game.graph import neighbors
 from sqlalchemy.orm import Session, aliased
-from models import PlanetItem, Ship, SpaceNode, NodeConnection
+from models import Item, Ship, SpaceNode, NodeConnection
 
 router = APIRouter(prefix="/planets", tags=["planets"])
 
@@ -111,7 +111,7 @@ def planet_inventory(
     planet = or_404(get_planet_by_id(db, planet_id), "Planet not found")
     if planet.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your planet")
-    return inventory_response(db, PlanetItem, PlanetItem.planet_id, planet_id)
+    return inventory_response(db, Item.planet_id, planet_id)
 
 
 @router.get("/{planet_id}/detected-ships", response_model=DetectedShipListResponse)

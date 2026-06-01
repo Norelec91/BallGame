@@ -1,4 +1,4 @@
-"""Planet action service: terraform, load/unload items, attack, invade,
+"""Planet action service: terraform, load/unload items, attack, conquer,
 colonization, and bio purchases."""
 import time
 from dataclasses import dataclass
@@ -24,11 +24,12 @@ from game.constants import (
 )
 from game.economy import effective_attack, effective_defense, ship_powered
 from game.planets import calculate_level, initialize_colonized_planet
-from models import Item, Planet, Player, Ship
+from models import ItemCatalog, Planet, Player, Ship
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
     planet_item_qty,
+    relocate_instances,
     ship_item_qty,
 )
 from repositories.items import item_by_name
@@ -36,7 +37,7 @@ from repositories.notifications import add_notification
 from repositories.ships import defender_ship_in_orbit, orbit_planet, used_hold
 from api.notification_messages import (
     ascension_changed_notice,
-    planet_invaded_notice,
+    planet_conquered_notice,
     terraform_attacked_notice,
 )
 from api.services.combat_helpers import require_ready_to_fight
@@ -63,7 +64,7 @@ class LoadUnloadResult:
 
 
 @dataclass
-class InvadePlanetResult:
+class ConquerPlanetResult:
     success: bool
     new_owner_id: Optional[int]
     rounds: int
@@ -188,7 +189,7 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
 
     _get_ship_at_planet(db, ship, planet)
 
-    item = db.get(Item, item_id)
+    item = db.get(ItemCatalog, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
 
@@ -197,15 +198,22 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
     if source_qty < quantity:
         raise HTTPException(status_code=400, detail=f"{source_name} only has {source_qty} of this item")
 
+    is_module = bool(item.ship_slot)
     if to_ship:
         free_hold = ship.hold - used_hold(db, ship)
         if quantity > free_hold:
             raise HTTPException(status_code=400, detail=f"Only {free_hold} hold space available")
-        adjust_planet_item(db, planet, item, -quantity)
-        adjust_ship_item(db, ship, item, quantity)
+        if is_module:
+            relocate_instances(db, item, quantity, from_planet=planet, to_ship=ship)
+        else:
+            adjust_planet_item(db, planet, item, -quantity)
+            adjust_ship_item(db, ship, item, quantity)
     else:
-        adjust_ship_item(db, ship, item, -quantity)
-        adjust_planet_item(db, planet, item, quantity)
+        if is_module:
+            relocate_instances(db, item, quantity, from_ship=ship, to_planet=planet)
+        else:
+            adjust_ship_item(db, ship, item, -quantity)
+            adjust_planet_item(db, planet, item, quantity)
 
     return LoadUnloadResult(
         item_id=item_id,
@@ -227,17 +235,17 @@ def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> 
 
 
 
-def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
-    require_ready_to_fight(ship, "invade")
+def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
+    require_ready_to_fight(ship, "conquer")
     _get_ship_at_planet(db, ship, planet)
 
     if planet.owner_id is None:
         raise HTTPException(status_code=400, detail="Planet is unclaimed — colonize it instead")
     if planet.owner_id == ship.owner_id:
-        raise HTTPException(status_code=400, detail="Cannot invade own planet")
+        raise HTTPException(status_code=400, detail="Cannot conquer own planet")
     if planet.is_capital:
-        raise HTTPException(status_code=400, detail="Cannot invade enemy capital")
-    _require_no_defender(db, planet, "invasion")
+        raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
+    _require_no_defender(db, planet, "conquest")
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
 
@@ -258,7 +266,7 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     )
 
     if not combat.success:
-        return InvadePlanetResult(
+        return ConquerPlanetResult(
             success=False,
             new_owner_id=None,
             rounds=combat.rounds,
@@ -274,7 +282,7 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     if old_owner_id is not None:
         attacker_name = attacker.username if attacker else "an enemy"
         add_notification(
-            db, old_owner_id, planet_invaded_notice(_planet_name(planet), attacker_name)
+            db, old_owner_id, planet_conquered_notice(_planet_name(planet), attacker_name)
         )
 
     try:
@@ -299,12 +307,12 @@ def invade_planet(db, ship: Ship, planet: Planet) -> InvadePlanetResult:
     except Exception:
         pass
 
-    return InvadePlanetResult(
+    return ConquerPlanetResult(
         success=True,
         new_owner_id=planet.owner_id,
         rounds=combat.rounds,
         ship_damage_taken=combat.ship_damage_taken,
-        message=f"Planet \"{_planet_name(planet)}\" invaded.",
+        message=f"Planet \"{_planet_name(planet)}\" conquered.",
     )
 
 
@@ -434,7 +442,7 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
             raise HTTPException(status_code=400, detail=f"Not enough energy (need {BIO_ENERGY_COST})")
         ship.energy -= BIO_ENERGY_COST
 
-    bio_item = Item(name=name, type=bio_type, ship_slot=None, bonus=0, cost=0, owner_id=None)
+    bio_item = ItemCatalog(name=name, type=bio_type, ship_slot=None, bonus=0, cost=0, owner_id=None)
     db.add(bio_item)
     db.flush()
     add_bio_to_planet(planet, bio_type, name)

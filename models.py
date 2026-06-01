@@ -101,16 +101,16 @@ class Ship(Base):
     id                    = Column(BigInteger, primary_key=True, autoincrement=True)
     owner_id              = Column(BigInteger, ForeignKey("players.id", name="fk_ships_owner", ondelete="CASCADE"), nullable=False)
     name                  = Column(String(128), nullable=False)
-    generator_id          = Column(BigInteger, ForeignKey("items.id", name="fk_ships_generator", ondelete="SET NULL"), nullable=True)
-    battery_id            = Column(BigInteger, ForeignKey("items.id", name="fk_ships_battery",   ondelete="SET NULL"), nullable=True)
+    generator_id          = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_generator", ondelete="SET NULL"), nullable=True)
+    battery_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_battery",   ondelete="SET NULL"), nullable=True)
     energy                = Column(BigInteger, default=0)
     last_energy_check     = Column(BigInteger, default=0)
-    engine_id             = Column(BigInteger, ForeignKey("items.id", name="fk_ships_engine", ondelete="SET NULL"), nullable=True)
-    terraform_id          = Column(BigInteger, ForeignKey("items.id", name="fk_ships_terraform", ondelete="SET NULL"), nullable=True)
-    weapon_id             = Column(BigInteger, ForeignKey("items.id", name="fk_ships_weapon", ondelete="SET NULL"), nullable=True)
-    shields_id            = Column(BigInteger, ForeignKey("items.id", name="fk_ships_shields", ondelete="SET NULL"), nullable=True)
-    sensors_id            = Column(BigInteger, ForeignKey("items.id", name="fk_ships_sensors", ondelete="SET NULL"), nullable=True)
-    cloaking_id           = Column(BigInteger, ForeignKey("items.id", name="fk_ships_cloaking", ondelete="SET NULL"), nullable=True)
+    engine_id             = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_engine", ondelete="SET NULL"), nullable=True)
+    terraform_id          = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_terraform", ondelete="SET NULL"), nullable=True)
+    weapon_id             = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_weapon", ondelete="SET NULL"), nullable=True)
+    shields_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_shields", ondelete="SET NULL"), nullable=True)
+    sensors_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_sensors", ondelete="SET NULL"), nullable=True)
+    cloaking_id           = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_cloaking", ondelete="SET NULL"), nullable=True)
     level                 = Column(Integer,    default=1)
     hold                  = Column(BigInteger, default=10000)
     hull                  = Column(BigInteger, default=1000)
@@ -118,9 +118,13 @@ class Ship(Base):
     current_node_id       = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_current_node", ondelete="SET NULL"), nullable=True)
     destination_node_id   = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_dest_node", ondelete="SET NULL"), nullable=True)
     next_hop_node_id      = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_next_hop", ondelete="SET NULL"), nullable=True)
-    arrival_epoch_seconds       = Column(BigInteger, default=0)
-    departure_epoch_seconds     = Column(BigInteger, default=0)
-    final_arrival_epoch_seconds = Column(BigInteger, default=0)
+    # Ship movement timestamps, in conceptual order along a journey:
+    # journey start → current-arc start → current-arc end → journey end → mid-arc pause.
+    initial_departure_epoch_seconds = Column(BigInteger, default=0)
+    departure_epoch_seconds         = Column(BigInteger, default=0)
+    arrival_epoch_seconds           = Column(BigInteger, default=0)
+    final_arrival_epoch_seconds     = Column(BigInteger, default=0)
+    paused_epoch_seconds            = Column(BigInteger, default=0)
     last_regen_check        = Column(BigInteger, default=0)
     last_move_check       = Column(BigInteger, default=0)
     stance                = Column(String(32), nullable=False, server_default="neutral")
@@ -128,18 +132,18 @@ class Ship(Base):
     current_node          = relationship("SpaceNode", foreign_keys=[current_node_id])
     destination_node      = relationship("SpaceNode", foreign_keys=[destination_node_id])
     next_hop_node         = relationship("SpaceNode", foreign_keys=[next_hop_node_id])
-    generator             = relationship("Item", foreign_keys=[generator_id])
-    battery               = relationship("Item", foreign_keys=[battery_id])
-    engine                = relationship("Item", foreign_keys=[engine_id])
-    terraform             = relationship("Item", foreign_keys=[terraform_id])
-    weapon                = relationship("Item", foreign_keys=[weapon_id])
-    shields               = relationship("Item", foreign_keys=[shields_id])
-    sensors               = relationship("Item", foreign_keys=[sensors_id])
-    cloaking              = relationship("Item", foreign_keys=[cloaking_id])
+    generator             = relationship("ItemCatalog", foreign_keys=[generator_id])
+    battery               = relationship("ItemCatalog", foreign_keys=[battery_id])
+    engine                = relationship("ItemCatalog", foreign_keys=[engine_id])
+    terraform             = relationship("ItemCatalog", foreign_keys=[terraform_id])
+    weapon                = relationship("ItemCatalog", foreign_keys=[weapon_id])
+    shields               = relationship("ItemCatalog", foreign_keys=[shields_id])
+    sensors               = relationship("ItemCatalog", foreign_keys=[sensors_id])
+    cloaking              = relationship("ItemCatalog", foreign_keys=[cloaking_id])
 
 
-class Item(Base):
-    __tablename__ = "items"
+class ItemCatalog(Base):
+    __tablename__ = "item_catalog"
     __table_args__ = (
         UniqueConstraint("name", name="uq_items_name"),
         CheckConstraint(
@@ -169,25 +173,23 @@ class Item(Base):
     owner     = relationship("Player", foreign_keys=[owner_id])
 
 
-class PlanetItem(Base):
-    __tablename__ = "planet_items"
-    planet_id = Column(BigInteger, ForeignKey("planets.id", name="fk_planet_items_planet", ondelete="CASCADE"), primary_key=True)
-    item_id   = Column(BigInteger, ForeignKey("items.id", name="fk_planet_items_item", ondelete="CASCADE"), primary_key=True)
-    quantity  = Column(BigInteger, default=0)
-
-
-class ShipItem(Base):
-    __tablename__ = "ship_items"
-    ship_id  = Column(BigInteger, ForeignKey("ships.id", name="fk_ship_items_ship", ondelete="CASCADE"), primary_key=True)
-    item_id  = Column(BigInteger, ForeignKey("items.id", name="fk_ship_items_item", ondelete="CASCADE"), primary_key=True)
-    quantity = Column(BigInteger, default=0)
-
-
-class SpaceDepot(Base):
-    __tablename__ = "space_depots"
-    node_id  = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_space_depots_node", ondelete="CASCADE"), primary_key=True)
-    item_id  = Column(BigInteger, ForeignKey("items.id", name="fk_space_depots_item", ondelete="CASCADE"), primary_key=True)
-    quantity = Column(BigInteger, default=0)
+class Item(Base):
+    """A possession: a stack of a catalog type (fungibles) or a single physical
+    object (modules), with its location and per-instance state. Replaces the old
+    ship_items / planet_items / space_depots join tables."""
+    __tablename__ = "items"
+    id            = Column(BigInteger, primary_key=True, autoincrement=True)
+    catalog_id    = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_items_catalog", ondelete="CASCADE"), nullable=False)
+    owner_id      = Column(BigInteger, ForeignKey("players.id", name="fk_items_player", ondelete="SET NULL"), nullable=True)
+    # Location: exactly one context is set (hold of ship/planet/node, or equipped).
+    ship_id          = Column(BigInteger, ForeignKey("ships.id", name="fk_items_in_ship", ondelete="CASCADE"), nullable=True)
+    planet_id        = Column(BigInteger, ForeignKey("planets.id", name="fk_items_in_planet", ondelete="CASCADE"), nullable=True)
+    node_id          = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_items_in_node", ondelete="CASCADE"), nullable=True)
+    equipped_ship_id = Column(BigInteger, ForeignKey("ships.id", name="fk_items_eq_ship", ondelete="CASCADE"), nullable=True)
+    equipped_slot    = Column(String(32), nullable=True)
+    quantity      = Column(BigInteger, default=1)
+    stored_energy = Column(BigInteger, default=0)
+    catalog       = relationship("ItemCatalog", foreign_keys=[catalog_id])
 
 
 class Notification(Base):

@@ -327,6 +327,7 @@ function createTravelAnim(ship, etaSeconds) {
     destX: ship.dest_x,
     destY: ship.dest_y,
     destZ: ship.dest_z,
+    departure: ship.departure_epoch_seconds,
     startMs,
     durationMs,
   };
@@ -337,6 +338,9 @@ function activeTravelAnim(ship) {
   if (S.travelAnim.shipId !== ship.id) return null;
   if (S.travelAnim.fromX !== ship.x || S.travelAnim.fromY !== ship.y) return null;
   if (S.travelAnim.destX !== ship.dest_x || S.travelAnim.destY !== ship.dest_y || S.travelAnim.destZ !== ship.dest_z) return null;
+  // Invalidate when the arc schedule shifted (e.g. resuming after a power outage)
+  // so the animation is rebuilt from the fresh departure/arrival timestamps.
+  if (S.travelAnim.departure !== ship.departure_epoch_seconds) return null;
   if (!shipVisuallyTraveling(ship)) return null;
   return S.travelAnim;
 }
@@ -351,6 +355,7 @@ function startEtaTimer(arrivalEpoch) {
   S.etaInterval = setInterval(async () => {
     const etaEl = document.getElementById('eta-value');
     if (!etaEl) { clearInterval(S.etaInterval); S.etaInterval = null; return; }
+    if (S.ship && S.ship.paused_epoch_seconds) { etaEl.textContent = 'Stranded'; return; }
     const secs = arrivalEpoch - serverNowEpoch();
     etaEl.textContent = secs > 0 ? eta(secs) : 'Arrived';
     if (secs <= 0) {
@@ -1262,7 +1267,9 @@ function renderInventoryInlineActions({ canTransfer, canEquip, canUse, source })
     const isLoad = source === 'planet';
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="transfer">${rtsIcon(isLoad ? 'load' : 'unload')} ${isLoad ? 'Load' : 'Unload'}</button>`);
   }
-  // Equip is intentionally not exposed as an inline inventory action.
+  if (canEquip) {
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="equip">${rtsIcon('tool')} Equip</button>`);
+  }
   if (canUse) {
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="use">${rtsIcon('ok')} Use</button>`);
   }
@@ -1319,6 +1326,7 @@ function renderItemList(items, source, planetId) {
         data-item-menu="1"
         data-item-source="${esc(source)}"
         data-item-id="${item.item_id}"
+        data-instance-id="${item.id ?? ''}"
         data-item-name="${esc(item.name)}"
         data-max="${item.quantity}"
         data-planet-id="${planetId || ''}"
@@ -1331,6 +1339,7 @@ function renderItemList(items, source, planetId) {
       <div class="item-row inventory-item-row${hasActions ? ' item-row-actionable' : ''}"${rowAttrs}${ballColorAttr}>
         <div class="inventory-item-main">
           <span class="item-name ${hasBallIcon ? 'item-name-ball' : ''}">${renderInventoryItemName(item.name)}</span>
+          ${item.ship_slot === 'battery' ? `<span class="item-charge chip" title="Stored charge">${rtsIcon('battery')} ${Math.round(item.stored_energy || 0)}</span>` : ''}
           <span class="item-qty">${item.quantity}</span>
           ${hasActions ? '<span class="inventory-item-expand-indicator" aria-hidden="true">▾</span>' : ''}
         </div>
@@ -1421,7 +1430,7 @@ function runInventoryItemAction(row, action, handlers = {}) {
   setInventoryRowExpanded(row, false);
 
   if (action === 'equip' && row.dataset.canEquip === '1' && handlers.equip) {
-    handlers.equip(itemId);
+    handlers.equip(parseInt(row.dataset.instanceId, 10));
   } else if (action === 'use' && row.dataset.canUse === '1' && handlers.use) {
     handlers.use(itemId);
   }
@@ -1661,11 +1670,11 @@ function openAttackPreviewModal(targetShip, onConfirm) {
   }, onConfirm);
 }
 
-function openInvadePreviewModal(planet, onConfirm) {
+function openConquerPreviewModal(planet, onConfirm) {
   const target = planetGarrisonStats(planet);
   openCombatPreviewModal({
-    title: 'INVASION PREVIEW',
-    confirmLabel: 'INVADE',
+    title: 'CONQUER PREVIEW',
+    confirmLabel: 'CONQUER',
     confirmClass: 'btn-danger',
     targetName: planet?.name || 'Unknown planet',
     targetOwner: ownerName(planet) || 'Unknown',
@@ -1677,7 +1686,7 @@ function openInvadePreviewModal(planet, onConfirm) {
       ['Defense', target.defense],
     ],
     warnings: [],
-    errorLabel: 'Invasion failed',
+    errorLabel: 'Conquest failed',
   }, onConfirm);
 }
 
@@ -1746,14 +1755,14 @@ function openAttackResultModal(r, targetName = 'target') {
   });
 }
 
-function openInvadeResultModal(r, planetName = 'planet') {
+function openConquerResultModal(r, planetName = 'planet') {
   const won = r.success;
   openCombatResultModal({
-    title: 'INVASION RESULT',
+    title: 'CONQUEST RESULT',
     tone: won ? 'good' : 'bad',
-    outcomeLabel: won ? `${planetName} invaded` : `Repelled at ${planetName}`,
+    outcomeLabel: won ? `${planetName} conquered` : `Repelled at ${planetName}`,
     rows: [
-      ['Result', won ? 'Invaded' : 'Repelled'],
+      ['Result', won ? 'Conquered' : 'Repelled'],
       ['Rounds', r.rounds],
       ['Ship damage taken', r.ship_damage_taken],
     ],
@@ -1794,8 +1803,8 @@ export {
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
-  wireInventoryItemMenus, openAttackPreviewModal, openInvadePreviewModal,
-  openAttackResultModal, openInvadeResultModal,
+  wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
+  openAttackResultModal, openConquerResultModal,
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,

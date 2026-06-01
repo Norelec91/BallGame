@@ -35,7 +35,7 @@ function renderMyPlanetsRows(planets) {
     return `
       <div class="myplanets-row map-myplanets-row">
         <span class="myplanets-planet">
-          <button class="btn btn-ghost myplanets-planet-btn" data-planet-id="${p.id}" type="button">
+          <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
             ${esc(p.name)}
           </button>
         </span>
@@ -170,7 +170,6 @@ register('myplanets', async () => {
     <div class="section myplanets-view-section">
       <div class="card-title">MY PLANETS</div>
       <div class="myplanets-drawer-intro">
-        <div class="text-muted">Owned planets, sorted with your capital first.</div>
       </div>
       <div class="form-group myplanets-search-group">
         <input type="search" id="myplanets-screen-search" autocomplete="off" placeholder="Search planet..." style="width:100%">

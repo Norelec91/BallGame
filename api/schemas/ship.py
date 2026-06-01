@@ -28,9 +28,11 @@ class ShipBase(BaseModel):
     current_node_id: Optional[int] = None
     destination_node_id: Optional[int] = None
     next_hop_node_id: Optional[int] = None
-    arrival_epoch_seconds: int = 0
+    initial_departure_epoch_seconds: int = 0
     departure_epoch_seconds: int = 0
+    arrival_epoch_seconds: int = 0
     final_arrival_epoch_seconds: int = 0
+    paused_epoch_seconds: int = 0
     last_regen_check: int = 0
     stance: str = "neutral"
 

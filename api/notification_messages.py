@@ -41,6 +41,10 @@ def ship_entered_orbit(ship_name: str) -> str:
     return f'A ship entered orbit: "{ship_name}"!'
 
 
+def ship_stranded(ship_name: str) -> str:
+    return f'Your ship "{ship_name}" lost power and is stranded mid-route!'
+
+
 # --- Ship movement ---
 
 def ship_detected_by_sensors(planet_name: str, ship_name: str, username: str, eta_seconds: int) -> str:
@@ -92,8 +96,8 @@ def ship_boarding_report(target_ship: str, loot: list) -> str:
     return f'Boarded "{target_ship}". Loot: {loot_text}.'
 
 
-def planet_invaded_notice(planet_name: str, attacker: str) -> str:
-    return f'Your planet "{planet_name}" was invaded by {attacker}.'
+def planet_conquered_notice(planet_name: str, attacker: str) -> str:
+    return f'Your planet "{planet_name}" was conquered by {attacker}.'
 
 
 def ascension_changed_notice(delta: int) -> str:

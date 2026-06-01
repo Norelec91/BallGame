@@ -22,7 +22,7 @@ from game.economy import (
     ship_upgrade_cost,
 )
 from game.graph import dijkstra_path, edge_weight
-from models import Planet, Player, Ship, ShipItem, SpaceNode
+from models import Planet, Player, Ship, Item, SpaceNode
 from repositories.inventory import adjust_ship_item, loot_ship_hold, pay_planet_balls, pay_ship_balls, planet_balls, ship_item_qty
 from repositories.items import find_or_create_balls_item
 from repositories.notifications import add_notification
@@ -44,8 +44,8 @@ class MoveResult:
     total_weight: int
     eta_seconds: int
     total_eta_seconds: int
-    arrival_epoch_seconds: int
     departure_epoch_seconds: int
+    arrival_epoch_seconds: int
     final_arrival_epoch_seconds: int
     current_node_id: int = 0
     path: list = field(default_factory=list)
@@ -130,13 +130,14 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
     if f < 0.01:
         ship.arrival_epoch_seconds = 0
         ship.final_arrival_epoch_seconds = 0
+        ship.initial_departure_epoch_seconds = 0
         ship.next_hop_node_id = None
         ship.destination_node_id = final_dest_id
         if final_dest_id == origin_id:
             server_path = [origin_id]
         else:
             server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
-        return MoveResult(final_dest_id, origin_id, 0, 0, 0, 0, 0, ship.departure_epoch_seconds, 0,
+        return MoveResult(final_dest_id, origin_id, 0, 0, 0, 0, ship.departure_epoch_seconds, 0, 0,
                           current_node_id=origin_id, path=server_path)
 
     return_duration = max(1, int(f * hop_duration))
@@ -163,8 +164,8 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         total_weight=0,
         eta_seconds=return_duration,
         total_eta_seconds=return_duration,
-        arrival_epoch_seconds=new_arrival,
         departure_epoch_seconds=new_departure,
+        arrival_epoch_seconds=new_arrival,
         final_arrival_epoch_seconds=new_arrival,
         current_node_id=midpoint_id,
         path=server_path,
@@ -180,6 +181,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     if speed == 0:
         raise HTTPException(status_code=400, detail="Ship has no engine")
 
+    # The engine needs power to run: an unpowered ship cannot start or redirect travel.
     if not debug and not ship_powered(db, ship):
         raise HTTPException(status_code=400, detail="Insufficient energy to travel")
 
@@ -208,6 +210,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         ship.next_hop_node_id = None
         ship.departure_epoch_seconds = 0
         ship.final_arrival_epoch_seconds = 0
+        ship.initial_departure_epoch_seconds = 0
         return MoveResult(destination_node_id, destination_node_id, 0, 0, 0, 0, 0, 0, 0,
                           current_node_id=current_node_id, path=[current_node_id])
 
@@ -234,6 +237,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     ship.departure_epoch_seconds = now
     ship.arrival_epoch_seconds = now + eta_sec
     ship.final_arrival_epoch_seconds = now + total_eta_sec
+    ship.initial_departure_epoch_seconds = now
 
     return MoveResult(
         destination_node_id,
@@ -242,8 +246,8 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         total_weight,
         eta_sec,
         total_eta_sec,
-        ship.arrival_epoch_seconds,
         now,
+        ship.arrival_epoch_seconds,
         ship.final_arrival_epoch_seconds,
         current_node_id=current_node_id,
         path=path,
@@ -420,13 +424,13 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
 
 
 def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
-    from models import Item as ItemModel
+    from models import ItemCatalog as ItemModel
     item = db.get(ItemModel, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
     if not item.usable:
         raise HTTPException(status_code=400, detail="Item is not usable")
-    si = db.query(ShipItem).filter(ShipItem.ship_id == ship.id, ShipItem.item_id == item_id).first()
+    si = db.query(Item).filter(Item.ship_id == ship.id, Item.catalog_id == item_id).first()
     if si is None or si.quantity <= 0:
         raise HTTPException(status_code=400, detail="Item not in ship hold")
     add_notification(db, ship.owner_id, "Hello, world!", push=False)
@@ -440,6 +444,7 @@ def recall_ship(db, ship: Ship) -> RecallResult:
     if ship.next_hop_node_id is None or ship.next_hop_node_id == ship.current_node_id:
         ship.arrival_epoch_seconds = 0
         ship.final_arrival_epoch_seconds = 0
+        ship.initial_departure_epoch_seconds = 0
         ship.next_hop_node_id = None
         ship.destination_node_id = ship.current_node_id
         return RecallResult(

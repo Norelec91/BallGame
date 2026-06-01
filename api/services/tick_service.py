@@ -15,6 +15,9 @@ from game.economy import (
     ball_production_rate,
     effective_cloaking,
     effective_sensors,
+    engine_speed,
+    ship_generator_production,
+    ship_powered,
 )
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
@@ -32,6 +35,7 @@ from api.notification_messages import (
     planet_decay_notice,
     ship_arrived_at_planet,
     ship_entered_orbit,
+    ship_stranded,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,12 +75,41 @@ def _ship_payload(ship) -> dict:
         "hull": ship.hull,
         "energy": ship.energy,
         "current_node_id": ship.current_node_id,
-        "arrival_epoch_seconds": ship.arrival_epoch_seconds,
+        "initial_departure_epoch_seconds": ship.initial_departure_epoch_seconds,
         "departure_epoch_seconds": ship.departure_epoch_seconds,
+        "arrival_epoch_seconds": ship.arrival_epoch_seconds,
         "final_arrival_epoch_seconds": ship.final_arrival_epoch_seconds,
+        "paused_epoch_seconds": ship.paused_epoch_seconds,
         "next_hop_node_id": ship.next_hop_node_id,
         "destination_node_id": ship.destination_node_id,
     }
+
+
+def _apply_travel_power(db, ship: Ship, now: int) -> bool:
+    """A ship can move only with a working, powered engine: pause a traveling ship
+    that loses power or loses its engine mid-arc, and resume it once both are back.
+    Returns True while the ship is paused (frozen on the current arc) so arrival
+    processing is skipped."""
+    can_move = ship_powered(db, ship) and engine_speed(db, ship) > 0
+    if ship.paused_epoch_seconds:
+        if not can_move:
+            return True
+        # Resume: shift the schedule forward by the paused duration, preserving the
+        # remaining time on the current arc and the overall ETA.
+        pause = now - ship.paused_epoch_seconds
+        if pause > 0:
+            ship.departure_epoch_seconds += pause
+            ship.arrival_epoch_seconds += pause
+            if ship.final_arrival_epoch_seconds:
+                ship.final_arrival_epoch_seconds += pause
+            if ship.initial_departure_epoch_seconds:
+                ship.initial_departure_epoch_seconds += pause
+        ship.paused_epoch_seconds = 0
+        return False
+    if not can_move:
+        ship.paused_epoch_seconds = now
+        return True
+    return False
 
 
 def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
@@ -84,6 +117,8 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
     if ship.arrival_epoch_seconds == 0:
         return False
     now = int(time.time()) if now is None else now
+    if _apply_travel_power(db, ship, now):
+        return False
     if now < ship.arrival_epoch_seconds:
         return False
 
@@ -98,6 +133,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
         if ship.current_node_id == ship.destination_node_id:
             ship.arrival_epoch_seconds = 0
             ship.final_arrival_epoch_seconds = 0
+            ship.initial_departure_epoch_seconds = 0
             ship.next_hop_node_id = None
             dest_node = db.get(SpaceNode, ship.destination_node_id)
             if owner and dest_node:
@@ -112,8 +148,9 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 if owner and getattr(owner, "debug_mode", False):
                     hop_eta = DEBUG_TRAVEL_SECS_PER_HOP
                 else:
-                    from game.economy import engine_speed
-                    speed = engine_speed(db, ship) or 1
+                    # engine_speed is guaranteed > 0 here: _apply_travel_power pauses
+                    # any ship without a working engine before reaching this point.
+                    speed = engine_speed(db, ship)
                     hop_eta = max(1, w * TRAVEL_SECS_PER_UNIT // speed)
                 ship.departure_epoch_seconds = prev_arrival
                 ship.arrival_epoch_seconds = prev_arrival + hop_eta
@@ -255,8 +292,16 @@ def _tick_ships(now: int):
 def _tick_arrivals(now: int):
     with get_db() as db:
         for ship in db.query(Ship).all():
+            was_paused = bool(ship.paused_epoch_seconds)
             arrived = finalize_ship_arrival(db, ship, now)
-            if arrived and ship.owner_id:
+            now_paused = bool(ship.paused_epoch_seconds)
+            # Only notify when the strand is permanent (no generator output can ever
+            # repower the ship); underpowered ships limp in short pause/resume cycles
+            # and would otherwise spam a notification every tick.
+            if (now_paused and not was_paused and ship.owner_id
+                    and ship_generator_production(db, ship) == 0):
+                add_notification(db, ship.owner_id, ship_stranded(ship.name))
+            if (arrived or was_paused != now_paused) and ship.owner_id:
                 try:
                     from api.sse_bus import publish
                     publish(ship.owner_id, "ship", _ship_payload(ship))

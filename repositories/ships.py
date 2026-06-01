@@ -1,7 +1,7 @@
 from typing import Optional
 
 from game.economy import detection_tier, effective_cloaking, effective_sensors
-from models import Planet, Ship, ShipItem, Player, SpaceNode
+from models import Planet, Ship, Item, Player, SpaceNode
 
 
 def ship_for_user(db, player: Player) -> Optional[Ship]:
@@ -64,7 +64,7 @@ def player_ids_at_node(db, node_id: int) -> list[int]:
 
 
 def used_hold(db, ship) -> int:
-    return sum(si.quantity for si in db.query(ShipItem).filter(ShipItem.ship_id == ship.id).all())
+    return sum(r.quantity for r in db.query(Item).filter(Item.ship_id == ship.id).all())
 
 
 def defender_ship_in_orbit(db, node_id: int, owner_id: int) -> Optional[Ship]:

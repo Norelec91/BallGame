@@ -105,7 +105,7 @@ register('map', async () => {
       S.mapOffset.y = _map.targetOffset.y;
     }
     drawMap();
-    if (S.ship && S.ship.arrival_epoch_seconds > 0 &&
+    if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
         (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
         !_map.shipArrivalRefreshing) {
       _map.shipArrivalRefreshing = true;
@@ -783,9 +783,15 @@ function drawMap() {
       ctx.restore();
     }
 
-    // Ship marker animates toward next hop only
+    // Ship marker animates toward next hop only. A stranded (unpowered) ship is
+    // frozen at the arc fraction it had reached when it lost power.
     let frac = 0;
-    if (anim) frac = clamp01((Date.now() - anim.startMs) / anim.durationMs);
+    if (S.ship.paused_epoch_seconds) {
+      const dep = S.ship.departure_epoch_seconds, arr = S.ship.arrival_epoch_seconds;
+      frac = arr > dep ? clamp01((S.ship.paused_epoch_seconds - dep) / (arr - dep)) : 0;
+    } else if (anim) {
+      frac = clamp01((Date.now() - anim.startMs) / anim.durationMs);
+    }
     const [dx, dy] = projectCanvas(hopX, hopY, hopZ);
     const sx = ox + (dx - ox) * frac;
     const sy = oy + (dy - oy) * frac;

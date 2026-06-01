@@ -1,4 +1,4 @@
-"""Planet action endpoints: terraform, load/unload items, invade."""
+"""Planet action endpoints: terraform, load/unload items, conquer."""
 from dataclasses import asdict
 from typing import Optional
 
@@ -10,7 +10,7 @@ from api.endpoints._deps import get_current_player_dep, get_planet_or_404, get_s
 from api.services.planet_action_service import (
     buy_bio,
     colonize_planet,
-    invade_planet,
+    conquer_planet,
     load_item,
     terraform,
     unload_item,
@@ -32,7 +32,7 @@ class ItemTransferRequest(BaseModel):
     quantity: int
 
 
-class InvadeRequest(BaseModel):
+class ConquerRequest(BaseModel):
     ship_id: int
 
 
@@ -65,7 +65,7 @@ class ItemTransferResponse(BaseModel):
     ship_qty_after: int
 
 
-class InvadeResponse(BaseModel):
+class ConquerResponse(BaseModel):
     success: bool
     new_owner_id: Optional[int]
     rounds: int
@@ -131,12 +131,12 @@ def do_unload_item(planet_id: int, body: ItemTransferRequest, db=Depends(get_db)
     return asdict(result)
 
 
-@router.post("/{planet_id}/invade", response_model=InvadeResponse)
-def do_invade(planet_id: int, body: InvadeRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+@router.post("/{planet_id}/conquer", response_model=ConquerResponse)
+def do_conquer(planet_id: int, body: ConquerRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     planet = get_planet_or_404(planet_id, db)
     ship = get_ship_or_404(body.ship_id, db)
     _require_ship_owner(ship, current_player)
-    result = invade_planet(db, ship, planet)
+    result = conquer_planet(db, ship, planet)
     return asdict(result)
 
 

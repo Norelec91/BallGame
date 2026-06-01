@@ -59,14 +59,36 @@ def get_engine():
 def create_tables():
     import random as _random
     engine = get_engine()
-    Base.metadata.create_all(engine)
     from sqlalchemy import text
+    # Rename legacy `items` -> `item_catalog` BEFORE create_all, so the renamed
+    # ItemCatalog model maps onto existing data instead of creating an empty table.
+    # Guarded so it is fully idempotent: only rename when item_catalog does not yet
+    # exist AND a legacy items table is present. After migration, create_all recreates
+    # `items` as the holdings table, so an unconditional rename would wrongly fire again.
     with engine.connect() as con:
+        con.execute(text(
+            "DO $$ BEGIN "
+            "IF to_regclass('public.item_catalog') IS NULL "
+            "AND to_regclass('public.items') IS NOT NULL THEN "
+            "  ALTER TABLE items RENAME TO item_catalog; "
+            "END IF; END $$"
+        ))
+        con.commit()
+    Base.metadata.create_all(engine)
+    with engine.connect() as con:
+        # Ship movement timestamps, in conceptual order along a journey
+        # (arrival_epoch_seconds predates these and is part of the base table).
+        con.execute(text(
+            "ALTER TABLE ships ADD COLUMN IF NOT EXISTS initial_departure_epoch_seconds BIGINT DEFAULT 0"
+        ))
         con.execute(text(
             "ALTER TABLE ships ADD COLUMN IF NOT EXISTS departure_epoch_seconds BIGINT DEFAULT 0"
         ))
         con.execute(text(
             "ALTER TABLE ships ADD COLUMN IF NOT EXISTS final_arrival_epoch_seconds BIGINT DEFAULT 0"
+        ))
+        con.execute(text(
+            "ALTER TABLE ships ADD COLUMN IF NOT EXISTS paused_epoch_seconds BIGINT DEFAULT 0"
         ))
         con.execute(text("ALTER TABLE planets ADD COLUMN IF NOT EXISTS hue  INT DEFAULT NULL"))
         con.execute(text("ALTER TABLE planets ADD COLUMN IF NOT EXISTS hue2 INT DEFAULT NULL"))
@@ -98,21 +120,43 @@ def create_tables():
             con.execute(text(f"ALTER TABLE planets DROP COLUMN IF EXISTS {col}"))
 
         con.execute(text(
-            "ALTER TABLE items ADD COLUMN IF NOT EXISTS usable BOOLEAN NOT NULL DEFAULT FALSE"
+            "ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS usable BOOLEAN NOT NULL DEFAULT FALSE"
+        ))
+
+        # --- Unify inventory: ship_items / planet_items / space_depots -> items ---
+        # Idempotent: to_regclass returns NULL once the source table is dropped.
+        con.execute(text(
+            "DO $$ BEGIN "
+            "IF to_regclass('public.ship_items') IS NOT NULL THEN "
+            "  INSERT INTO items (catalog_id, ship_id, quantity) "
+            "    SELECT item_id, ship_id, quantity FROM ship_items; "
+            "  DROP TABLE ship_items; "
+            "END IF; "
+            "IF to_regclass('public.planet_items') IS NOT NULL THEN "
+            "  INSERT INTO items (catalog_id, planet_id, quantity) "
+            "    SELECT item_id, planet_id, quantity FROM planet_items; "
+            "  DROP TABLE planet_items; "
+            "END IF; "
+            "IF to_regclass('public.space_depots') IS NOT NULL THEN "
+            "  INSERT INTO items (catalog_id, node_id, quantity) "
+            "    SELECT item_id, node_id, quantity FROM space_depots; "
+            "  DROP TABLE space_depots; "
+            "END IF; "
+            "END $$"
         ))
 
         # --- Test usable item ---
         con.execute(text(
-            "INSERT INTO items (type, name, bonus, cost, usable) "
+            "INSERT INTO item_catalog (type, name, bonus, cost, usable) "
             "VALUES ('usable_test', 'Test Item', 0, 0, TRUE) "
             "ON CONFLICT (name) DO NOTHING"
         ))
         con.execute(text(
-            "INSERT INTO ship_items (ship_id, item_id, quantity) "
-            "SELECT s.id, i.id, 1 FROM ships s "
-            "JOIN items i ON i.name = 'Test Item' "
+            "INSERT INTO items (catalog_id, ship_id, quantity) "
+            "SELECT i.id, s.id, 1 FROM ships s "
+            "JOIN item_catalog i ON i.name = 'Test Item' "
             "WHERE NOT EXISTS ("
-            "  SELECT 1 FROM ship_items si WHERE si.ship_id = s.id AND si.item_id = i.id"
+            "  SELECT 1 FROM items it WHERE it.ship_id = s.id AND it.catalog_id = i.id"
             ")"
         ))
         con.commit()
@@ -151,20 +195,20 @@ def create_tables():
 
         # Drop old constraint before renaming items (constraint may still use old names without emoji)
         con.execute(text(
-            "ALTER TABLE items DROP CONSTRAINT IF EXISTS chk_items_singleton_names"
+            "ALTER TABLE item_catalog DROP CONSTRAINT IF EXISTS chk_items_singleton_names"
         ))
 
         # Migrate existing generic Ball item to Red Ball (with emoji)
         con.execute(text(
-            "UPDATE items SET type = 'balls_red', name = 'Red Ball \U0001f534' WHERE type = 'balls'"
+            "UPDATE item_catalog SET type = 'balls_red', name = 'Red Ball \U0001f534' WHERE type = 'balls'"
         ))
         # Add emojis to any already-migrated ball items that are missing them
-        con.execute(text("UPDATE items SET name = 'Red Ball \U0001f534'    WHERE type = 'balls_red'    AND name = 'Red Ball'"))
-        con.execute(text("UPDATE items SET name = 'Yellow Ball \U0001f7e1' WHERE type = 'balls_yellow' AND name = 'Yellow Ball'"))
-        con.execute(text("UPDATE items SET name = 'Orange Ball \U0001f7e0' WHERE type = 'balls_orange' AND name = 'Orange Ball'"))
-        con.execute(text("UPDATE items SET name = 'Blue Ball \U0001f535'   WHERE type = 'balls_blue'   AND name = 'Blue Ball'"))
-        con.execute(text("UPDATE items SET name = 'Green Ball \U0001f7e2'  WHERE type = 'balls_green'  AND name = 'Green Ball'"))
-        con.execute(text("UPDATE items SET name = 'Purple Ball \U0001f7e3' WHERE type = 'balls_purple' AND name = 'Purple Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Red Ball \U0001f534'    WHERE type = 'balls_red'    AND name = 'Red Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Yellow Ball \U0001f7e1' WHERE type = 'balls_yellow' AND name = 'Yellow Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Orange Ball \U0001f7e0' WHERE type = 'balls_orange' AND name = 'Orange Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Blue Ball \U0001f535'   WHERE type = 'balls_blue'   AND name = 'Blue Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Green Ball \U0001f7e2'  WHERE type = 'balls_green'  AND name = 'Green Ball'"))
+        con.execute(text("UPDATE item_catalog SET name = 'Purple Ball \U0001f7e3' WHERE type = 'balls_purple' AND name = 'Purple Ball'"))
 
         # Re-add constraint with emoji names
         con.execute(text(
@@ -174,19 +218,19 @@ def create_tables():
             "DO $$ BEGIN "
             "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_ships_generator') THEN "
             "ALTER TABLE ships ADD CONSTRAINT fk_ships_generator "
-            "FOREIGN KEY (generator_id) REFERENCES items(id) ON DELETE SET NULL; "
+            "FOREIGN KEY (generator_id) REFERENCES item_catalog(id) ON DELETE SET NULL; "
             "END IF; END $$"
         ))
         con.execute(text(
             "DO $$ BEGIN "
             "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_ships_battery') THEN "
             "ALTER TABLE ships ADD CONSTRAINT fk_ships_battery "
-            "FOREIGN KEY (battery_id) REFERENCES items(id) ON DELETE SET NULL; "
+            "FOREIGN KEY (battery_id) REFERENCES item_catalog(id) ON DELETE SET NULL; "
             "END IF; END $$"
         ))
 
         con.execute(text(
-            "ALTER TABLE items ADD CONSTRAINT chk_items_singleton_names CHECK ("
+            "ALTER TABLE item_catalog ADD CONSTRAINT chk_items_singleton_names CHECK ("
             " (type != 'balls_red'    OR name = 'Red Ball \U0001f534') "
             " AND (type != 'balls_yellow' OR name = 'Yellow Ball \U0001f7e1') "
             " AND (type != 'balls_orange' OR name = 'Orange Ball \U0001f7e0') "
@@ -200,10 +244,10 @@ def create_tables():
         # --- Colored module bonus columns ---
         for col in ("bonus_yellow", "bonus_orange", "bonus_blue", "bonus_green"):
             con.execute(text(
-                f"ALTER TABLE items ADD COLUMN IF NOT EXISTS {col} BIGINT NOT NULL DEFAULT 0"
+                f"ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS {col} BIGINT NOT NULL DEFAULT 0"
             ))
         con.execute(text(
-            "ALTER TABLE items ADD COLUMN IF NOT EXISTS exceptional BOOLEAN NOT NULL DEFAULT FALSE"
+            "ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS exceptional BOOLEAN NOT NULL DEFAULT FALSE"
         ))
         con.commit()
 

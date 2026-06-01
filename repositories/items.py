@@ -2,7 +2,7 @@ from typing import Optional
 
 from sqlalchemy.orm.exc import MultipleResultsFound
 
-from models import Item
+from models import ItemCatalog
 
 SINGLETON_ITEMS = {
     "balls_red":    "Red Ball 🔴",
@@ -14,16 +14,16 @@ SINGLETON_ITEMS = {
 }
 
 
-def _create_item(db, **values) -> Item:
-    item = Item(**values)
+def _create_item(db, **values) -> ItemCatalog:
+    item = ItemCatalog(**values)
     db.add(item)
     db.flush()
     return item
 
 
-def item_by_name(db, name: str) -> Optional[Item]:
+def item_by_name(db, name: str) -> Optional[ItemCatalog]:
     try:
-        return db.query(Item).filter(Item.name == name).one_or_none()
+        return db.query(ItemCatalog).filter(ItemCatalog.name == name).one_or_none()
     except MultipleResultsFound as exc:
         raise RuntimeError(f'Duplicate item name in database: "{name}"') from exc
 
@@ -31,15 +31,15 @@ def item_by_name(db, name: str) -> Optional[Item]:
 def item_name(db, item_id: Optional[int]) -> str:
     if item_id is None:
         return "-"
-    item = db.get(Item, item_id)
+    item = db.get(ItemCatalog, item_id)
     return item.name if item else "-"
 
 
-def find_or_create_singleton_item(db, type_: str, name: str) -> Item:
+def find_or_create_singleton_item(db, type_: str, name: str) -> ItemCatalog:
     expected_name = SINGLETON_ITEMS.get(type_)
     if expected_name is None or name != expected_name:
         raise ValueError(f'Invalid singleton item: type="{type_}", name="{name}"')
-    item = db.query(Item).filter(Item.type == type_, Item.name == name).one_or_none()
+    item = db.query(ItemCatalog).filter(ItemCatalog.type == type_, ItemCatalog.name == name).one_or_none()
     if item is None:
         item = _create_item(
             db,
@@ -53,12 +53,12 @@ def find_or_create_singleton_item(db, type_: str, name: str) -> Item:
     return item
 
 
-def find_or_create_balls_item(db, color: str = "red") -> Item:
+def find_or_create_balls_item(db, color: str = "red") -> ItemCatalog:
     type_ = f"balls_{color}"
     return find_or_create_singleton_item(db, type_, SINGLETON_ITEMS[type_])
 
 
-def get_or_create_base_item(db, name: str, slot: str) -> Item:
+def get_or_create_base_item(db, name: str, slot: str) -> ItemCatalog:
     item = item_by_name(db, name)
     if item is None:
         item = _create_item(

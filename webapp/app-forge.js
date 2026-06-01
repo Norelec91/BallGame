@@ -75,8 +75,8 @@ register('forge', async () => {
 
     main().innerHTML = `
       <div class="section forge-section">
-        <div class="card-title">FORGE MODULE</div>
-        <div class="card forge-card">
+        <div class="card-title">FORGE</div>
+        <div class="forge-card">
           <div class="forge-intro">
             <strong>Build one ship module from balls.</strong>
             <span>Red balls create the base level. Other colors add extra traits. Above ${_fmt(_MAX_MODULE_TOTAL_BALLS)} total balls becomes an Exceptional attempt.</span>

@@ -3295,3 +3295,49 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   transform:none!important;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)!important;
 }
+
+/* My Planets names: text-link treatment aligned with leaderboard usernames */
+.myplanets-table .myplanets-planet-name{
+appearance:none !important;-webkit-appearance:none !important;min-width:0 !important;max-width:100% !important;width:auto !important;padding:1px 0 !important;margin:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;color:rgba(208,234,248,.92)!important;display:inline-block !important;overflow:hidden !important;text-overflow:ellipsis !important;white-space:nowrap !important;font:inherit !important;font-size:10px !important;font-weight:700 !important;line-height:1.2 !important;letter-spacing:.035em !important;text-align:left !important;text-transform:none !important;text-shadow:1px 1px 0 #000;cursor:pointer;transform:none !important;
+}
+.myplanets-table .myplanets-planet-name::after{
+content:'›';margin-left:5px;color:rgba(68,208,191,.55);font-size:11px;vertical-align:-0.02em;
+}
+.myplanets-table .myplanets-planet-name:hover,.myplanets-table .myplanets-planet-name:focus-visible{
+color:var(--text-accent)!important;outline:none !important;text-decoration:none !important;
+}
+.myplanets-table .myplanets-planet-name:focus-visible{
+box-shadow:0 1px 0 rgba(68,208,191,.75)!important;
+}
+.myplanets-table .myplanets-planet-name:active{
+transform:none !important;filter:brightness(1.12);
+}
+
+/* My Planets table density: align row height with leaderboard rows */
+.myplanets-table .myplanets-row{
+  min-height:32px !important;
+  padding:4px 6px !important;
+}
+.myplanets-table .myplanets-head{
+  min-height:24px !important;
+  padding:3px 6px !important;
+}
+.myplanets-table .myplanets-planet{
+  min-height:0 !important;
+  justify-content:center !important;
+}
+.myplanets-table .myplanets-planet-name{
+  min-height:0 !important;
+  height:auto !important;
+  padding:0 !important;
+  line-height:1.2 !important;
+}
+.myplanets-table .myplanets-capital{
+  height:18px !important;
+  min-height:18px !important;
+}
+.myplanets-table .myplanets-level,
+.myplanets-table .myplanets-bio,
+.myplanets-table .myplanets-stability{
+  line-height:1.2 !important;
+}

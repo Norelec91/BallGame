@@ -13,7 +13,8 @@ router = APIRouter(prefix="/ships", tags=["module-actions"])
 
 
 class EquipRequest(BaseModel):
-    item_id: int
+    item_id: Optional[int] = None  # an Item (hold instance) id to equip
+    slot: Optional[str] = None     # a slot name to unequip
 
 
 class CreateItemRequest(BaseModel):
@@ -68,7 +69,7 @@ def _require_ship_owner(ship, current_player):
 def do_equip(ship_id: int, body: EquipRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     ship = get_ship_or_404(ship_id, db)
     _require_ship_owner(ship, current_player)
-    result = equip_module(db, ship, body.item_id)
+    result = equip_module(db, ship, item_id=body.item_id, slot=body.slot)
     return asdict(result)
 
 

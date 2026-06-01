@@ -1,6 +1,6 @@
 from typing import Optional
 
-from models import Item
+from models import ItemCatalog
 
 from .constants import (
     BALL_CAPACITY_PER_STABILITY,
@@ -54,8 +54,14 @@ def ship_battery_capacity(db, ship) -> int:
     return effective_stat(db, ship.battery_id, 0) * SHIP_BATTERY_CAPACITY_PER_BONUS
 
 
+def ship_is_moving(ship) -> bool:
+    """The engine draws energy only while the ship is actively traveling: not when
+    idle at a node, and not when paused (stranded) mid-arc."""
+    return bool(ship.arrival_epoch_seconds) and not ship.paused_epoch_seconds
+
+
 def ship_energy_consumption(db, ship, *, moving: bool) -> int:
-    """Energy/second consumed by ship modules. The engine consumes only while traveling."""
+    """Energy/second consumed by ship modules. The engine consumes only while moving."""
     total = MODULE_ENERGY_PER_BONUS * (
         effective_stat(db, ship.sensors_id, 0)
         + effective_stat(db, ship.cloaking_id, 0)
@@ -67,17 +73,17 @@ def ship_energy_consumption(db, ship, *, moving: bool) -> int:
 
 
 def ship_powered(db, ship) -> bool:
-    """The ship is powered if it has battery charge or if the generator covers consumption."""
+    """Parallel bus: powered if the battery holds charge, or if the generator alone
+    covers current consumption. The battery is a reserve, not a mandatory link."""
     if (ship.energy or 0) > 0:
         return True
-    moving = ship.arrival_epoch_seconds != 0
-    return ship_generator_production(db, ship) >= ship_energy_consumption(db, ship, moving=moving)
+    return ship_generator_production(db, ship) >= ship_energy_consumption(db, ship, moving=ship_is_moving(ship))
 
 
 def effective_stat(db, slot_id: Optional[int], base: int) -> int:
     if slot_id is None:
         return base
-    item = db.get(Item, slot_id)
+    item = db.get(ItemCatalog, slot_id)
     return (base + item.bonus) if item else base
 
 
@@ -88,12 +94,12 @@ _SLOT_ID_ATTRS = [
 
 
 def _equipped_modules(db, ship):
-    """Return all equipped module Item objects for the ship."""
+    """Return all equipped module ItemCatalog objects for the ship."""
     items = []
     for attr in _SLOT_ID_ATTRS:
         item_id = getattr(ship, attr, None)
         if item_id:
-            m = db.get(Item, item_id)
+            m = db.get(ItemCatalog, item_id)
             if m:
                 items.append(m)
     return items

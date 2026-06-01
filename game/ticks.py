@@ -8,22 +8,24 @@ from .economy import (
     ship_battery_capacity,
     ship_energy_consumption,
     ship_generator_production,
+    ship_is_moving,
 )
 from .planets import calculate_level
 
 
 def apply_ship_energy(db, ship: Ship, now: int):
-    """Like apply_planet_energy, but for the ship: the engine consumes only while traveling."""
+    """Like apply_planet_energy, but for the ship: the engine consumes only while moving."""
     if ship.last_energy_check == 0:
         ship.last_energy_check = now
         return
     elapsed = now - ship.last_energy_check
     if elapsed <= 0:
         return
-    moving = ship.arrival_epoch_seconds != 0
     production = ship_generator_production(db, ship)
-    consumption = ship_energy_consumption(db, ship, moving=moving)
+    consumption = ship_energy_consumption(db, ship, moving=ship_is_moving(ship))
     cap = ship_battery_capacity(db, ship)
+    # Parallel bus: the generator powers the modules directly; only the surplus or
+    # deficit flows in/out of the battery. If it can't sustain them, modules drop.
     powered_at_start = (ship.energy or 0) > 0 or production >= consumption
     drain = consumption if powered_at_start else 0
     ship.energy = max(0, min(cap, (ship.energy or 0) + (production - drain) * elapsed))

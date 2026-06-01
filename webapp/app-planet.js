@@ -2,8 +2,8 @@ import {
   S, api, errorMessage, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
   main, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
   shipEtaSecs, shipDestLabel, startEtaTimer, refreshShipArrival,
-  renderItemList, withBtn, withScreen, openAttackPreviewModal, openInvadePreviewModal,
-  openAttackResultModal, openInvadeResultModal,
+  renderItemList, withBtn, withScreen, openAttackPreviewModal, openConquerPreviewModal,
+  openAttackResultModal, openConquerResultModal,
   showTopAlert, BIO_TYPE_LABELS,
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
@@ -1148,15 +1148,15 @@ function renderEmptySpace(planet) {
 }
 
 function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
-  const invadeDisabled = p.is_capital ? 'disabled' : '';
-  const invadeHint = p.is_capital ? 'Enemy capitals cannot be invaded' : '';
+  const conquerDisabled = p.is_capital ? 'disabled' : '';
+  const conquerHint = p.is_capital ? 'Enemy capitals cannot be conquered' : '';
   main().innerHTML = `
     ${renderPlanetHeader(p, false, true)}
     ${canAct ? `
     <div class="section">
-      <div class="card-title secondary-title">INVASION</div>
-      <div class="text-muted" style="margin-bottom:8px">${esc(invadeHint)}</div>
-      <button class="btn btn-danger btn-full" id="invade-btn" type="button" ${invadeDisabled}>${rtsIcon('attack')} Invade</button>
+      <div class="card-title secondary-title">CONQUER</div>
+      <div class="text-muted" style="margin-bottom:8px">${esc(conquerHint)}</div>
+      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" ${conquerDisabled}>${rtsIcon('attack')} Conquer</button>
     </div>` : ''}
     <div class="section">
       <div class="card-title secondary-title">BIOSPHERE</div>
@@ -1165,27 +1165,27 @@ function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
   `;
   _initPlanetCanvas(p);
   if (canAct) {
-    const invadeBtn = el('invade-btn');
-    if (invadeBtn && !p.is_capital) invadeBtn.onclick = () => doInvade(p);
+    const conquerBtn = el('conquer-btn');
+    if (conquerBtn && !p.is_capital) conquerBtn.onclick = () => doConquer(p);
     wireTerraformButtons(p);
     wireBioButtons(p);
   }
 }
 
-async function doInvade(p) {
+async function doConquer(p) {
   if (!S.ship?.id) {
     showTopAlert('err', 'No ship available');
     return;
   }
-  openInvadePreviewModal(p, async () => {
-    const r = await api('POST', `/planets/${p.id}/invade`, { ship_id: S.ship.id });
+  openConquerPreviewModal(p, async () => {
+    const r = await api('POST', `/planets/${p.id}/conquer`, { ship_id: S.ship.id });
     await loadShip();
     if (r?.success === false) {
-      openInvadeResultModal(r, p.name || 'planet');
+      openConquerResultModal(r, p.name || 'planet');
     } else {
       await refreshMissionObjective().catch(() => {});
       await refreshAndNavigateToPlanet(p.id);
-      openInvadeResultModal(r, p.name || 'planet');
+      openConquerResultModal(r, p.name || 'planet');
     }
   });
 }

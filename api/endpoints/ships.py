@@ -26,7 +26,7 @@ from api.services.ship_service import (
     count_ships,
 )
 from sqlalchemy.orm import Session
-from models import ShipItem
+from models import Item
 from repositories.ships import ships_in_orbit_with_tier
 
 router = APIRouter(prefix="/ships", tags=["ships"])
@@ -131,4 +131,4 @@ def ship_inventory(
     ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
-    return inventory_response(db, ShipItem, ShipItem.ship_id, ship_id)
+    return inventory_response(db, Item.ship_id, ship_id)

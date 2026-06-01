@@ -28,7 +28,7 @@ BALL_CAPACITY_PER_STABILITY = 100_000
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus
 SHIP_BATTERY_CAPACITY_PER_BONUS = 200 # energy stored per battery module bonus
 MODULE_ENERGY_PER_BONUS = 1           # sensors/cloaking/terraform, per bonus, per second
-ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only while traveling
+ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only while moving
 
 COMBAT_SCALE = 100
 COMBAT_DEFENSE_WEIGHT = 2

@@ -17,6 +17,7 @@ const _SLOT_BALL_COLOR = { generator: 'yellow', battery: 'yellow', weapon: 'oran
 const _REPAIR_COST_PER_HP = 1;
 const _SHIP_GENERATOR_ENERGY_PER_BONUS = 10;
 const _MODULE_ENERGY_PER_BONUS = 1;
+const _ENGINE_ENERGY_PER_BONUS = 1;
 
 function _fmt(n) { return n.toLocaleString(); }
 function _cost(n, color = 'red') { return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`; }
@@ -46,8 +47,8 @@ function startVitalsTimer(s) {
   if (!s) return;
 
   const combat = shipCombatDiagnostics(s);
-  const traveling = shipVisuallyTraveling(s);
-  const engineConsumption = traveling ? (s.engine?.bonus || 0) * _MODULE_ENERGY_PER_BONUS : 0;
+  const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
+  const engineConsumption = moving ? (s.engine?.bonus || 0) * _ENGINE_ENERGY_PER_BONUS : 0;
   const netEnergyPerSec = combat.generatorProduction - combat.totalConsumption - engineConsumption;
   const hpRegenPerSec = s.hp < s.hull ? (s.level || 1) / 60 : 0;
   const energyMax = Math.max(0, (s.battery?.bonus || 0) * SHIP_BATTERY_CAPACITY_PER_BONUS);
@@ -270,14 +271,10 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
 
 function renderShipModules(s, ballsByColor = {}, prodRate = 1) {
   const combat = shipCombatDiagnostics(s);
-  const poweredChip = combat.powered
-    ? `<span class="chip chip-powered" style="font-size:8px;padding:1px 6px">YES</span>`
-    : `<span class="chip chip-offline" style="font-size:8px;padding:1px 6px">NO</span>`;
   const combatSummary = `
     <div class="combat-summary">
       <div><span>Attack</span><strong>${combat.effectiveAtk}</strong></div>
       <div><span>Defense</span><strong>${combat.effectiveDef}</strong></div>
-      <div><span>Powered</span><strong>${poweredChip}</strong></div>
     </div>`;
   const modules = [
     ['Generator',  'generator', s.generator],
@@ -298,7 +295,7 @@ function moduleStatusChip(slot, item, s, combat) {
   const { powered } = combat;
 
   const active = slot === 'generator' || slot === 'battery' || powered;
-  const label = active ? 'ONLINE' : 'OFFLINE';
+  const label = active ? 'POWERED' : 'UNPOWERED';
   const cls = active ? 'chip-powered' : 'chip-offline';
 
   return `<span class="chip ${cls}" title="${esc(label)}">${esc(label)}</span>`;
@@ -338,7 +335,7 @@ function moduleRow(label, slot, item, ballsByColor = {}, prodRate = 1, s = null,
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
       <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${item.bonus}</span>${excChip}${colorChips}</span>
     </div>
-    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip="${item.id}" title="Unequip">${rtsIcon('close')}</button></div>
+    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button></div>
   </div>`;
 }
 
@@ -474,18 +471,9 @@ function closeShipHoldModal() {
 
 
 function wireModuleButtons(container) {
-  container.querySelectorAll('[data-unequip]').forEach(b => {
-    b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: parseInt(b.dataset.unequip) },
+  container.querySelectorAll('[data-unequip-slot]').forEach(b => {
+    b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/equip`, { slot: b.dataset.unequipSlot },
       r => `${r.item_name} unequipped`);
-  });
-}
-
-function wireEquipButtons(container) {
-  container.querySelectorAll('[data-equip]').forEach(b => {
-    b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: parseInt(b.dataset.equip) },
-      r => r.action === 'replaced'
-        ? `${r.item_name} equipped — ${r.replaced} returned to hold`
-        : `${r.item_name} equipped`);
   });
 }
 

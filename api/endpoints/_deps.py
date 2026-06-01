@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from api.database import get_db
 from api.schemas.inventory import InventoryItemResponse
-from models import Item, Planet, Ship
+from models import Item, ItemCatalog, Planet, Ship
 
 
 def or_404(item, detail: str):
@@ -29,18 +29,21 @@ def list_response(response_model, field_name: str, items, count: int):
     return response_model(**{field_name: items, "count": count})
 
 
-def inventory_response(db, row_model, owner_column, owner_id: int):
-    rows = db.query(row_model).filter(owner_column == owner_id).all()
+def inventory_response(db, location_column, owner_id: int):
+    rows = db.query(Item).filter(location_column == owner_id).all()
     items = []
     for row in rows:
-        item = db.get(Item, row.item_id)
-        if item:
+        cat = db.get(ItemCatalog, row.catalog_id)
+        if cat:
             items.append(InventoryItemResponse(
-                item_id=item.id,
-                name=item.name,
-                type=item.type,
+                item_id=cat.id,
+                id=row.id,
+                name=cat.name,
+                type=cat.type,
                 quantity=row.quantity,
-                usable=bool(item.usable),
+                usable=bool(cat.usable),
+                ship_slot=cat.ship_slot,
+                stored_energy=row.stored_energy or 0,
             ))
     return {"items": items, "count": len(items)}
 

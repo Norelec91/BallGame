@@ -15,7 +15,7 @@ from game.constants import (
 )
 from game.economy import ship_battery_capacity
 from game.ticks import apply_ship_energy
-from models import Item, Ship
+from models import Item, ItemCatalog, Ship
 from repositories.inventory import adjust_ship_item, pay_ship_balls, ship_item_qty
 from repositories.items import item_by_name
 from repositories.ships import used_hold
@@ -75,51 +75,81 @@ class UpgradeModuleResult:
     exceptional:  bool = False
 
 
-def equip_module(db, ship: Ship, item_id: int) -> EquipResult:
-    """Toggle a module: mount it if it is in the hold, or unmount it if it is
-    the one currently equipped in its slot."""
-    item = db.get(Item, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
-    attr = _SLOT_MAP.get(item.ship_slot or "")
+def _slot_attr_or_400(slot: Optional[str]) -> str:
+    attr = _SLOT_MAP.get(slot or "")
     if attr is None:
         raise HTTPException(status_code=400, detail="Item is not an equippable module")
+    return attr
 
-    is_battery = item.ship_slot == "battery"
+
+def _stow_module(db, ship: Ship, catalog: ItemCatalog, stored_energy: int) -> None:
+    """Put a just-unequipped module into the hold as its own instance, carrying its
+    per-instance state (battery charge). Never merges, so each keeps its own state."""
+    db.add(Item(catalog_id=catalog.id, ship_id=ship.id, owner_id=ship.owner_id,
+                quantity=1, stored_energy=stored_energy))
+
+
+def equip_module(db, ship: Ship, item_id: Optional[int] = None, slot: Optional[str] = None) -> EquipResult:
+    """Equip a specific hold instance (item_id = an Item row), or unequip a slot."""
+    if slot is not None:
+        return _unequip_slot(db, ship, slot)
+    if item_id is None:
+        raise HTTPException(status_code=400, detail="item_id or slot is required")
+    return _equip_instance(db, ship, item_id)
+
+
+def _unequip_slot(db, ship: Ship, slot: str) -> EquipResult:
+    attr = _slot_attr_or_400(slot)
+    catalog_id = getattr(ship, attr)
+    if catalog_id is None:
+        raise HTTPException(status_code=400, detail="No module equipped in that slot")
+    catalog = db.get(ItemCatalog, catalog_id)
+    is_battery = slot == "battery"
+    energy = 0
+    if is_battery:
+        apply_ship_energy(db, ship, int(time.time()))
+        energy = ship.energy or 0
+        ship.energy = 0
+    setattr(ship, attr, None)
+    _stow_module(db, ship, catalog, energy)
+    _publish_ship(ship)
+    return EquipResult(action="unmounted", slot=slot, item_id=catalog.id, item_name=catalog.name)
+
+
+def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
+    holding = db.get(Item, holding_id)
+    if holding is None or holding.ship_id != ship.id:
+        raise HTTPException(status_code=400, detail="Item is not in the ship hold")
+    catalog = db.get(ItemCatalog, holding.catalog_id)
+    attr = _slot_attr_or_400(catalog.ship_slot if catalog else None)
+    is_battery = catalog.ship_slot == "battery"
     if is_battery:
         apply_ship_energy(db, ship, int(time.time()))
 
-    if getattr(ship, attr) == int(item.id):
-        if item.ship_slot == "engine" and ship.arrival_epoch_seconds != 0:
-            raise HTTPException(status_code=400, detail="Cannot unmount the engine while traveling")
-        setattr(ship, attr, None)
-        adjust_ship_item(db, ship, item, 1)
-        if is_battery:
-            ship.energy = 0
-        _publish_ship(ship)
-        return EquipResult(action="unmounted", slot=item.ship_slot, item_id=item.id, item_name=item.name)
-
-    if ship_item_qty(db, ship, item) <= 0:
-        raise HTTPException(status_code=400, detail="Item is not in the ship hold")
-
+    # Unequip whatever currently occupies the slot, stowing its state.
     current_id = getattr(ship, attr)
-    current_item = db.get(Item, current_id) if current_id else None
-    if current_item and current_item.ship_slot == "engine" and ship.arrival_epoch_seconds != 0:
-        raise HTTPException(status_code=400, detail="Cannot replace the engine while traveling")
-    if current_item:
+    current_catalog = db.get(ItemCatalog, current_id) if current_id else None
+    if current_catalog is not None:
+        _stow_module(db, ship, current_catalog, (ship.energy or 0) if is_battery else 0)
         setattr(ship, attr, None)
-        adjust_ship_item(db, ship, current_item, 1)
-    setattr(ship, attr, int(item.id))
-    adjust_ship_item(db, ship, item, -1)
+
+    # Consume one unit from the chosen hold instance.
+    src_energy = holding.stored_energy or 0
+    if holding.quantity > 1:
+        holding.quantity -= 1
+    else:
+        db.delete(holding)
+
+    setattr(ship, attr, catalog.id)
     if is_battery:
-        ship.energy = min(ship.energy or 0, ship_battery_capacity(db, ship))
+        ship.energy = min(src_energy, ship_battery_capacity(db, ship))
     _publish_ship(ship)
     return EquipResult(
-        action="replaced" if current_item else "mounted",
-        slot=item.ship_slot,
-        item_id=item.id,
-        item_name=item.name,
-        replaced=current_item.name if current_item else None,
+        action="replaced" if current_catalog else "mounted",
+        slot=catalog.ship_slot,
+        item_id=catalog.id,
+        item_name=catalog.name,
+        replaced=current_catalog.name if current_catalog else None,
     )
 
 
@@ -143,7 +173,7 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
     if not debug and not pay_ship_balls(db, ship, cost):
         raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
 
-    item = existing or Item(name=name, type="item", ship_slot=None, bonus=0, cost=1, owner_id=ship.owner_id)
+    item = existing or ItemCatalog(name=name, type="item", ship_slot=None, bonus=0, cost=1, owner_id=ship.owner_id)
     if existing is None:
         db.add(item)
         db.flush()
@@ -243,7 +273,7 @@ def _create_module(
             )
         is_exceptional = True
 
-    item = existing or Item(
+    item = existing or ItemCatalog(
         name=name, type="module", ship_slot=slot,
         bonus=bonus, bonus_yellow=bonus_yellow, bonus_orange=bonus_orange,
         bonus_blue=bonus_blue, bonus_green=bonus_green,
@@ -259,7 +289,7 @@ def _create_module(
     swapped_out = None
     current_id = getattr(ship, attr)
     if current_id is not None:
-        current_item = db.get(Item, current_id)
+        current_item = db.get(ItemCatalog, current_id)
         if current_item:
             setattr(ship, attr, None)
             adjust_ship_item(db, ship, current_item, 1)
