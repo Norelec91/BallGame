@@ -5,7 +5,6 @@ MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
 MAX_MODULE_BONUS = 6
 
-BIO_COST = 900
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
 CRAFT_COST_PER_BONUS   = 4_000
@@ -38,7 +37,7 @@ GARRISON_HP_PER_LEVEL     = 150
 GARRISON_HP_PER_STABILITY = 3
 
 # --- Novice protection ---
-# Players below this ascension are shielded from PvP (attack, boarding, invasion,
+# Players below this ascension are shielded from PvP (attack, boarding, conquest,
 # enemy terraforming) until they either cross the threshold or commit an act of
 # aggression (which permanently waives protection). Balance knob: tune against the
 # real early-game ascension distribution.

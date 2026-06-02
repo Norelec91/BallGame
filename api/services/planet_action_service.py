@@ -14,7 +14,7 @@ from game.biology import (
     find_bio_on_planet,
     recalculate_stability,
 )
-from game.combat import GarrisonCombatResult, resolve_ship_vs_garrison
+from game.combat import resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
     GARRISON_BASE_HP,
@@ -32,14 +32,15 @@ from repositories.inventory import (
     relocate_instances,
     ship_item_qty,
 )
+from repositories.events import record_event
 from repositories.items import item_by_name
 from repositories.notifications import add_notification
 from repositories.ships import defender_ship_in_orbit, orbit_planet, used_hold
 from api.notification_messages import (
     ascension_changed_notice,
     planet_conquered_notice,
-    planet_invasion_repelled_notice,
-    planet_invasion_report,
+    planet_conquest_repelled_notice,
+    planet_conquest_report,
     terraform_attacked_notice,
 )
 from api.services.combat_helpers import (
@@ -180,6 +181,8 @@ def terraform(
         except Exception:
             pass
 
+    record_event(db, ship.owner_id, "first_terraform")
+
     return TerraformResult(
         attribute=attribute,
         new_value=getattr(planet, attribute),
@@ -234,7 +237,9 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
 
 def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> LoadUnloadResult:
     """Move items from planet to ship hold."""
-    return _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
+    result = _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
+    record_event(db, ship.owner_id, "first_cargo_load")
+    return result
 
 
 def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> LoadUnloadResult:
@@ -253,7 +258,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Cannot conquer own planet")
     if planet.is_capital:
         raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
-    require_target_attackable(db, planet.owner_id, "invaded")
+    require_target_attackable(db, planet.owner_id, "conquered")
     forfeit_protection(db, ship.owner_id)
     _require_no_defender(db, planet, "conquest")
     if effective_attack(db, ship) == 0:
@@ -281,13 +286,13 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     if not combat.success:
         add_notification(
             db, ship.owner_id,
-            planet_invasion_report(_planet_name(planet), False, combat.rounds, combat.ship_damage_taken),
+            planet_conquest_report(_planet_name(planet), False, combat.rounds, combat.ship_damage_taken),
             push=False, toast=False,
         )
         if planet.owner_id is not None:
             add_notification(
                 db, planet.owner_id,
-                planet_invasion_repelled_notice(_planet_name(planet), attacker_name),
+                planet_conquest_repelled_notice(_planet_name(planet), attacker_name),
             )
         return ConquerPlanetResult(
             success=False,
@@ -303,7 +308,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
 
     add_notification(
         db, ship.owner_id,
-        planet_invasion_report(_planet_name(planet), True, combat.rounds, combat.ship_damage_taken),
+        planet_conquest_report(_planet_name(planet), True, combat.rounds, combat.ship_damage_taken),
         push=False, toast=False,
     )
     if old_owner_id is not None:
@@ -332,6 +337,8 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         broadcast("galaxy_updated", {})
     except Exception:
         pass
+
+    record_event(db, ship.owner_id, "first_combat")
 
     return ConquerPlanetResult(
         success=True,

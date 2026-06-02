@@ -1,5 +1,5 @@
 """Auth endpoints: register, login, and profile update."""
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from typing import Optional
 

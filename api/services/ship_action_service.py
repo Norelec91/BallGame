@@ -14,7 +14,6 @@ from game.constants import (
 from game.economy import (
     apply_ship_upgrade,
     effective_attack,
-    effective_cloaking,
     effective_defense,
     engine_speed,
     next_ship_upgrade_cost,
@@ -24,11 +23,10 @@ from game.economy import (
 )
 from game.graph import dijkstra_path, edge_weight
 from models import Planet, Player, Ship, Item, SpaceNode
-from repositories.inventory import adjust_ship_item, loot_ship_hold, pay_planet_balls, pay_ship_balls, planet_balls, ship_item_qty
-from repositories.items import find_or_create_balls_item
+from repositories.inventory import loot_ship_hold, pay_ship_balls
+from repositories.events import record_event
 from repositories.notifications import add_notification
-from repositories.players import player_by_id
-from repositories.ships import orbit_planet, used_hold
+from repositories.ships import orbit_planet
 from api.notification_messages import (
     ship_attack_report,
     ship_attacked_notice,
@@ -244,6 +242,8 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     ship.final_arrival_epoch_seconds = now + total_eta_sec
     ship.initial_departure_epoch_seconds = now
 
+    record_event(db, ship.owner_id, "first_move")
+
     return MoveResult(
         destination_node_id,
         next_hop_id,
@@ -367,6 +367,8 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
             publish(target.owner_id, "ship", _ship_payload(target))
     except Exception:
         pass
+    record_event(db, ship.owner_id, "first_combat")
+
     return AttackShipResult(
         winner_id=result.winner.id,
         loser_id=result.loser.id,
@@ -396,6 +398,7 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
     if ship.owner_id:
         try:
             from api.sse_bus import publish
+            from api.services.tick_service import _ship_payload
             publish(ship.owner_id, "ship", _ship_payload(ship))
         except Exception:
             pass
@@ -423,6 +426,7 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     if ship.owner_id:
         try:
             from api.sse_bus import publish
+            from api.services.tick_service import _ship_payload
             publish(ship.owner_id, "ship", _ship_payload(ship))
         except Exception:
             pass

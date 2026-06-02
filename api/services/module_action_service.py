@@ -16,7 +16,8 @@ from game.constants import (
 from game.economy import ship_battery_capacity
 from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
-from repositories.inventory import adjust_ship_item, pay_ship_balls, ship_item_qty
+from repositories.events import record_event
+from repositories.inventory import adjust_ship_item, pay_ship_balls
 from repositories.items import item_by_name
 from repositories.ships import used_hold
 
@@ -298,6 +299,8 @@ def _create_module(
             adjust_ship_item(db, ship, item, -1)
             setattr(ship, attr, int(item.id))
             swapped_out = current_item.name
+
+    record_event(db, ship.owner_id, "first_craft")
 
     return UpgradeModuleResult(
         action="created",

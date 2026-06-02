@@ -1,7 +1,7 @@
 """Novice PvP protection rule.
 
 A player is shielded from asynchronous aggression (ship attacks, boarding, planet
-invasion, enemy terraforming) while still in the early game. Protection lasts
+conquest, enemy terraforming) while still in the early game. Protection lasts
 until the player either crosses `NOVICE_ASCENSION_THRESHOLD` through normal
 progress or commits an act of aggression, which permanently sets
 `combat_unlocked` and waives the shield.

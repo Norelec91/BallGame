@@ -100,16 +100,16 @@ def planet_conquered_notice(planet_name: str, attacker: str) -> str:
     return f'Your planet "{planet_name}" was conquered by {attacker}.'
 
 
-def planet_invasion_report(planet_name: str, success: bool, rounds: int, ship_damage_taken: int) -> str:
+def planet_conquest_report(planet_name: str, success: bool, rounds: int, ship_damage_taken: int) -> str:
     outcome = "Captured" if success else "Repelled"
     return (
-        f'Invasion report: {outcome} "{planet_name}". '
+        f'Conquest report: {outcome} "{planet_name}". '
         f"Rounds: {rounds}. Ship damage taken: {ship_damage_taken}."
     )
 
 
-def planet_invasion_repelled_notice(planet_name: str, attacker: str) -> str:
-    return f'Your planet "{planet_name}" held against an invasion by {attacker}.'
+def planet_conquest_repelled_notice(planet_name: str, attacker: str) -> str:
+    return f'Your planet "{planet_name}" held against a conquest attempt by {attacker}.'
 
 
 def novice_protection_ended_notice() -> str:

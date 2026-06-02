@@ -148,20 +148,18 @@ def create_tables():
             "END $$"
         ))
 
-        # --- Test usable item ---
-        con.execute(text(
-            "INSERT INTO item_catalog (type, name, bonus, cost, usable) "
-            "VALUES ('usable_test', 'Test Item', 0, 0, TRUE) "
-            "ON CONFLICT (name) DO NOTHING"
-        ))
-        con.execute(text(
-            "INSERT INTO items (catalog_id, ship_id, quantity) "
-            "SELECT i.id, s.id, 1 FROM ships s "
-            "JOIN item_catalog i ON i.name = 'Test Item' "
-            "WHERE NOT EXISTS ("
-            "  SELECT 1 FROM items it WHERE it.ship_id = s.id AND it.catalog_id = i.id"
-            ")"
-        ))
+        # --- Drop orphaned legacy tables ---
+        # chat_messages: old per-node chat, replaced by direct_messages.
+        # push_subscriptions: old Web Push subscriptions, replaced by fcm_tokens.
+        # No model maps these and no code references them. Idempotent.
+        con.execute(text("DROP TABLE IF EXISTS chat_messages"))
+        con.execute(text("DROP TABLE IF EXISTS push_subscriptions"))
+        con.commit()
+
+        # --- Remove legacy debug 'Test Item' seed ---
+        # Earlier startups seeded a 'usable_test' / 'Test Item' catalog row and gave
+        # one copy to every ship. Drop it; its item rows cascade via fk_items_catalog.
+        con.execute(text("DELETE FROM item_catalog WHERE type = 'usable_test'"))
         con.commit()
 
         # --- Colored balls migration ---

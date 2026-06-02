@@ -14,13 +14,17 @@ from game.economy import (
     ball_capacity,
     ball_production_rate,
     battery_capacity,
+    effective_attack_value,
     effective_cloaking,
+    effective_defense_value,
     effective_sensors,
     energy_consumption,
     engine_speed,
     generator_production,
+    is_powered,
     next_ship_upgrade_cost,
     ship_generator_production,
+    ship_is_moving,
     ship_powered,
     ship_repair_cost,
 )
@@ -34,7 +38,6 @@ from repositories.inventory import (
 )
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
-from repositories.ships import orbit_planet
 from api.notification_messages import (
     deposit_full_notice,
     planet_decay_notice,
@@ -77,6 +80,11 @@ def _ship_payload(ship) -> dict:
         ship.generator, ship.battery, ship.engine, ship.terraform,
         ship.weapon, ship.shields, ship.sensors, ship.cloaking,
     ) if m is not None]
+    powered = is_powered(
+        ship.energy, ship.generator, equipped,
+        ship.sensors, ship.cloaking, ship.terraform, ship.engine,
+        moving=ship_is_moving(ship),
+    )
     return {
         "id": ship.id,
         "name": ship.name,
@@ -90,6 +98,9 @@ def _ship_payload(ship) -> dict:
         "generator_production": generator_production(ship.generator, equipped),
         "energy_consumption_idle": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=False),
         "energy_consumption_moving": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=True),
+        "powered": powered,
+        "effective_attack": effective_attack_value(ship.weapon, equipped, powered=powered),
+        "effective_defense": effective_defense_value(ship.shields, equipped, powered=powered),
         "energy": ship.energy,
         "current_node_id": ship.current_node_id,
         "initial_departure_epoch_seconds": ship.initial_departure_epoch_seconds,

@@ -219,7 +219,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
         <span class="entity-name planet-title-inline">
           <span class="planet-title-name"><span id="planet-name-label">${esc(p.name)}</span>${isOwner ? `<button id="planet-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button>` : ''}</span>
           ${p.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
-          ${p.owner?.novice_protected ? `<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be invaded">${rtsIcon('shield')} Novice</span>` : ''}
+          ${p.owner?.novice_protected ? `<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered">${rtsIcon('shield')} Novice</span>` : ''}
         </span>
         <span class="chip chip-accent level-chip" id="planet-level-chip">Level ${p.level}</span>
       </div>

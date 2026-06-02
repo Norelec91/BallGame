@@ -20,6 +20,7 @@ const S = {
   missionObjective: null,
   missionTargetPlanet: null,
   pendingMissionAction: null,
+  lastOnboardingStep: null,
   notifications: [],
   unreadCount: 0,
   soundEnabled: localStorage.getItem('sound_enabled') !== '0',
@@ -732,7 +733,7 @@ function startSSE() {
     if (idx !== -1) Object.assign(S.planets[idx], data);
     if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
     (_sseHandlers['planet'] || []).forEach(fn => fn(data));
-    if (S.missionOpen) refreshMissionObjective().catch(() => {});
+    if (S.missionOpen || S.missionObjective) refreshMissionObjective().catch(() => {});
   });
   // Named event: ship state change from tick
   src.addEventListener('ship', (e) => {
@@ -740,7 +741,7 @@ function startSSE() {
     if (S.ship?.id === data.id) {
       S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
-      if (S.missionOpen) refreshMissionObjective().catch(() => {});
+      if (S.missionOpen || S.missionObjective) refreshMissionObjective().catch(() => {});
     } else {
       (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
     }
@@ -897,6 +898,22 @@ function applyOnboardingGate() {
     }
     btn.style.display = hide ? 'none' : '';
   });
+}
+
+// Fire the first-voyage celebration exactly once, on the 3/3 -> done transition.
+// firstObjectiveState only returns null after the ship has departed (Beat 3
+// finale), so a cleared objective that was just at '3/3' is an unambiguous win.
+function maybeCelebrateOnboardingComplete() {
+  const step = onboardingStep();
+  if (step) { S.lastOnboardingStep = step; return; }
+  if (S.lastOnboardingStep === '3/3' && S.player) {
+    const key = `onboardingComplete:${S.player.id}`;
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, '1');
+      openOnboardingCompleteModal();
+    }
+  }
+  S.lastOnboardingStep = null;
 }
 
 function renderMissionObjectiveBar() {
@@ -1064,7 +1081,7 @@ function defenderObjectiveState(owned, ship) {
   const shipDefending = !!(ship && ship.arrival_epoch_seconds === 0 && ship.current_node_id &&
     colonies.some(p => p.node_id === ship.current_node_id));
   const checks = [
-    { label: 'Capital is invasion-proof', done: true },
+    { label: 'Capital is conquest-proof', done: true },
     { label: 'Ship stationed at a colony', done: shipDefending },
     { label: 'A colony has stability', done: colonies.some(p => (p.stability || 0) >= 1) },
   ];
@@ -1073,7 +1090,7 @@ function defenderObjectiveState(owned, ship) {
     return {
       step: 'Defense',
       title: 'Post a defender',
-      body: 'Your capital is always safe, but other colonies are not. A ship parked in a colony’s orbit blocks enemy invasion and terraforming — move your ship to a colony to guard it.',
+      body: 'Your capital is always safe, but other colonies are not. A ship parked in a colony’s orbit blocks enemy conquest and terraforming — move your ship to a colony to guard it.',
       action: 'map',
       cta: 'Open map',
       checks,
@@ -1085,7 +1102,7 @@ function defenderObjectiveState(owned, ship) {
     return {
       step: 'Defense',
       title: 'Strengthen a colony',
-      body: `Higher level and stability make "${weak.name}" harder to invade. Build its biosphere to raise stability before your novice protection ends.`,
+      body: `Higher level and stability make "${weak.name}" harder to conquer. Build its biosphere to raise stability before your novice protection ends.`,
       action: 'map',
       cta: 'Open map',
       checks,
@@ -1170,6 +1187,7 @@ async function refreshMissionObjective() {
     S.missionObjective = S.player?.novice_protected ? defenderObjectiveState(owned, S.ship) : null;
   }
 
+  maybeCelebrateOnboardingComplete();
   updateMissionButton();
   if (S.missionOpen) renderMissionDrawer();
   return S.missionObjective;
@@ -1199,6 +1217,7 @@ function closeMissionDrawer() {
 
 async function runMissionAction(action) {
   if (!action) return;
+  api('POST', '/events', { event_type: 'objective_cta' }).catch(() => {});
   closeMissionDrawer();
   const [kind] = action.split(':');
 
@@ -1626,13 +1645,12 @@ function wireInventoryItemMenus(container, handlers = {}) {
 
 function shipCombatPreviewStats(ship) {
   if (!ship) return { powered: false, attack: 0, defense: 0, hp: 0, hull: 0 };
-  const generatorProduction = ship.generator_production ?? 0;
-  const totalConsumption = ship.energy_consumption_idle ?? 0;
-  const powered = (ship.energy || 0) > 0 || generatorProduction >= totalConsumption;
+  // Server-computed (game/economy.py) effective stats, so the preview matches the
+  // numbers combat resolves with — including orange bonuses and power gating.
   return {
-    powered,
-    attack: powered ? (ship.weapon?.bonus || 0) : 0,
-    defense: powered ? (ship.shields?.bonus || 0) : 0,
+    powered: !!ship.powered,
+    attack: ship.effective_attack ?? 0,
+    defense: ship.effective_defense ?? 0,
     hp: Number(ship.hp || 0),
     hull: Number(ship.hull || 0),
   };
@@ -1868,6 +1886,30 @@ function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcome
   modal.classList.add('open');
 }
 
+// First-voyage finale: a one-time emotional payoff when the scripted onboarding
+// completes. Static content lives in index.html (#onboarding-complete-modal).
+function openOnboardingCompleteModal() {
+  playUiSound('mission');
+  const modal = el('onboarding-complete-modal');
+  if (!modal) return;
+  const closeBtn = el('onboarding-complete-close');
+  const close = () => {
+    modal.classList.remove('open');
+    document.removeEventListener('keydown', onKey);
+    if (closeBtn) closeBtn.onclick = null;
+    modal.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape' || e.key === 'Enter') close();
+  };
+  if (closeBtn) closeBtn.onclick = close;
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.classList.add('open');
+}
+
 function openAttackResultModal(r, targetName = 'target') {
   const won = r.attacker_wins;
   const rows = [
@@ -1935,7 +1977,7 @@ export {
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
-  openAttackResultModal, openConquerResultModal,
+  openAttackResultModal, openConquerResultModal, openOnboardingCompleteModal,
   syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
