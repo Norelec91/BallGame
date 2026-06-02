@@ -17,6 +17,7 @@ from game.economy import battery_capacity
 from game.galaxy_generation import ensure_planets_available, pick_unassigned_planet
 from game.planets import calculate_level, init_planet_timestamps
 from models import Planet, Player, Ship, SpaceNode
+from repositories.events import record_event
 from repositories.items import get_or_create_base_item
 from api.services.player_service import get_player_by_username
 
@@ -176,6 +177,7 @@ def register_player(db, email: str, username: str, password: str, planet_name: s
     db.add(player)
     db.flush()
     _provision_starter_assets(db, player, planet_name)
+    record_event(db, player.id, "register")
     token = create_token(player.id)
     return player, token
 

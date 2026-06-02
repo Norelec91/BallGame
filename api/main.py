@@ -17,7 +17,7 @@ class NoCacheStaticFiles(StaticFiles):
         return response
 
 from api.endpoints import players, planets, ships, items, nodes
-from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions
+from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions, events
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
 
@@ -85,6 +85,7 @@ app.include_router(notifications.router)
 app.include_router(ship_actions.router)
 app.include_router(planet_actions.router)
 app.include_router(module_actions.router)
+app.include_router(events.router)
 app.include_router(chat_ep.router)
 app.include_router(config_ep.router)
 

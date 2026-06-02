@@ -41,7 +41,7 @@ Status key: ✅ server-driven · 🟢 flat served constant · ⚠️ client-reco
 | 7 | Planet **ball capacity** | `app-planet.js` (`p.ball_capacity`) | Server payload | `economy.ball_capacity` → `PlanetResponse.ball_capacity`, `_planet_payload` | ✅ |
 | 8 | Planet **production rate** | `app-planet.js` (`p.production_rate`) | Server payload | `economy.ball_production_rate` → `PlanetResponse.production_rate`, `_planet_payload` | ✅ |
 | 9 | Ship **energy** view (battery cap / generator output / idle+moving consumption) | `app-ship.js` + `app-core.js` (`s.battery_capacity`, `s.generator_production`, `s.energy_consumption_idle/_moving`) | Server payload | `economy.battery_capacity` / `generator_production` / `energy_consumption` (shared by tick & API) → `ShipResponse` + `_ship_payload` | ✅ |
-| 10 | Ship **combat** stats (effective attack / defense) | `app-ship.js` `shipCombatDiagnostics`, `app-core.js` `shipCombatPreviewStats` (`s.weapon?.bonus`, `s.shields?.bonus`) | Client formula | `economy.effective_attack` / `effective_defense` (add orange bonuses + powered gating the client omits) | ⚠️ |
+| 10 | Ship **combat** stats (effective attack / defense, powered) | `app-ship.js` `shipCombatDiagnostics`, `app-core.js` `shipCombatPreviewStats` (`s.effective_attack`, `s.effective_defense`, `s.powered`) | Server payload | `economy.effective_attack_value` / `effective_defense_value` / `is_powered` → `ShipResponse` + `_ship_payload` | ✅ |
 
 ### Notes on the remaining ⚠️ items
 
@@ -51,17 +51,15 @@ Status key: ✅ server-driven · 🟢 flat served constant · ⚠️ client-reco
   is a plain `floor(balls / rate)` against a **served, drift-checked** constant
   (item 5), it is left client-side as an accepted exception. Build the preview
   endpoint if forge math ever grows non-trivial.
-- **#10 Combat stats** duplicate `effective_attack` / `effective_defense` and, like
-  the old generator formula, the client copy is **already wrong**: it omits the
-  orange-bonus term and the powered-gating subtleties. These need DB-aware values
-  (they depend on `ship_powered`), so migrate them the same way as #9 — pure
-  helpers in `economy.py`, surfaced as `ShipResponse` / `_ship_payload` fields.
-  Still on the backlog.
-
-Migrated prices/stats (#1, #2, #7, #8, #9) are now computed once in `game/economy.py`
-and shipped in the response, so the client cannot drift. The #9 migration also
-**fixed a latent bug**: the client's generator-output formula omitted the
-yellow-bonus term that `generator_production` includes.
+Migrated prices/stats (#1, #2, #7, #8, #9, #10) are now computed once in
+`game/economy.py` and shipped in the response, so the client cannot drift. Two
+migrations also **fixed latent bugs**: #9 (the client's generator-output formula
+omitted the yellow-bonus term that `generator_production` includes) and #10 (the
+client's attack/defense recompute used only `weapon.bonus`/`shields.bonus`,
+omitting the orange-bonus terms `effective_attack`/`effective_defense` add). #10's
+pure helpers (`is_powered`, `effective_attack_value`, `effective_defense_value`)
+also back the DB-aware `ship_powered`/`effective_attack`/`effective_defense`, so
+the tick, combat, and payloads share one formula.
 
 ## Reviewing a change that touches pricing
 

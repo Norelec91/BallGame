@@ -125,12 +125,17 @@ function summarizeShipHoldItems(items = []) {
 }
 
 function shipCombatDiagnostics(s) {
-  const generatorProduction = s.generator_production ?? 0;
-  const totalConsumption    = s.energy_consumption_idle ?? 0;
-  const powered      = (s.energy || 0) > 0 || generatorProduction >= totalConsumption;
-  const effectiveAtk = powered ? (s.weapon?.bonus  || 0) : 0;
-  const effectiveDef = powered ? (s.shields?.bonus || 0) : 0;
-  return { powered, effectiveAtk, effectiveDef, generatorProduction, totalConsumption };
+  // Power state and effective attack/defense are computed by the server
+  // (game/economy.py) and shipped in the payload, so the UI cannot drift from
+  // what combat actually uses — notably the orange-bonus terms a client-side
+  // weapon.bonus/shields.bonus recompute would miss.
+  return {
+    powered: !!s.powered,
+    effectiveAtk: s.effective_attack ?? 0,
+    effectiveDef: s.effective_defense ?? 0,
+    generatorProduction: s.generator_production ?? 0,
+    totalConsumption: s.energy_consumption_idle ?? 0,
+  };
 }
 
 register('ship', async () => {

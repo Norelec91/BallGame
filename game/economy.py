@@ -95,6 +95,43 @@ def energy_consumption(sensors, cloaking, terraform, engine, *, moving: bool) ->
     return total
 
 
+def is_powered(energy, generator, equipped_modules, sensors, cloaking, terraform, engine, *, moving: bool) -> bool:
+    """Parallel bus: powered if the battery holds charge, or the generator alone
+    covers current consumption. Operates on module objects so the same check
+    serves the game tick (`ship_powered`) and the API response payloads."""
+    if (energy or 0) > 0:
+        return True
+    return generator_production(generator, equipped_modules) >= energy_consumption(
+        sensors, cloaking, terraform, engine, moving=moving
+    )
+
+
+def effective_attack_value(weapon, equipped_modules, *, powered: bool) -> int:
+    """Attack rating: weapon bonus plus orange combat bonuses on every non-shield
+    module; 0 when unpowered. Pure form of `effective_attack`."""
+    if not powered:
+        return 0
+    base = _module_bonus(weapon)
+    orange = sum(
+        (getattr(m, "bonus_orange", 0) or 0)
+        for m in equipped_modules if getattr(m, "ship_slot", None) != "shields"
+    )
+    return base + orange
+
+
+def effective_defense_value(shields, equipped_modules, *, powered: bool) -> int:
+    """Defense rating: shields bonus plus orange combat bonuses on every non-weapon
+    module; 0 when unpowered. Pure form of `effective_defense`."""
+    if not powered:
+        return 0
+    base = _module_bonus(shields)
+    orange = sum(
+        (getattr(m, "bonus_orange", 0) or 0)
+        for m in equipped_modules if getattr(m, "ship_slot", None) != "weapon"
+    )
+    return base + orange
+
+
 def ship_generator_production(db, ship) -> int:
     """Energy/second produced by the ship generator module plus yellow bonuses from all modules."""
     return generator_production(_module(db, ship.generator_id), _equipped_modules(db, ship))
@@ -125,9 +162,16 @@ def ship_energy_consumption(db, ship, *, moving: bool) -> int:
 def ship_powered(db, ship) -> bool:
     """Parallel bus: powered if the battery holds charge, or if the generator alone
     covers current consumption. The battery is a reserve, not a mandatory link."""
-    if (ship.energy or 0) > 0:
-        return True
-    return ship_generator_production(db, ship) >= ship_energy_consumption(db, ship, moving=ship_is_moving(ship))
+    return is_powered(
+        ship.energy,
+        _module(db, ship.generator_id),
+        _equipped_modules(db, ship),
+        _module(db, ship.sensors_id),
+        _module(db, ship.cloaking_id),
+        _module(db, ship.terraform_id),
+        _module(db, ship.engine_id),
+        moving=ship_is_moving(ship),
+    )
 
 
 def _module(db, slot_id: Optional[int]):
@@ -161,19 +205,19 @@ def _equipped_modules(db, ship):
 
 
 def effective_attack(db, ship) -> int:
-    if not ship_powered(db, ship):
-        return 0
-    base = effective_stat(db, ship.weapon_id, 0)
-    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship) if m.ship_slot != 'shields')
-    return base + orange
+    return effective_attack_value(
+        _module(db, ship.weapon_id),
+        _equipped_modules(db, ship),
+        powered=ship_powered(db, ship),
+    )
 
 
 def effective_defense(db, ship) -> int:
-    if not ship_powered(db, ship):
-        return 0
-    base = effective_stat(db, ship.shields_id, 0)
-    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship) if m.ship_slot != 'weapon')
-    return base + orange
+    return effective_defense_value(
+        _module(db, ship.shields_id),
+        _equipped_modules(db, ship),
+        powered=ship_powered(db, ship),
+    )
 
 
 def effective_sensors(db, ship) -> int:

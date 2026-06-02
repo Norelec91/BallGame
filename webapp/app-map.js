@@ -6,6 +6,7 @@ import {
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
   getDetectedShips, STANCE_LABELS,
   openAttackPreviewModal, openAttackResultModal,
+  refreshMissionObjective,
 } from './app-core.js';
 
 // ── Map palette helpers ────────────────────────────────────────────────────
@@ -968,6 +969,9 @@ async function moveShipTo(dest) {
     _map.selected = null;
     drawMap();
     updateMapInfo(null);
+    // Advance the scripted onboarding immediately: moving is the Beat 3 finale,
+    // and this is what fires the first-voyage celebration on departure.
+    refreshMissionObjective().catch(() => {});
   });
 }
 

@@ -1,5 +1,5 @@
 import json
-from sqlalchemy import Column, BigInteger, Integer, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint
+from sqlalchemy import Column, BigInteger, Integer, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint, Index
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -200,6 +200,23 @@ class Notification(Base):
     player_id  = Column(BigInteger, ForeignKey("players.id", name="fk_notifications_player", ondelete="CASCADE"), nullable=False)
     text       = Column(Text, nullable=False)
     read       = Column(Boolean, default=False)
+    created_at = Column(BigInteger, nullable=False)
+
+
+class Event(Base):
+    """Funnel/analytics events. First-occurrence-only per player: the
+    (player_id, event_type) unique constraint plus ON CONFLICT DO NOTHING
+    in repositories/events.py keeps exactly one row per player per step."""
+    __tablename__ = "events"
+    __table_args__ = (
+        UniqueConstraint("player_id", "event_type", name="uq_events_player_type"),
+        Index("ix_events_event_type", "event_type"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    player_id  = Column(BigInteger, ForeignKey("players.id", name="fk_events_player", ondelete="CASCADE"), nullable=False)
+    event_type = Column(String(64), nullable=False)
+    data       = Column(Text, nullable=True)   # optional JSON payload, reserved for later
     created_at = Column(BigInteger, nullable=False)
 
 

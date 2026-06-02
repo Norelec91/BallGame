@@ -5,9 +5,13 @@ from typing import Optional, List
 from api.schemas.base import OrmBaseModel
 from game.economy import (
     battery_capacity as _battery_capacity,
+    effective_attack_value as _effective_attack_value,
+    effective_defense_value as _effective_defense_value,
     energy_consumption as _energy_consumption,
     generator_production as _generator_production,
+    is_powered as _is_powered,
     next_ship_upgrade_cost,
+    ship_is_moving as _ship_is_moving,
     ship_repair_cost,
 )
 from .player import PlayerResponse
@@ -124,6 +128,28 @@ class ShipResponse(ShipBase, OrmBaseModel):
     def energy_consumption_moving(self) -> int:
         """Energy/second consumed while traveling (idle modules + engine)."""
         return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=True)
+
+    @computed_field
+    @property
+    def powered(self) -> bool:
+        """Whether the ship's modules are powered (battery charge or generator covers load)."""
+        return _is_powered(
+            self.energy, self.generator, self._equipped_modules(),
+            self.sensors, self.cloaking, self.terraform, self.engine,
+            moving=_ship_is_moving(self),
+        )
+
+    @computed_field
+    @property
+    def effective_attack(self) -> int:
+        """Attack rating: weapon bonus + orange bonuses, 0 when unpowered."""
+        return _effective_attack_value(self.weapon, self._equipped_modules(), powered=self.powered)
+
+    @computed_field
+    @property
+    def effective_defense(self) -> int:
+        """Defense rating: shields bonus + orange bonuses, 0 when unpowered."""
+        return _effective_defense_value(self.shields, self._equipped_modules(), powered=self.powered)
 
     @computed_field
     @property
