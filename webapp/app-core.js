@@ -777,30 +777,6 @@ function _loadScript(src) {
 async function registerPush() {
   if (!S.player) return;
 
-  // ── Native (Capacitor) ────────────────────────────────────────────────────
-  if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-    const { PushNotifications } = window.Capacitor.Plugins;
-    try {
-      const perm = await PushNotifications.requestPermissions();
-      if (perm.receive !== 'granted') return;
-      PushNotifications.addListener('registration', async ({ value }) => {
-        try {
-          await api('POST', `/players/${S.player.id}/fcm-token`, { token: value });
-        } catch (err) {
-          console.warn('FCM token upload failed:', err);
-        }
-      });
-      PushNotifications.addListener('registrationError', err => {
-        console.warn('FCM registration error:', err);
-      });
-      await PushNotifications.register();
-    } catch (err) {
-      console.warn('Native push setup failed:', err);
-    }
-    return;
-  }
-
-  // ── Web / PWA ─────────────────────────────────────────────────────────────
   if (!('serviceWorker' in navigator) || !('Notification' in window)) return;
   if (Notification.permission === 'denied') return;
   if (!window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.projectId) return;

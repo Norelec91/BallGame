@@ -1,4 +1,4 @@
-// API server URL for native (Capacitor) builds.
-// Leave empty for browser/PWA mode — URL is derived from window.location.
-// For Android/iOS builds set to your server, e.g. "https://game.example.com"
-var BALL_SERVER_URL = "http://alessandro-pc:8000";
+// API server base URL. Leave empty for same-origin web/PWA mode — the URL is
+// then derived from window.location. Set it only if the API is hosted on a
+// different origin than the webapp, e.g. "https://game.example.com".
+var BALL_SERVER_URL = "";

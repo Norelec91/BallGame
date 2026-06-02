@@ -100,24 +100,19 @@ The canonical singleton resource item for `type="balls"` is named `Ball`. When c
 
 Destructive data repairs are gated behind `ALLOW_DESTRUCTIVE_SCHEMA_REPAIR`. Without it, conflicting data should raise at startup instead of mutating rows.
 
-## Capacitor (Android)
+## Push Notifications (Web FCM)
 
-The webapp is wrapped as a native Android app via Capacitor. The Android project lives in `android/`.
+The webapp is a browser/PWA client; push is delivered via Firebase Cloud Messaging.
 
-After any change to `webapp/` or `capacitor.config.json`, run:
+- `webapp/sw.js` is the PWA service worker: it caches static assets and handles
+  background FCM messages.
+- `webapp/firebase-sw-config.js` holds the public Firebase web-app config.
+- The browser requests an FCM token and registers it via `POST /players/{id}/fcm-token`
+  (`api/endpoints/notifications.py`); tokens are stored in `fcm_tokens`.
+- The backend sends pushes with the Firebase Admin SDK in
+  `api/services/push_service.py`, configured by the `FIREBASE_SERVICE_ACCOUNT_JSON`
+  env var (or Application Default Credentials).
 
-```powershell
-npx cap sync android
-```
-
-Then rebuild from Android Studio.
-
-**API server URL** — set `BALL_SERVER_URL` in `webapp/server-config.js` before syncing:
-- Local dev: `"http://alessandro-pc:8000"`
-- Production: `"https://yourdomain.com"`
-
-**HTTP vs HTTPS:**
-- Local dev (HTTP): `android/app/src/main/AndroidManifest.xml` has `android:usesCleartextTraffic="true"` and `capacitor.config.json` has `"allowMixedContent": true`. Both must be reverted for production.
-- Production (HTTPS): remove `usesCleartextTraffic` from the manifest and set `"allowMixedContent": false` in `capacitor.config.json`.
-
-**Push notifications** — `@capacitor/push-notifications` handles FCM on Android natively. The `google-services.json` (from Firebase Console) must be present in `android/app/`. The app package name is `com.norelec.norelecbot` — this must match the Android app registered in Firebase.
+**API server URL** — `BALL_SERVER_URL` in `webapp/server-config.js` is empty for
+same-origin hosting (URL derived from `window.location`); set it only when the API
+is served from a different origin than the webapp.

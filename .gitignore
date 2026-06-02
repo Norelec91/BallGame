@@ -27,22 +27,6 @@ review_artifacts/*.out
 *.pdf
 tools/build_game_review_pdf.py
 
-# Node / npm
-node_modules/
-npm-debug.log*
-.npm/
-
-# Android build artifacts
-android/.gradle/
-android/build/
-android/app/build/
-android/app/debug/
-webapp.zip
-android/local.properties
-*.apk
-*.aab
-*.keystore
-
 # IDE
 .idea/
 .vscode/
