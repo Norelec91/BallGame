@@ -169,8 +169,6 @@ register('myplanets', async () => {
   main().innerHTML = `
     <div class="section myplanets-view-section">
       <div class="card-title">MY PLANETS</div>
-      <div class="myplanets-drawer-intro">
-      </div>
       <div class="form-group myplanets-search-group">
         <input type="search" id="myplanets-screen-search" autocomplete="off" placeholder="Search planet..." style="width:100%">
       </div>

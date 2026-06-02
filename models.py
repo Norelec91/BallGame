@@ -39,6 +39,7 @@ class Player(Base):
     is_admin          = Column(Boolean,    default=False)
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
+    combat_unlocked   = Column(Boolean,    default=False, nullable=False, server_default="false")
 
 
 class SpaceNode(Base):

@@ -3,6 +3,10 @@ from pydantic import BaseModel, Field, computed_field
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
+from game.economy import (
+    ball_capacity as _ball_capacity,
+    ball_production_rate as _ball_production_rate,
+)
 from .player import PlayerResponse
 
 
@@ -87,6 +91,18 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     @property
     def name(self) -> str:
         return self.node.name
+
+    @computed_field
+    @property
+    def ball_capacity(self) -> int:
+        """Maximum balls storable on this planet at its current stability."""
+        return _ball_capacity(self.stability)
+
+    @computed_field
+    @property
+    def production_rate(self) -> int:
+        """Balls mined per second at this planet's current stability."""
+        return _ball_production_rate(self.stability)
 
 
 class PlanetListResponse(BaseModel):

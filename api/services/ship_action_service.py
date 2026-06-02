@@ -9,7 +9,6 @@ from game.combat import resolve_ship_duel
 from game.constants import (
     DEBUG_TRAVEL_SECS_PER_HOP,
     MAX_SHIP_LEVEL,
-    SHIP_REPAIR_COST_PER_HP,
     TRAVEL_SECS_PER_UNIT,
 )
 from game.economy import (
@@ -18,7 +17,9 @@ from game.economy import (
     effective_cloaking,
     effective_defense,
     engine_speed,
+    next_ship_upgrade_cost,
     ship_powered,
+    ship_repair_cost,
     ship_upgrade_cost,
 )
 from game.graph import dijkstra_path, edge_weight
@@ -33,7 +34,11 @@ from api.notification_messages import (
     ship_attacked_notice,
     ship_boarded_notice,
 )
-from api.services.combat_helpers import require_ready_to_fight
+from api.services.combat_helpers import (
+    forfeit_protection,
+    require_ready_to_fight,
+    require_target_attackable,
+)
 
 
 @dataclass
@@ -287,6 +292,8 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
     target = _require_target_ship(db, ship, target_ship_id, "attack")
+    require_target_attackable(db, target.owner_id, "attacked")
+    forfeit_protection(db, ship.owner_id)
 
     # Already disabled — skip duel and go straight to boarding
     if target.hp <= 1:
@@ -392,7 +399,7 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
             publish(ship.owner_id, "ship", _ship_payload(ship))
         except Exception:
             pass
-    next_cost = ship_upgrade_cost(ship.level) if ship.level < MAX_SHIP_LEVEL else None
+    next_cost = next_ship_upgrade_cost(ship.level)
     return ShipUpgradeResult(
         level=ship.level,
         hull=ship.hull,
@@ -408,8 +415,7 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     if ship.hp >= ship.hull:
         raise HTTPException(status_code=400, detail="Ship is already at full HP")
 
-    missing = ship.hull - ship.hp
-    cost = missing * SHIP_REPAIR_COST_PER_HP
+    cost = ship_repair_cost(ship.hull, ship.hp)
     if not debug and not pay_ship_balls(db, ship, cost):
         raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
 

@@ -112,6 +112,9 @@ def create_tables():
             "ALTER TABLE players RENAME COLUMN karma TO ascension; "
             "END IF; END $$"
         ))
+        con.execute(text(
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS combat_unlocked BOOLEAN NOT NULL DEFAULT FALSE"
+        ))
         for col in (
             "generator_level", "battery_level", "energy", "last_energy_check",
             "mine_level", "deposit_level", "turret_level", "sensors_level",

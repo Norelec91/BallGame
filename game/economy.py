@@ -5,10 +5,12 @@ from models import ItemCatalog
 from .constants import (
     BALL_CAPACITY_PER_STABILITY,
     BALL_PRODUCTION_PER_STABILITY,
+    MAX_SHIP_LEVEL,
     SHIP_UPGRADE_BASE_COST,
     SHIP_UPGRADE_FACTOR,
     SHIP_GENERATOR_ENERGY_PER_BONUS,
     SHIP_BATTERY_CAPACITY_PER_BONUS,
+    SHIP_REPAIR_COST_PER_HP,
     MODULE_ENERGY_PER_BONUS,
     ENGINE_ENERGY_PER_BONUS,
 )
@@ -33,6 +35,26 @@ def ship_upgrade_cost(current_level: int) -> int:
     return upgrade_cost(SHIP_UPGRADE_BASE_COST, current_level, SHIP_UPGRADE_FACTOR)
 
 
+def next_ship_upgrade_cost(current_level: int) -> Optional[int]:
+    """Cost to raise a ship from `current_level` to the next level, or None at max.
+
+    Single source of truth for the cost shown on the upgrade action; clients
+    display this value rather than recomputing the formula.
+    """
+    if current_level >= MAX_SHIP_LEVEL:
+        return None
+    return ship_upgrade_cost(current_level)
+
+
+def ship_repair_cost(hull: int, hp: int) -> int:
+    """Balls to restore a ship from `hp` up to full `hull` (0 when already full).
+
+    Single source of truth for the repair quote; clients display this value
+    rather than recomputing the formula.
+    """
+    return max(0, hull - hp) * SHIP_REPAIR_COST_PER_HP
+
+
 def apply_ship_upgrade(ship) -> None:
     """Raise the ship one level, scaling hull, hold, and HP proportionally."""
     old_hull = ship.hull
@@ -42,16 +64,45 @@ def apply_ship_upgrade(ship) -> None:
     ship.hp = max(1, round(ship.hp * ship.hull / old_hull))
 
 
+def _module_bonus(module) -> int:
+    """Primary bonus of an equipped module object, or 0 when the slot is empty."""
+    return module.bonus if module else 0
+
+
+def generator_production(generator, equipped_modules) -> int:
+    """Energy/second from the generator module plus yellow bonuses across all equipped modules.
+
+    Operates on module objects (ORM ItemCatalog or serialized ItemResponse), so the
+    same formula serves the game tick, combat, and the API response payloads.
+    """
+    base = _module_bonus(generator) * SHIP_GENERATOR_ENERGY_PER_BONUS
+    yellow = sum((getattr(m, "bonus_yellow", 0) or 0) for m in equipped_modules)
+    return base + yellow * SHIP_GENERATOR_ENERGY_PER_BONUS
+
+
+def battery_capacity(battery) -> int:
+    """Maximum energy stored in the ship battery module."""
+    return _module_bonus(battery) * SHIP_BATTERY_CAPACITY_PER_BONUS
+
+
+def energy_consumption(sensors, cloaking, terraform, engine, *, moving: bool) -> int:
+    """Energy/second consumed by ship modules; the engine draws only while moving."""
+    total = MODULE_ENERGY_PER_BONUS * (
+        _module_bonus(sensors) + _module_bonus(cloaking) + _module_bonus(terraform)
+    )
+    if moving:
+        total += ENGINE_ENERGY_PER_BONUS * _module_bonus(engine)
+    return total
+
+
 def ship_generator_production(db, ship) -> int:
     """Energy/second produced by the ship generator module plus yellow bonuses from all modules."""
-    base = effective_stat(db, ship.generator_id, 0) * SHIP_GENERATOR_ENERGY_PER_BONUS
-    yellow = sum((m.bonus_yellow or 0) for m in _equipped_modules(db, ship))
-    return base + yellow * SHIP_GENERATOR_ENERGY_PER_BONUS
+    return generator_production(_module(db, ship.generator_id), _equipped_modules(db, ship))
 
 
 def ship_battery_capacity(db, ship) -> int:
     """Maximum energy stored in the ship battery module."""
-    return effective_stat(db, ship.battery_id, 0) * SHIP_BATTERY_CAPACITY_PER_BONUS
+    return battery_capacity(_module(db, ship.battery_id))
 
 
 def ship_is_moving(ship) -> bool:
@@ -62,14 +113,13 @@ def ship_is_moving(ship) -> bool:
 
 def ship_energy_consumption(db, ship, *, moving: bool) -> int:
     """Energy/second consumed by ship modules. The engine consumes only while moving."""
-    total = MODULE_ENERGY_PER_BONUS * (
-        effective_stat(db, ship.sensors_id, 0)
-        + effective_stat(db, ship.cloaking_id, 0)
-        + effective_stat(db, ship.terraform_id, 0)
+    return energy_consumption(
+        _module(db, ship.sensors_id),
+        _module(db, ship.cloaking_id),
+        _module(db, ship.terraform_id),
+        _module(db, ship.engine_id),
+        moving=moving,
     )
-    if moving:
-        total += ENGINE_ENERGY_PER_BONUS * effective_stat(db, ship.engine_id, 0)
-    return total
 
 
 def ship_powered(db, ship) -> bool:
@@ -78,6 +128,11 @@ def ship_powered(db, ship) -> bool:
     if (ship.energy or 0) > 0:
         return True
     return ship_generator_production(db, ship) >= ship_energy_consumption(db, ship, moving=ship_is_moving(ship))
+
+
+def _module(db, slot_id: Optional[int]):
+    """Load an equipped module's ItemCatalog by slot id, or None when the slot is empty."""
+    return db.get(ItemCatalog, slot_id) if slot_id else None
 
 
 def effective_stat(db, slot_id: Optional[int], base: int) -> int:

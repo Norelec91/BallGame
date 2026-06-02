@@ -82,7 +82,7 @@ function startPlanetBallTimer(p, balls) {
 
   const production = biosphereDiagnostics(p).production;
   if (production <= 0) return;
-  const capacity = GAME.BALL_CAPACITY_PER_STABILITY * (Math.max(0, Number(p.stability || 0)) + 1);
+  const capacity = p.ball_capacity ?? 0;
 
   _planetBalls = balls;
   const nativeBalls0 = balls - (S.planetNonNativeBalls || 0);
@@ -219,6 +219,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
         <span class="entity-name planet-title-inline">
           <span class="planet-title-name"><span id="planet-name-label">${esc(p.name)}</span>${isOwner ? `<button id="planet-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button>` : ''}</span>
           ${p.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
+          ${p.owner?.novice_protected ? `<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be invaded">${rtsIcon('shield')} Novice</span>` : ''}
         </span>
         <span class="chip chip-accent level-chip" id="planet-level-chip">Level ${p.level}</span>
       </div>
@@ -448,7 +449,9 @@ function summarizePlanetInventory(items = []) {
 
 function renderPlanetInventoryCard(p, items = [], shipHere = false) {
   const summary = summarizePlanetInventory(items);
-  const tone = summary.total > 0 ? 'ready' : 'limiting';
+  const capacity = p.ball_capacity ?? 0;
+  const pct = capacity > 0 ? Math.min(100, Math.round((summary.total / capacity) * 100)) : 0;
+  const tone = pct > 90 ? 'blocking' : pct > 70 ? 'limiting' : 'ready';
   S.planetInventorySummary = summary;
   S.planetInventoryItems = items;
   return `
@@ -456,8 +459,8 @@ function renderPlanetInventoryCard(p, items = [], shipHere = false) {
       <div class="hold-card-shell">
         <div class="hold-card-main">
           <div class="bio-health-top"><span>${rtsIcon('load')} Deposit</span></div>
-          <div class="bio-health-count">${summary.total.toLocaleString()} units</div>
-          <div class="bio-health-meter"><span style="width:${summary.total > 0 ? 100 : 0}%"></span></div>
+          <div class="bio-health-count${summary.total > capacity ? ' hold-over' : ''}">${summary.total.toLocaleString()} / ${capacity.toLocaleString()} units</div>
+          <div class="bio-health-meter"><span style="width:${pct}%"></span></div>
         </div>
       </div>
     </button>`;
@@ -472,12 +475,18 @@ async function refreshPlanetInventoryCardAndModal() {
 
   const card = el('planet-hold-card');
   if (card) {
+    const capacity = S.currentPlanet?.ball_capacity ?? 0;
+    const pct = capacity > 0 ? Math.min(100, Math.round((summary.total / capacity) * 100)) : 0;
     const count = card.querySelector('.bio-health-count');
-    if (count) count.textContent = `${summary.total.toLocaleString()} units`;
+    if (count) {
+      count.textContent = `${summary.total.toLocaleString()} / ${capacity.toLocaleString()} units`;
+      count.classList.toggle('hold-over', summary.total > capacity);
+    }
     const meter = card.querySelector('.bio-health-meter span');
-    if (meter) meter.style.width = `${summary.total > 0 ? 100 : 0}%`;
-    card.classList.toggle('is-ready', summary.total > 0);
-    card.classList.toggle('is-limiting', summary.total <= 0);
+    if (meter) meter.style.width = `${pct}%`;
+    card.classList.toggle('is-ready', pct <= 70);
+    card.classList.toggle('is-limiting', pct > 70 && pct <= 90);
+    card.classList.toggle('is-blocking', pct > 90);
   }
 
   const modal = el('planet-hold-modal');
@@ -502,12 +511,16 @@ function ensurePlanetHoldModal() {
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
     <div id="planet-hold-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="planet-hold-title">
-      <div id="planet-hold-title" class="rts-modal-title">DEPOSIT</div>
+      <div class="rts-modal-header">
+        <div id="planet-hold-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">DEPOSIT</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon rts-modal-close planet-hold-close-control" id="planet-hold-close" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
       <div id="planet-hold-items" class="rts-modal-body planet-hold-modal-body"></div>
       <div id="planet-hold-compose" class="rts-modal-compose">
         <div id="planet-hold-total" class="rts-modal-status" aria-live="polite">0 units</div>
       </div>
-      <button type="button" class="btn btn-ghost rts-modal-close planet-hold-close-control" id="planet-hold-close">CLOSE</button>
     </div>
   `;
   document.body.appendChild(modal);
@@ -708,7 +721,7 @@ function currentBioLimit(p) {
 function biosphereDiagnostics(p) {
   const level = currentBioLimit(p);
   const stability = Math.max(0, Number(p.stability || 0));
-  const production = GAME.BALL_PRODUCTION_PER_STABILITY * (stability + 1);
+  const production = p.production_rate ?? 0;
   const missing = _BIO_CHAIN.find(step => bioCount(p, step) < 1);
   const weakest = _BIO_CHAIN.reduce((current, step) => {
     if (!current) return step;
@@ -1005,7 +1018,6 @@ async function doBuyBio(p, bio_type) {
     }
     if (S.ship?.id) await loadShip();
     await refreshMissionObjective().catch(() => {});
-    showTopAlert('ok', `${BIO_TYPE_LABELS[bio_type] ?? bio_type} added`);
   } catch (e) {
     showTopAlert('err', errorMessage(e));
   }
@@ -1033,7 +1045,6 @@ async function doTerraform(p, attribute, increase) {
     const r = await api('POST', `/planets/${p.id}/terraform`, {
       ship_id: S.ship.id, attribute, increase, steps: 1,
     });
-    const msg = `${attribute === 'atmosphere' ? 'Atmosphere' : 'Temperature'} → ${r.new_value} | Level ${r.old_level}→${r.new_level}`;
 
     // Fetch fresh planet data so vegetation clamped by the server is reflected
     const fresh = await api('GET', `/planets/${p.id}`);
@@ -1056,7 +1067,6 @@ async function doTerraform(p, attribute, increase) {
     }
 
     await refreshMissionObjective().catch(() => {});
-    showTopAlert('ok', msg);
   } catch (e) {
     showTopAlert('err', errorMessage(e));
   }
@@ -1187,6 +1197,13 @@ async function doConquer(p) {
 
 onSSEEvent('planet', (data) => {
   if (S.route === 'planet' && S.currentPlanet?.id === data.id) applyPlanetSSEUpdate(data);
+});
+
+// Ship updates (notably energy regen, pushed by the tick) carry the fresh S.ship,
+// so re-render the energy-gated biosphere/terraform controls. Without this they stay
+// frozen until the player leaves and re-opens the planet tab.
+onSSEEvent('ship', () => {
+  if (S.route === 'planet' && S.currentPlanet) refreshBiospherePanel(S.currentPlanet);
 });
 
 export { applyPlanetSSEUpdate };

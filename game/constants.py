@@ -37,6 +37,13 @@ GARRISON_BASE_HP          = 100
 GARRISON_HP_PER_LEVEL     = 150
 GARRISON_HP_PER_STABILITY = 3
 
+# --- Novice protection ---
+# Players below this ascension are shielded from PvP (attack, boarding, invasion,
+# enemy terraforming) until they either cross the threshold or commit an act of
+# aggression (which permanently waives protection). Balance knob: tune against the
+# real early-game ascension distribution.
+NOVICE_ASCENSION_THRESHOLD = 25
+
 TRAVEL_SECS_PER_UNIT = 30
 DEBUG_TRAVEL_SECS_PER_HOP = 10
 TG_TEXT_LIMIT = 4_096

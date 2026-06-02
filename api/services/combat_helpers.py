@@ -1,7 +1,10 @@
 """Shared guards for combat-related action services."""
 from fastapi import HTTPException
 
-from models import Ship
+from game.protection import is_novice_protected
+from models import Player, Ship
+from repositories.notifications import add_notification
+from api.notification_messages import novice_protection_ended_notice
 
 
 def require_ready_to_fight(ship: Ship, verb: str) -> None:
@@ -10,3 +13,29 @@ def require_ready_to_fight(ship: Ship, verb: str) -> None:
         raise HTTPException(status_code=400, detail=f"Cannot {verb} while traveling")
     if ship.hp <= 1:
         raise HTTPException(status_code=400, detail=f"Ship is too damaged to {verb}")
+
+
+def require_target_attackable(db, owner_id, verb: str) -> None:
+    """Reject aggression against a player still under novice protection.
+
+    `owner_id` is the target's owner (ship or planet); unowned targets are always
+    attackable. `verb` is the past-tense action for the error, e.g. "attacked".
+    """
+    if owner_id is None:
+        return
+    owner = db.get(Player, owner_id)
+    if owner is not None and is_novice_protected(owner):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{owner.username} is under novice protection and cannot be {verb}",
+        )
+
+
+def forfeit_protection(db, attacker_owner_id) -> None:
+    """A protected player who commits aggression permanently waives their shield."""
+    if attacker_owner_id is None:
+        return
+    attacker = db.get(Player, attacker_owner_id)
+    if attacker is not None and not attacker.combat_unlocked and is_novice_protected(attacker):
+        attacker.combat_unlocked = True
+        add_notification(db, attacker.id, novice_protection_ended_notice())

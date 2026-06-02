@@ -13,11 +13,16 @@ from game.constants import DEBUG_TRAVEL_SECS_PER_HOP, TRAVEL_SECS_PER_UNIT
 from game.economy import (
     ball_capacity,
     ball_production_rate,
+    battery_capacity,
     effective_cloaking,
     effective_sensors,
+    energy_consumption,
     engine_speed,
+    generator_production,
+    next_ship_upgrade_cost,
     ship_generator_production,
     ship_powered,
+    ship_repair_cost,
 )
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
@@ -52,6 +57,8 @@ def _planet_payload(planet) -> dict:
         "temperature": planet.temperature,
         "level": planet.level,
         "stability": planet.stability,
+        "ball_capacity": ball_capacity(planet.stability),
+        "production_rate": ball_production_rate(planet.stability),
         "grass": planet.grass,
         "plants": planet.plants,
         "trees": planet.trees,
@@ -66,13 +73,23 @@ def _planet_payload(planet) -> dict:
 
 
 def _ship_payload(ship) -> dict:
+    equipped = [m for m in (
+        ship.generator, ship.battery, ship.engine, ship.terraform,
+        ship.weapon, ship.shields, ship.sensors, ship.cloaking,
+    ) if m is not None]
     return {
         "id": ship.id,
         "name": ship.name,
         "level": ship.level,
+        "upgrade_cost": next_ship_upgrade_cost(ship.level),
         "hold": ship.hold,
         "hp": ship.hp,
         "hull": ship.hull,
+        "repair_cost": ship_repair_cost(ship.hull, ship.hp),
+        "battery_capacity": battery_capacity(ship.battery),
+        "generator_production": generator_production(ship.generator, equipped),
+        "energy_consumption_idle": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=False),
+        "energy_consumption_moving": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=True),
         "energy": ship.energy,
         "current_node_id": ship.current_node_id,
         "initial_departure_epoch_seconds": ship.initial_departure_epoch_seconds,

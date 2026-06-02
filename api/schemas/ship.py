@@ -3,6 +3,13 @@ from pydantic import BaseModel, computed_field
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
+from game.economy import (
+    battery_capacity as _battery_capacity,
+    energy_consumption as _energy_consumption,
+    generator_production as _generator_production,
+    next_ship_upgrade_cost,
+    ship_repair_cost,
+)
 from .player import PlayerResponse
 from .item import ItemResponse
 from .planet import SpaceNodeInfo
@@ -75,6 +82,48 @@ class ShipResponse(ShipBase, OrmBaseModel):
     shields: Optional[ItemResponse] = None
     sensors: Optional[ItemResponse] = None
     cloaking: Optional[ItemResponse] = None
+
+    @computed_field
+    @property
+    def upgrade_cost(self) -> Optional[int]:
+        """Balls to raise this ship one level, or None when already at max level."""
+        return next_ship_upgrade_cost(self.level)
+
+    @computed_field
+    @property
+    def repair_cost(self) -> int:
+        """Balls to restore this ship to full HP (0 when already at full hull)."""
+        return ship_repair_cost(self.hull, self.hp)
+
+    def _equipped_modules(self) -> list:
+        return [m for m in (
+            self.generator, self.battery, self.engine, self.terraform,
+            self.weapon, self.shields, self.sensors, self.cloaking,
+        ) if m is not None]
+
+    @computed_field
+    @property
+    def battery_capacity(self) -> int:
+        """Maximum energy the battery module can store."""
+        return _battery_capacity(self.battery)
+
+    @computed_field
+    @property
+    def generator_production(self) -> int:
+        """Energy/second the ship produces (generator base + yellow bonuses on all modules)."""
+        return _generator_production(self.generator, self._equipped_modules())
+
+    @computed_field
+    @property
+    def energy_consumption_idle(self) -> int:
+        """Energy/second consumed while idle (sensors + cloaking + terraform)."""
+        return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=False)
+
+    @computed_field
+    @property
+    def energy_consumption_moving(self) -> int:
+        """Energy/second consumed while traveling (idle modules + engine)."""
+        return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=True)
 
     @computed_field
     @property

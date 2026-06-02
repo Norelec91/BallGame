@@ -28,5 +28,5 @@ def send_direct_message(db, ship, recipient_id: int, text: str) -> DirectMessage
     response = DirectMessageResponse.from_msg(msg)
     publish(recipient_id, "chat", response.model_dump())
     sender_name = msg.sender.username if msg.sender else "?"
-    add_notification(db, recipient_id, f"DM from {sender_name}: {text[:60]}", push=True, toast=True)
+    add_notification(db, recipient_id, f"Message from {sender_name}: {text[:60]}", push=True, toast=True)
     return response

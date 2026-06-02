@@ -5,7 +5,7 @@ import {
   startEtaTimer,
   GAME,
   wireInventoryItemMenus,
-  getShipOrbitPlanet, onSSEEvent, rtsIcon, ballColorSwatch,
+  getShipOrbitPlanet, navigate, onSSEEvent, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
 } from './app-core.js';
 
@@ -25,7 +25,14 @@ function _costOnly(n, color = 'red') {
   return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`;
 }
 
-function _shipUpgradeCost(level) { return Math.round(GAME.SHIP_UPGRADE_BASE_COST * Math.pow(GAME.SHIP_UPGRADE_FACTOR, level - 1)); }
+// Cargo-paid actions (upgrade, repair) draw from the hold. When the hold can't cover
+// the cost, show "Load" in place of the figure: the real next step is to load balls,
+// not to wait (production accrues on the planet, not in the hold).
+function _costOrLoad(n, have, color = 'red') {
+  if ((have ?? 0) >= n) return _costOnly(n, color);
+  const deficit = n - (have ?? 0);
+  return `<span class="action-cost cost-load">Load ${_fmt(deficit)} ${ballColorSwatch(color, 'cost-ball')}</span>`;
+}
 
 // ── Screen: Ship ──────────────────────────────────────────────────────────────
 
@@ -39,12 +46,11 @@ function startVitalsTimer(s) {
   _stopVitalsTimer();
   if (!s) return;
 
-  const combat = shipCombatDiagnostics(s);
   const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
-  const engineConsumption = moving ? (s.engine?.bonus || 0) * GAME.ENGINE_ENERGY_PER_BONUS : 0;
-  const netEnergyPerSec = combat.generatorProduction - combat.totalConsumption - engineConsumption;
+  const consumption = moving ? (s.energy_consumption_moving ?? 0) : (s.energy_consumption_idle ?? 0);
+  const netEnergyPerSec = (s.generator_production ?? 0) - consumption;
   const hpRegenPerSec = s.hp < s.hull ? (s.level || 1) / 60 : 0;
-  const energyMax = Math.max(0, (s.battery?.bonus || 0) * GAME.SHIP_BATTERY_CAPACITY_PER_BONUS);
+  const energyMax = Math.max(0, s.battery_capacity ?? 0);
 
   const t0 = Date.now();
   const e0 = Number(s.energy || 0);
@@ -79,7 +85,7 @@ function shipVitalsDiagnostics(s, holdUsed) {
   const hpPct      = Math.round((s.hp / (s.hull || 1)) * 100);
   const hullTone   = hpPct < 30 ? 'blocking' : hpPct < 70 ? 'limiting' : 'ready';
 
-  const energyMax    = Math.max(0, (s.battery?.bonus || 0) * GAME.SHIP_BATTERY_CAPACITY_PER_BONUS);
+  const energyMax    = Math.max(0, s.battery_capacity ?? 0);
   const hasBattery   = !!s.battery;
   const energyPct    = hasBattery && energyMax > 0
     ? Math.min(100, Math.round(((s.energy || 0) / energyMax) * 100)) : 0;
@@ -119,8 +125,8 @@ function summarizeShipHoldItems(items = []) {
 }
 
 function shipCombatDiagnostics(s) {
-  const generatorProduction = (s.generator?.bonus || 0) * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS;
-  const totalConsumption    = ((s.sensors?.bonus || 0) + (s.cloaking?.bonus || 0) + (s.terraform?.bonus || 0)) * GAME.MODULE_ENERGY_PER_BONUS;
+  const generatorProduction = s.generator_production ?? 0;
+  const totalConsumption    = s.energy_consumption_idle ?? 0;
   const powered      = (s.energy || 0) > 0 || generatorProduction >= totalConsumption;
   const effectiveAtk = powered ? (s.weapon?.bonus  || 0) : 0;
   const effectiveDef = powered ? (s.shields?.bonus || 0) : 0;
@@ -225,17 +231,21 @@ function renderShipCommand(s, holdUsed, orbitPlanet) {
 
 function renderPrimarySystems(s, shipBalls = 0, prodRate = 1) {
   const holdUsed = S.shipHoldUsed ?? 0;
+  // upgrade_cost is server-computed (null at max level); no button when maxed.
+  const upgradeBtn = s.upgrade_cost != null
+    ? `<button class="btn btn-ghost btn-full" id="ship-upgrade"${shipBalls < s.upgrade_cost ? ' data-needs-load="1"' : ''}>${rtsIcon('load')} Upgrade ${_costOrLoad(s.upgrade_cost, shipBalls)}</button>`
+    : '';
   return `
     ${renderShipVitals(s, holdUsed, shipBalls, prodRate)}
-    <button class="btn btn-ghost btn-full" id="ship-upgrade">${rtsIcon('load')} Upgrade ${_costOnly(_shipUpgradeCost(s.level))}</button>
+    ${upgradeBtn}
   `;
 }
 
 function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
   const v = shipVitalsDiagnostics(s, holdUsed);
-  const repairCost = (s.hull - s.hp) * GAME.SHIP_REPAIR_COST_PER_HP;
-  const repairBtn = s.hp < s.hull
-    ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px">${rtsIcon('repair')} ${_costOnly(repairCost)}</button>`
+  const repairCost = s.repair_cost ?? 0;
+  const repairBtn = repairCost > 0
+    ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px"${shipBalls < repairCost ? ' data-needs-load="1"' : ''}>${rtsIcon('repair')} ${_costOrLoad(repairCost, shipBalls)}</button>`
     : '';
   return `
     <div class="vitals-steps">
@@ -254,7 +264,7 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
         <div class="hold-card-shell">
           <div class="hold-card-main">
             <div class="bio-health-top"><span>${rtsIcon('load')} Cargo Hold</span></div>
-            <div class="bio-health-count">${holdUsed} / ${s.hold} units</div>
+            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${holdUsed} / ${s.hold} units</div>
             <div class="bio-health-meter"><span style="width:${v.holdPct}%"></span></div>
           </div>
         </div>
@@ -348,20 +358,29 @@ function moduleIcon(slot) {
 function wirePrimarySystems() {
   const upgradeBtn = el('ship-upgrade');
   if (upgradeBtn) {
-    upgradeBtn.onclick = () => shipAction('POST', `/ships/${S.ship.id}/upgrade`, null,
-      r => `Ship upgraded to level ${r.level}`);
+    upgradeBtn.onclick = upgradeBtn.dataset.needsLoad
+      ? () => goToLoadBalls()
+      : () => shipAction('POST', `/ships/${S.ship.id}/upgrade`, null, r => `Ship upgraded to level ${r.level}`);
   }
 
   const repairBtn = el('ship-repair');
   if (repairBtn) {
-    repairBtn.onclick = () => shipAction('POST', `/ships/${S.ship.id}/repair`, null,
-      r => `Ship repaired — HP ${r.hp}/${r.hull}`);
+    repairBtn.onclick = repairBtn.dataset.needsLoad
+      ? () => goToLoadBalls()
+      : () => shipAction('POST', `/ships/${S.ship.id}/repair`, null, r => `Ship repaired — HP ${r.hp}/${r.hull}`);
   }
 
   const holdCard = el('ship-hold-card');
   if (holdCard) {
     holdCard.onclick = () => openShipHoldModal();
   }
+}
+
+// Tappable "Load" affordance: an unaffordable cargo action sends the player to where
+// they can load balls — the orbited planet, or the map if the ship is in flight.
+async function goToLoadBalls() {
+  const planet = await getShipOrbitPlanet(S.ship).catch(() => null);
+  navigate(planet ? 'planet' : 'map', planet ? { planet } : undefined);
 }
 
 function wireShipActions(orbitPlanet) {
@@ -384,12 +403,16 @@ function ensureShipHoldModal() {
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
     <div id="ship-hold-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="ship-hold-title">
-      <div id="ship-hold-title" class="rts-modal-title">CARGO HOLD</div>
+      <div class="rts-modal-header">
+        <div id="ship-hold-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">CARGO HOLD</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon rts-modal-close ship-hold-close-control" id="ship-hold-close" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
       <div id="ship-hold-items" class="rts-modal-body ship-hold-modal-body"></div>
       <div id="ship-hold-compose" class="rts-modal-compose">
         <div id="ship-hold-capacity" class="rts-modal-status" aria-live="polite">Capacity —</div>
       </div>
-      <button type="button" class="btn btn-ghost rts-modal-close ship-hold-close-control" id="ship-hold-close">CLOSE</button>
     </div>
   `;
   document.body.appendChild(modal);
@@ -438,6 +461,7 @@ async function openShipHoldModal() {
 
     if (capacityEl) {
       capacityEl.textContent = `Capacity ${holdUsed} / ${S.ship.hold || 0} units`;
+      capacityEl.classList.toggle('hold-over', holdUsed > (S.ship.hold || 0));
     }
     if (itemsEl) {
       itemsEl.innerHTML = renderItemList(holdItems, 'ship', S.shipOrbitPlanetId);
@@ -445,7 +469,10 @@ async function openShipHoldModal() {
     }
 
     const count = el('ship-hold-card')?.querySelector('.bio-health-count');
-    if (count) count.textContent = `${holdUsed} / ${S.ship.hold || 0} units`;
+    if (count) {
+      count.textContent = `${holdUsed} / ${S.ship.hold || 0} units`;
+      count.classList.toggle('hold-over', holdUsed > (S.ship.hold || 0));
+    }
 
     const pct = Math.min(100, Math.round((holdUsed / (S.ship.hold || 1)) * 100));
     const meter = el('ship-hold-card')?.querySelector('.bio-health-meter span');
@@ -556,11 +583,9 @@ function wireShipInventoryMenus(container) {
 
 async function shipAction(method, path, body, messageFn) {
   try {
-    const r = await api(method, path, body);
+    await api(method, path, body);
     await loadShip();
     await applyShipActionUpdate();
-    const msg = messageFn ? messageFn(r) : 'Action completed';
-    showTopAlert('ok', msg);
   } catch (e) {
     showTopAlert('err', errorMessage(e));
   }

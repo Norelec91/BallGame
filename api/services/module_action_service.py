@@ -166,7 +166,8 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
         if existing.owner_id is not None and existing.owner_id != ship.owner_id:
             raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
 
-    if used_hold(db, ship) >= ship.hold:
+    free_hold = max(0, ship.hold - used_hold(db, ship))
+    if free_hold <= 0:
         raise HTTPException(status_code=400, detail="No free hold space")
 
     cost = 1
@@ -251,7 +252,8 @@ def _create_module(
         if existing.ship_slot != slot or existing.bonus != bonus:
             raise HTTPException(status_code=400, detail=f"'{name}' already exists with different stats")
 
-    if used_hold(db, ship) >= ship.hold:
+    free_hold = max(0, ship.hold - used_hold(db, ship))
+    if free_hold <= 0:
         raise HTTPException(status_code=400, detail="No free hold space")
 
     if not debug:

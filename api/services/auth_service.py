@@ -11,9 +11,11 @@ from typing import Optional
 import jwt
 from fastapi import HTTPException, status
 
+from game.biology import clamp_bio_to_level
 from game.constants import CAPITAL_BALL_COLOR
+from game.economy import battery_capacity
 from game.galaxy_generation import ensure_planets_available, pick_unassigned_planet
-from game.planets import init_planet_timestamps
+from game.planets import calculate_level, init_planet_timestamps
 from models import Planet, Player, Ship, SpaceNode
 from repositories.items import get_or_create_base_item
 from api.services.player_service import get_player_by_username
@@ -107,6 +109,18 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     planet.ball_color = CAPITAL_BALL_COLOR
     init_planet_timestamps(planet, now)
 
+    # Scripted-onboarding seed: drop the homeworld one action away from its first
+    # production gain. Climate sits in the Level-1 band (see game.planets.calculate_level)
+    # with start_* matched so it won't decay before the player acts, and four of the
+    # five biosphere layers are pre-filled. Adding the final carnivore lifts stability
+    # 0 -> 1 and doubles production — the first-10-minutes "win".
+    planet.atmosphere = planet.start_atmosphere = 15
+    planet.temperature = planet.start_temperature = 15
+    planet.level = calculate_level(planet.atmosphere, planet.temperature)
+    planet.grass = planet.plants = planet.trees = planet.herbivores = 1
+    planet.carnivores = 0
+    clamp_bio_to_level(planet, planet.level)
+
     modules = {
         "weapon_id": get_or_create_base_item(db, "Basic Weapon", "weapon"),
         "shields_id": get_or_create_base_item(db, "Basic Shields", "shields"),
@@ -131,6 +145,7 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         terraform_id=modules["terraform_id"].id,
         generator_id=modules["generator_id"].id,
         battery_id=modules["battery_id"].id,
+        energy=battery_capacity(modules["battery_id"]),
         last_energy_check=now,
     )
     db.add(ship)

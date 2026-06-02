@@ -38,9 +38,15 @@ from repositories.ships import defender_ship_in_orbit, orbit_planet, used_hold
 from api.notification_messages import (
     ascension_changed_notice,
     planet_conquered_notice,
+    planet_invasion_repelled_notice,
+    planet_invasion_report,
     terraform_attacked_notice,
 )
-from api.services.combat_helpers import require_ready_to_fight
+from api.services.combat_helpers import (
+    forfeit_protection,
+    require_ready_to_fight,
+    require_target_attackable,
+)
 
 
 @dataclass
@@ -133,6 +139,8 @@ def terraform(
     if planet.is_capital and planet.owner_id != ship.owner_id:
         raise HTTPException(status_code=400, detail="Cannot terraform enemy capital")
     if planet.owner_id is not None and planet.owner_id != ship.owner_id:
+        require_target_attackable(db, planet.owner_id, "terraformed")
+        forfeit_protection(db, ship.owner_id)
         defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id)
         if defender is not None:
             raise HTTPException(status_code=400, detail=f"Defender ship {defender.name} blocks terraforming")
@@ -200,7 +208,7 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
 
     is_module = bool(item.ship_slot)
     if to_ship:
-        free_hold = ship.hold - used_hold(db, ship)
+        free_hold = max(0, ship.hold - used_hold(db, ship))
         if quantity > free_hold:
             raise HTTPException(status_code=400, detail=f"Only {free_hold} hold space available")
         if is_module:
@@ -245,6 +253,8 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Cannot conquer own planet")
     if planet.is_capital:
         raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
+    require_target_attackable(db, planet.owner_id, "invaded")
+    forfeit_protection(db, ship.owner_id)
     _require_no_defender(db, planet, "conquest")
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
@@ -265,7 +275,20 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         ship_stance=getattr(ship, "stance", "neutral") or "neutral",
     )
 
+    attacker = db.get(Player, ship.owner_id)
+    attacker_name = attacker.username if attacker else "an enemy"
+
     if not combat.success:
+        add_notification(
+            db, ship.owner_id,
+            planet_invasion_report(_planet_name(planet), False, combat.rounds, combat.ship_damage_taken),
+            push=False, toast=False,
+        )
+        if planet.owner_id is not None:
+            add_notification(
+                db, planet.owner_id,
+                planet_invasion_repelled_notice(_planet_name(planet), attacker_name),
+            )
         return ConquerPlanetResult(
             success=False,
             new_owner_id=None,
@@ -274,13 +297,16 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
             message=f"Garrison of \"{_planet_name(planet)}\" repelled the attack.",
         )
 
-    attacker = db.get(Player, ship.owner_id)
     old_owner_id = planet.owner_id
     planet.owner_id = ship.owner_id
     planet.last_mine_check = int(time.time())
 
+    add_notification(
+        db, ship.owner_id,
+        planet_invasion_report(_planet_name(planet), True, combat.rounds, combat.ship_damage_taken),
+        push=False, toast=False,
+    )
     if old_owner_id is not None:
-        attacker_name = attacker.username if attacker else "an enemy"
         add_notification(
             db, old_owner_id, planet_conquered_notice(_planet_name(planet), attacker_name)
         )

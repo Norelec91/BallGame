@@ -82,6 +82,9 @@
     <div class="topbar-brand" aria-label="Brand mark">
       <span class="ball-swatch ball-red topbar-brand-ball" aria-hidden="true"></span>
     </div>
+    <button id="rankings-btn" title="Rankings" aria-label="Rankings"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-trophy"></use></svg></button>
+    <button id="mission-btn" title="Mission log" aria-label="Mission log" style="display:none" hidden><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-flag"></use></svg><span id="mission-dot"></span></button>
+    <button id="bell-btn" title="Notifications"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-bell"></use></svg><span id="bell-count"></span></button>
     <div class="account-menu" id="account-menu">
       <button class="title" id="account-btn" type="button" aria-haspopup="true" aria-expanded="false"></button>
       <div class="account-dropdown" id="account-dropdown">
@@ -91,9 +94,6 @@
         <button type="button" id="logout-btn">Exit</button>
       </div>
     </div>
-    <button id="rankings-btn" title="Rankings" aria-label="Rankings"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-trophy"></use></svg></button>
-    <button id="mission-btn" title="Mission log" aria-label="Mission log" style="display:none" hidden><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-flag"></use></svg><span id="mission-dot"></span></button>
-    <button id="bell-btn" title="Notifications"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-bell"></use></svg><span id="bell-count"></span></button>
   </header>
 
   <div id="top-alert"></div>
@@ -105,8 +105,8 @@
     <button data-route="ship"                ><svg class="rts-icon" aria-hidden="true"><use href="#rts-ship"></use></svg>Ship</button>
     <button data-route="planet" class="active"><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>Planet</button>
     <button data-route="map"                 ><svg class="rts-icon" aria-hidden="true"><use href="#rts-map"></use></svg>Space Map</button>
-    <button data-route="forge"               ><svg class="rts-icon" aria-hidden="true"><use href="#rts-gear"></use></svg>Forge</button>
     <button data-route="myplanets"           ><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>My Planets</button>
+    <button data-route="forge"               ><svg class="rts-icon" aria-hidden="true"><use href="#rts-gear"></use></svg>Forge</button>
   </nav>
 </div>
 
@@ -168,16 +168,18 @@
 </div>
 
 <!-- Item transfer modal -->
-<div id="transfer-modal">
-  <div id="transfer-box">
-    <h4 id="transfer-title">Transfer item</h4>
+<div id="transfer-modal" class="rts-modal">
+  <div id="transfer-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+    <div class="rts-modal-header">
+      <div id="transfer-title" class="rts-modal-title">Transfer item</div>
+      <button class="btn btn-ghost btn-icon rts-modal-close transfer-close-control" id="transfer-cancel" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
+    </div>
     <div class="form-group">
       <label>Quantity</label>
       <input type="number" id="transfer-qty" min="1" value="1">
     </div>
     <div class="transfer-actions">
       <button class="btn btn-primary" id="transfer-confirm">Confirm</button>
-      <button class="btn btn-ghost" id="transfer-cancel">Cancel</button>
     </div>
   </div>
 </div>
@@ -185,24 +187,30 @@
 <!-- DM modal -->
 <div id="dm-modal" class="rts-modal message-modal">
   <div id="dm-box" class="rts-modal-box">
-    <div id="dm-title" class="rts-modal-title">MESSAGE: <span id="dm-recipient-name"></span></div>
+    <div class="rts-modal-header">
+      <div id="dm-title" class="rts-modal-title">
+        <span class="rts-modal-title-text">MESSAGE: <span id="dm-recipient-name"></span></span>
+      </div>
+      <button class="btn btn-ghost btn-icon rts-modal-close dm-close-control" id="dm-close" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
+    </div>
     <div id="dm-history" class="rts-modal-body"></div>
     <div id="dm-compose" class="rts-modal-compose">
       <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off">
       <button class="btn btn-primary dm-send-control" id="dm-send" type="button">SEND</button>
     </div>
-    <button class="btn btn-ghost rts-modal-close dm-close-control" id="dm-close" type="button">CLOSE</button>
   </div>
 </div>
 
 <!-- Attack preview modal -->
 <div id="attack-preview-modal" class="rts-modal attack-preview-modal">
   <div id="attack-preview-box" class="rts-modal-box">
-    <div id="attack-preview-title" class="rts-modal-title">ATTACK PREVIEW</div>
+    <div class="rts-modal-header">
+      <div id="attack-preview-title" class="rts-modal-title">ATTACK PREVIEW</div>
+      <button class="btn btn-ghost btn-icon rts-modal-close attack-preview-cancel" id="attack-preview-cancel" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
+    </div>
     <div id="attack-preview-body" class="rts-modal-body"></div>
     <div id="attack-preview-actions" class="rts-modal-compose attack-preview-actions">
       <button class="btn btn-danger attack-preview-confirm" id="attack-preview-confirm" type="button">ATTACK</button>
-      <button class="btn btn-ghost rts-modal-close attack-preview-cancel" id="attack-preview-cancel" type="button">CANCEL</button>
     </div>
   </div>
 </div>
@@ -210,11 +218,13 @@
 <!-- Combat result modal -->
 <div id="combat-result-modal" class="rts-modal attack-preview-modal">
   <div id="combat-result-box" class="rts-modal-box">
-    <div id="combat-result-title" class="rts-modal-title">BATTLE RESULT</div>
-    <div id="combat-result-body" class="rts-modal-body"></div>
-    <div id="combat-result-actions" class="rts-modal-compose attack-preview-actions">
-      <button class="btn btn-ghost rts-modal-close combat-result-close" id="combat-result-close" type="button">CLOSE</button>
+    <div class="rts-modal-header">
+      <div id="combat-result-title" class="rts-modal-title">
+        <span class="rts-modal-title-text">BATTLE RESULT</span>
+      </div>
+      <button class="btn btn-ghost btn-icon rts-modal-close combat-result-close" id="combat-result-close" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
     </div>
+    <div id="combat-result-body" class="rts-modal-body"></div>
   </div>
 </div>
 

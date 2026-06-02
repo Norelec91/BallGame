@@ -42,7 +42,7 @@ const S = {
 const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
 const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
 const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
-const FIRST_OBJECTIVE_COLONIZE_COST = 2000;
+const FIRST_OBJECTIVE_LOAD_TARGET = 50;  // balls to load on the scripted first voyage
 const FIRST_OBJECTIVE_BIO_CHAIN = [
   { type: 'grass', attr: 'grass', label: 'Grass' },
   { type: 'plant', attr: 'plants', label: 'Plant' },
@@ -72,15 +72,8 @@ const GAME = {
   MAX_MODULE_TOTAL_BALLS: 60_000,
   MAX_MODULE_EXCEPTIONAL_BALLS: 90_000,
   EXCEPTIONAL_CHANCE: 0.20,
-  SHIP_UPGRADE_BASE_COST: 10_000,
-  SHIP_UPGRADE_FACTOR: 1.5,
-  SHIP_REPAIR_COST_PER_HP: 1,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
-  SHIP_BATTERY_CAPACITY_PER_BONUS: 200,
-  MODULE_ENERGY_PER_BONUS: 1,
-  ENGINE_ENERGY_PER_BONUS: 1,
-  BALL_PRODUCTION_PER_STABILITY: 1,
-  BALL_CAPACITY_PER_STABILITY: 100_000,
+  NOVICE_ASCENSION_THRESHOLD: 25,
 };
 
 // Pull the authoritative cost constants from the backend so UI labels always
@@ -655,6 +648,7 @@ function _doNavigate(route, params) {
   el('tab-bar').querySelectorAll('button').forEach(b => {
     b.classList.toggle('active', b.dataset.route === route);
   });
+  applyOnboardingGate();
 }
 
 function navigate(route, params) {
@@ -876,7 +870,33 @@ function updateMissionButton() {
     btn.title = 'Mission log';
   }
   if (dot) dot.style.display = S.missionObjective ? 'block' : 'none';
+  applyOnboardingGate();
   renderMissionObjectiveBar();
+}
+
+// Hard-gate during the scripted first 10 minutes: hide Forge and My Planets until
+// the 3-beat onboarding completes, and hide the Space Map until its finale (Beat 3).
+// Objective CTAs navigate programmatically, so hiding nav buttons never traps the player.
+function onboardingStep() {
+  const o = S.missionObjective;
+  return (o && typeof o.step === 'string' && o.step.endsWith('/3')) ? o.step : null;
+}
+
+function applyOnboardingGate() {
+  const bar = el('tab-bar');
+  if (!bar) return;
+  const step = onboardingStep();
+  const active = !!step;
+  const allowMap = step === '3/3';
+  bar.querySelectorAll('button[data-route]').forEach(btn => {
+    const route = btn.dataset.route;
+    let hide = false;
+    if (active) {
+      if (route === 'forge' || route === 'myplanets') hide = true;
+      else if (route === 'map') hide = !allowMap;
+    }
+    btn.style.display = hide ? 'none' : '';
+  });
 }
 
 function renderMissionObjectiveBar() {
@@ -936,6 +956,9 @@ function ballEtaToAfford(cost, have, ratePerSec) {
   return `~${Math.ceil(secs / 86400)}d`;
 }
 
+// Scripted first 10 minutes: one clear win across three beats —
+// (1) make Homeworld produce more, (2) load balls, (3) move to a nearby node.
+// No forge, modules, combat, or second colony; those come after the finale.
 function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], shipItems = []) {
   if (!p?.is_capital || ownedPlanetCount !== 1) return null;
 
@@ -944,98 +967,132 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   const planetBalls = ballQty(planetItems, color);
   const shipBalls = ballQty(shipItems, color);
   const shipEnergy = S.ship?.energy || 0;
-  const completedBio = FIRST_OBJECTIVE_BIO_CHAIN
-    .filter(step => (p[step.attr] || 0) > 0)
-    .length;
+  const movedOut = !shipHere; // ship left Homeworld — finale reached
 
   const checks = [
-    { label: 'Level 1 climate', done: (p.level || 0) >= 1 },
-    { label: 'First biosphere', done: completedBio > 0 },
-    { label: 'Stability 1', done: (p.stability || 0) >= 1 },
-    { label: `${FIRST_OBJECTIVE_COLONIZE_COST} balls aboard`, done: shipBalls >= FIRST_OBJECTIVE_COLONIZE_COST },
+    { label: 'Homeworld production raised', done: (p.stability || 0) >= 1 },
+    { label: `${FIRST_OBJECTIVE_LOAD_TARGET} balls loaded aboard`, done: shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET },
+    { label: 'Moved to a nearby node', done: movedOut },
   ];
 
-  if ((p.level || 0) < 1) {
-    const attr = (p.atmosphere < 9 || p.atmosphere > 89) ? 'atmosphere' : 'temperature';
-    const value = p[attr];
-    const direction = value < 9 ? 'increase' : 'decrease';
-    return {
-      step: '1/4',
-      title: `Tune ${attr}`,
-      body: `Use ${direction === 'increase' ? '+' : '-'} until atmosphere and temperature both enter the 9-89 band. Current ${attr}: ${value}/100.`,
-      action: `terraform:${attr}:${direction}`,
-      cta: `Focus ${attr}`,
-      checks,
-    };
-  }
-
-  if (shipHere && completedBio < FIRST_OBJECTIVE_BIO_CHAIN.length && shipEnergy < 100) {
-    return {
-      step: '2/4',
-      title: 'Charge ship energy',
-      body: `Adding biology uses 100 ship energy. Current energy: ${shipEnergy}. Keep the ship in orbit while the generator charges.`,
-      action: 'ship',
-      cta: 'Open ship',
-      checks,
-    };
-  }
-
-  const missingBio = FIRST_OBJECTIVE_BIO_CHAIN.find(step => (p[step.attr] || 0) < 1);
-  if (missingBio) {
-    return {
-      step: '2/4',
-      title: `Add ${missingBio.label}`,
-      body: `Use the ${missingBio.label} action in Biosphere Health. Complete the five-part chain to raise production from its base rate.`,
-      action: `bio:${missingBio.type}`,
-      cta: `Add ${missingBio.label}`,
-      checks,
-    };
-  }
-
+  // Beat 1 — Make Homeworld produce more (reach Stability 1, which doubles output).
   if ((p.stability || 0) < 1) {
-    return {
-      step: '2/4',
-      title: 'Complete the biosphere',
-      body: 'Stability is the lowest completed biosphere layer. Bring every layer to 1 to increase ball production.',
-      action: 'bio:grass',
-      cta: 'Check biosphere',
-      checks,
-    };
-  }
-
-  if (shipBalls < FIRST_OBJECTIVE_COLONIZE_COST) {
+    if ((p.level || 0) < 1) {
+      const attr = (p.atmosphere < 9 || p.atmosphere > 89) ? 'atmosphere' : 'temperature';
+      const value = p[attr];
+      const direction = value < 9 ? 'increase' : 'decrease';
+      return {
+        step: '1/3',
+        title: `Warm up ${attr}`,
+        body: `Nudge ${attr} into the 9-89 band so Homeworld reaches Level 1 and can support life. Current ${attr}: ${value}/100.`,
+        action: `terraform:${attr}:${direction}`,
+        cta: `Adjust ${attr}`,
+        checks,
+      };
+    }
     if (!shipHere) {
       return {
-        step: '3/4',
+        step: '1/3',
         title: 'Bring the ship home',
-        body: `${colorLabel} balls are produced on the capital. Your ship must be in orbit before it can load cargo.`,
+        body: 'Adding life draws on your ship’s energy, so the ship must be in orbit of Homeworld.',
         action: 'map',
         cta: 'Open map',
         checks,
       };
     }
-
-    const needed = FIRST_OBJECTIVE_COLONIZE_COST - shipBalls;
+    if (shipEnergy < 100) {
+      return {
+        step: '1/3',
+        title: 'Charge ship energy',
+        body: `Adding life uses 100 ship energy. Current energy: ${shipEnergy}. Keep the ship in orbit while the generator charges.`,
+        action: 'ship',
+        cta: 'Open ship',
+        checks,
+      };
+    }
+    const missingBio = FIRST_OBJECTIVE_BIO_CHAIN.find(step => (p[step.attr] || 0) < 1);
     return {
-      step: '3/4',
+      step: '1/3',
+      title: `Add ${missingBio?.label || 'the last species'}`,
+      body: 'Complete Homeworld’s biosphere. The final species lifts stability and doubles how fast Homeworld produces balls.',
+      action: `bio:${missingBio?.type || 'carnivore'}`,
+      cta: `Add ${missingBio?.label || 'life'}`,
+      checks,
+    };
+  }
+
+  // Beat 2 — Load the harvest into the ship.
+  if (shipBalls < FIRST_OBJECTIVE_LOAD_TARGET) {
+    if (!shipHere) {
+      return {
+        step: '2/3',
+        title: 'Bring the ship home',
+        body: `${colorLabel} balls are produced on Homeworld. Your ship must be in orbit before it can load cargo.`,
+        action: 'map',
+        cta: 'Open map',
+        checks,
+      };
+    }
+    return {
+      step: '2/3',
       title: `Load ${colorLabel} Balls`,
       body: planetBalls > 0
-        ? `Move ${needed.toLocaleString()} more ${colorLabel.toLowerCase()} balls into the ship hold. Colonizing a second planet costs ${FIRST_OBJECTIVE_COLONIZE_COST.toLocaleString()} red balls.`
-        : `Wait for the next production tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
+        ? `Move ${colorLabel.toLowerCase()} balls from Homeworld into the ship hold — the harvest to carry on your first voyage.`
+        : `Homeworld is producing now. Wait for the next tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
       action: `load-balls:${ballItemId(planetItems, color) || ''}`,
       cta: planetBalls > 0 ? 'Load balls' : 'Check inventory',
       checks,
     };
   }
 
+  // Beat 3 — Set course for a nearby node (finale; clears once the ship departs).
+  if (movedOut) return null;
   return {
-    step: '4/4',
-    title: 'Claim a second planet',
-    body: 'Open Space Map, select an unclaimed planet, move there, then colonize it from the Planet screen.',
+    step: '3/3',
+    title: 'Set course',
+    body: 'Open the Space Map, pick the nearest connected node, and move your ship there. Arriving opens the rest of the galaxy.',
     action: 'map',
     cta: 'Open map',
     checks,
   };
+}
+
+// Post-tutorial defensive goals for players still in the protected early game.
+// Returns null once defenses are in good shape.
+function defenderObjectiveState(owned, ship) {
+  const colonies = owned.filter(p => !p.is_capital);
+  const shipDefending = !!(ship && ship.arrival_epoch_seconds === 0 && ship.current_node_id &&
+    colonies.some(p => p.node_id === ship.current_node_id));
+  const checks = [
+    { label: 'Capital is invasion-proof', done: true },
+    { label: 'Ship stationed at a colony', done: shipDefending },
+    { label: 'A colony has stability', done: colonies.some(p => (p.stability || 0) >= 1) },
+  ];
+
+  if (!shipDefending) {
+    return {
+      step: 'Defense',
+      title: 'Post a defender',
+      body: 'Your capital is always safe, but other colonies are not. A ship parked in a colony’s orbit blocks enemy invasion and terraforming — move your ship to a colony to guard it.',
+      action: 'map',
+      cta: 'Open map',
+      checks,
+    };
+  }
+
+  const weak = colonies.find(p => (p.stability || 0) < 1);
+  if (weak) {
+    return {
+      step: 'Defense',
+      title: 'Strengthen a colony',
+      body: `Higher level and stability make "${weak.name}" harder to invade. Build its biosphere to raise stability before your novice protection ends.`,
+      action: 'map',
+      cta: 'Open map',
+      checks,
+    };
+  }
+
+  return null;
 }
 
 function renderMissionLoading(text = 'LOADING MISSION') {
@@ -1089,7 +1146,7 @@ async function refreshMissionObjective() {
   const data = await api('GET', '/planets/');
   S.planets = data.planets || [];
   const owned = S.planets.filter(p => p.owner_id === S.player?.id);
-  if (owned.length !== 1) {
+  if (owned.length === 0) {
     S.missionObjective = null;
     S.missionTargetPlanet = null;
     updateMissionButton();
@@ -1097,16 +1154,22 @@ async function refreshMissionObjective() {
     return null;
   }
 
-  const base = owned.find(p => p.is_capital) || owned[0];
-  const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
-  const shipHere = shipAtPlanet(S.ship, planet);
-  const [planetItems, shipItems] = await Promise.all([
-    getPlanetInventory(planet.id),
-    S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
-  ]);
+  if (owned.length === 1) {
+    const base = owned.find(p => p.is_capital) || owned[0];
+    const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
+    const shipHere = shipAtPlanet(S.ship, planet);
+    const [planetItems, shipItems] = await Promise.all([
+      getPlanetInventory(planet.id),
+      S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
+    ]);
+    S.missionTargetPlanet = planet;
+    S.missionObjective = firstObjectiveState(planet, owned.length, shipHere, planetItems, shipItems);
+  } else {
+    // Post-tutorial: while still under novice protection, guide defensive setup.
+    S.missionTargetPlanet = owned.find(p => p.is_capital) || owned[0];
+    S.missionObjective = S.player?.novice_protected ? defenderObjectiveState(owned, S.ship) : null;
+  }
 
-  S.missionTargetPlanet = planet;
-  S.missionObjective = firstObjectiveState(planet, owned.length, shipHere, planetItems, shipItems);
   updateMissionButton();
   if (S.missionOpen) renderMissionDrawer();
   return S.missionObjective;
@@ -1480,7 +1543,6 @@ async function confirmInventoryInlineTransfer(row) {
     await api('POST', path, { ship_id: S.ship.id, item_id: itemId, quantity: qty });
     row.classList.remove('is-transfer-open');
     if (S.onTransferComplete) await S.onTransferComplete();
-    showTopAlert('ok', `${direction === 'load' ? 'Loaded' : 'Unloaded'} ${qty}`);
   } catch (e) {
     row.classList.remove('is-transfer-busy');
     showTopAlert('err', errorMessage(e));
@@ -1564,8 +1626,8 @@ function wireInventoryItemMenus(container, handlers = {}) {
 
 function shipCombatPreviewStats(ship) {
   if (!ship) return { powered: false, attack: 0, defense: 0, hp: 0, hull: 0 };
-  const generatorProduction = (ship.generator?.bonus || 0) * 10;
-  const totalConsumption = ((ship.sensors?.bonus || 0) + (ship.cloaking?.bonus || 0) + (ship.terraform?.bonus || 0)) * 1;
+  const generatorProduction = ship.generator_production ?? 0;
+  const totalConsumption = ship.energy_consumption_idle ?? 0;
   const powered = (ship.energy || 0) > 0 || generatorProduction >= totalConsumption;
   return {
     powered,
@@ -1761,7 +1823,7 @@ function openConquerPreviewModal(planet, onConfirm) {
 
 function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcomeLabel = '', rows = [], loot = null } = {}) {
   const modal = el('combat-result-modal');
-  const titleEl = el('combat-result-title');
+  const titleEl = el('combat-result-title')?.querySelector('.rts-modal-title-text') || el('combat-result-title');
   const body = el('combat-result-body');
   const closeBtn = el('combat-result-close');
   if (!modal || !body || !closeBtn) return;

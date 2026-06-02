@@ -1,8 +1,9 @@
 """Pydantic schemas for Player."""
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 from typing import Optional
 
 from api.schemas.base import OrmBaseModel
+from game.protection import is_novice_protected
 
 
 class PlayerBase(BaseModel):
@@ -14,6 +15,7 @@ class PlayerBase(BaseModel):
     is_admin: bool = False
     debug_mode: bool = False
     ascension: int = 0
+    combat_unlocked: bool = False
 
 
 class PlayerCreate(PlayerBase):
@@ -29,6 +31,12 @@ class PlayerUpdate(BaseModel):
 
 class PlayerResponse(PlayerBase, OrmBaseModel):
     id: int
+
+    @computed_field
+    @property
+    def novice_protected(self) -> bool:
+        """True while this player is shielded from PvP (low ascension, not yet aggressive)."""
+        return is_novice_protected(self)
 
 
 class PlayerListResponse(BaseModel):
