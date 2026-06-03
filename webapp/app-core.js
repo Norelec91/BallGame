@@ -1316,9 +1316,14 @@ async function afterLogin({ showCapital = false, showMissionBriefing = false } =
   await refreshMissionObjective().catch(e => console.warn('refreshMissionObjective:', e));
   startSSE();
   registerPush();
-  if (showCapital && capital) {
+  // During scripted onboarding the Space Map is gated (applyOnboardingGate hides
+  // it until beat 3/3), so a reload must land on the capital, not the map.
+  const onboarding = !!onboardingStep();
+  if ((showCapital || onboarding) && capital) {
     S.currentPlanet = capital;
     navigate('planet', { planet: capital });
+  } else if (onboarding) {
+    navigate('ship');
   } else {
     navigate('map');
   }
