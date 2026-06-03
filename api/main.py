@@ -60,7 +60,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Ball Game API",
-    description="Microservizio REST per il gioco Ball Game",
+    description="REST microservice for the Ball Game",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -68,7 +68,7 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In produzione: specificare origini
+    allow_origins=["*"],  # In production: restrict the allowed origins
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
