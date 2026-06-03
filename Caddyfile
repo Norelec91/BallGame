@@ -1,9 +1,0 @@
-{$DOMAIN} {
-    # API and dynamic paths → FastAPI
-    @api path /auth/* /players/* /ships/* /planets/* /items/* /notifications/* /push/* /health /docs /redoc /openapi.json /app/*
-    reverse_proxy @api api:8000
-
-    # Static PWA files served directly at root
-    root * /srv/webapp
-    file_server
-}
