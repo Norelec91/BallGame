@@ -375,6 +375,7 @@ def run_tick():
         logger.debug("Skipping background tick; another scheduler holds the tick lock")
         return
     now = int(time.time())
+    started = time.perf_counter()
     try:
         try:
             _tick_mining(now)
@@ -394,6 +395,7 @@ def run_tick():
             logger.exception("Error ticking ship arrivals")
     finally:
         _release_tick_lock(tick_lock)
+        logger.info("Tick completed in %.2fs", time.perf_counter() - started)
 
 
 def reset_timestamps():
