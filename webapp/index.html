@@ -31,6 +31,11 @@
   <symbol id="rts-battery" viewBox="0 0 16 16"><path d="M2 4h10v2h2v4h-2v2H2V4Zm2 2v4h6V6H4Zm1 1h1v2H5V7Zm2 0h2v2H7V7Z"/></symbol>
   <symbol id="rts-ship" viewBox="0 0 16 16"><path d="M8 2 13 13H3L8 2Z"/></symbol>
   <symbol id="rts-planet" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></symbol>
+  <symbol id="rts-planets" viewBox="0 0 16 16">
+    <circle cx="6.3" cy="8.7" r="3.2"/>
+    <circle cx="11.8" cy="4.4" r="1.8"/>
+    <circle cx="12.3" cy="11.4" r="1.4"/>
+  </symbol>
   <symbol id="rts-map" viewBox="0 0 16 16"><path d="M2 2h12v12H2V2Zm1 1v10h10V3H3Zm2 2h2v2H5V5Zm5 0h1v1h-1V5ZM4 11l3-3 2 2 3-4v2l-3 4-2-2-2 2-1-1Z"/></symbol>
   <symbol id="rts-trophy" viewBox="0 0 16 16"><path d="M4 1h8v2h3v3c0 2-1 4-4 4-.4.7-1 1.2-2 1.4V13h3v2H4v-2h3v-1.6A4 4 0 0 1 5 10C2 10 1 8 1 6V3h3V1Zm8 4v3c1-.2 2-1 2-3h-2ZM2 5c0 2 1 2.8 2 3V5H2Z"/></symbol>
   <symbol id="rts-close" viewBox="0 0 16 16"><path d="M3 2l5 5 5-5 1 1-5 5 5 5-1 1-5-5-5 5-1-1 5-5-5-5 1-1Z"/></symbol>
@@ -77,6 +82,26 @@
   <symbol id="rts-msg" viewBox="0 0 16 16"><path d="M2 2h12v9H9l-3 3v-3H2V2Zm2 2v5h8V4H4Z"/></symbol>
 </svg>
 
+<script>
+(function () {
+  function shouldUseMobileShell() {
+    var hasTouch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches;
+    var desktopPointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    var largeViewport = matchMedia('(min-width: 700px)').matches;
+    return desktopPointer && (!hasTouch || largeViewport);
+  }
+  function applyDeviceGate() {
+    var forcedMobile = shouldUseMobileShell();
+    window.BALL_FORCE_MOBILE_SHELL = forcedMobile;
+    document.documentElement.classList.toggle('force-mobile-shell', forcedMobile);
+  }
+  window.BALL_SHOULD_FORCE_MOBILE_SHELL = shouldUseMobileShell;
+  applyDeviceGate();
+  addEventListener('resize', applyDeviceGate, { passive: true });
+  addEventListener('orientationchange', applyDeviceGate, { passive: true });
+})();
+</script>
+
 <div id="app">
   <header id="top-bar">
     <div class="topbar-brand" aria-label="Brand mark">
@@ -96,7 +121,6 @@
     </div>
   </header>
 
-  <div id="top-alert"></div>
   <div id="mission-objective-bar" aria-live="polite"></div>
 
   <div id="main"></div>
@@ -105,10 +129,11 @@
     <button data-route="ship"                ><svg class="rts-icon" aria-hidden="true"><use href="#rts-ship"></use></svg>Ship</button>
     <button data-route="planet" class="active"><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>Planet</button>
     <button data-route="map"                 ><svg class="rts-icon" aria-hidden="true"><use href="#rts-map"></use></svg>Space Map</button>
-    <button data-route="myplanets"           ><svg class="rts-icon" aria-hidden="true"><use href="#rts-planet"></use></svg>My Planets</button>
-    <button data-route="forge"               ><svg class="rts-icon" aria-hidden="true"><use href="#rts-gear"></use></svg>Forge</button>
+    <button data-route="myplanets"           ><svg class="rts-icon" aria-hidden="true"><use href="#rts-planets"></use></svg>My Planets</button>
+    <button data-route="forge"               ><svg class="rts-icon" aria-hidden="true"><use href="#rts-tool"></use></svg>Forge</button>
   </nav>
 </div>
+<div id="top-alert"></div>
 
 <!-- My Planets drawer -->
 <div id="myplanets-drawer">

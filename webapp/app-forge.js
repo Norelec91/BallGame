@@ -1,6 +1,7 @@
 import {
   S, api, register, el, main, withScreen, withBtn, showTopAlert,
   loadShip, getShipInventory, SHIP_SLOT_OPTIONS, esc, rtsIcon, ballColorSwatch, ballQty, GAME,
+  fmtNumber,
 } from './app-core.js';
 
 const _FORGE_SLOT_META = {
@@ -40,7 +41,7 @@ function _ballRule(color) {
   }
 }
 
-function _fmt(n) { return n.toLocaleString(); }
+function _fmt(n) { return fmtNumber(n); }
 
 function _sliderMax(color, available) {
   const rate = _ballRate(color);
@@ -134,7 +135,7 @@ register('forge', async () => {
                       <div class="forge-ball-have">Available ${_fmt(have[c])}</div>
                     </div>
                     <div class="forge-ball-slider-wrap">
-                      <div class="forge-ball-slider-value" id="forge-ball-${c}-value">0</div>
+                      <div class="forge-ball-slider-value" id="forge-ball-${c}-value">${_fmt(0)}</div>
                       <input type="range" id="forge-ball-${c}" class="forge-ball-input forge-ball-slider" min="0" max="${max}" step="${_ballRate(c)}" value="0" aria-label="${_BALL_LABELS[c]} balls to use">
                       <div class="forge-ball-slider-max">max ${_fmt(max)}</div>
                     </div>
@@ -152,7 +153,7 @@ register('forge', async () => {
                 <div class="forge-step-sub">Review the module before forging.</div>
               </div>
             </div>
-            <div id="forge-total" class="forge-total-box">Materials: 0 / ${_fmt(GAME.MAX_MODULE_TOTAL_BALLS)} balls</div>
+            <div id="forge-total" class="forge-total-box">Materials: ${_fmt(0)} / ${_fmt(GAME.MAX_MODULE_TOTAL_BALLS)} balls</div>
             <div id="forge-exceptional-warn" class="forge-exceptional-warn" style="display:none"></div>
             <div id="forge-preview" class="forge-bonus-preview">Needs at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls to forge a module.</div>
           </div>
@@ -199,7 +200,7 @@ register('forge', async () => {
         warnEl.className = 'forge-exceptional-warn forge-exceptional-over';
         warnEl.style.display = '';
       } else if (attemptingExceptional) {
-        warnEl.textContent = `EXCEPTIONAL attempt — ${Math.round(GAME.EXCEPTIONAL_CHANCE * 100)}% chance · ${100 - Math.round(GAME.EXCEPTIONAL_CHANCE * 100)}% balls lost`;
+        warnEl.textContent = `EXCEPTIONAL attempt — ${_fmt(Math.round(GAME.EXCEPTIONAL_CHANCE * 100))}% chance · ${_fmt(100 - Math.round(GAME.EXCEPTIONAL_CHANCE * 100))}% balls lost`;
         warnEl.className = 'forge-exceptional-warn forge-exceptional-active';
         warnEl.style.display = '';
       } else {
@@ -214,23 +215,23 @@ register('forge', async () => {
       }
 
       const bonus = Math.min(GAME.MAX_MODULE_BONUS, Math.floor(red / GAME.CRAFT_RED_PER_BONUS));
-      const lines = [`Module level +${bonus}${Math.floor(red / GAME.CRAFT_RED_PER_BONUS) > GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
+      const lines = [`Module level +${_fmt(bonus)}${Math.floor(red / GAME.CRAFT_RED_PER_BONUS) > GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
 
       const yb = _colorBonus('yellow', yellow);
-      if (yb > 0) lines.push(`Energy production +${yb * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS}/seconds (yellow ×${yb})`);
+      if (yb > 0) lines.push(`Energy production +${_fmt(yb * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS)}/seconds (yellow ×${_fmt(yb)})`);
 
       const ob = _colorBonus('orange', orange);
       if (ob > 0) {
-        if (slot === 'weapon')  lines.push(`Attack +${ob} (orange ×${ob})`);
-        else if (slot === 'shields') lines.push(`Defense +${ob} (orange ×${ob})`);
-        else                    lines.push(`Attack & defense +${ob} (orange ×${ob})`);
+        if (slot === 'weapon')  lines.push(`Attack +${_fmt(ob)} (orange ×${_fmt(ob)})`);
+        else if (slot === 'shields') lines.push(`Defense +${_fmt(ob)} (orange ×${_fmt(ob)})`);
+        else                    lines.push(`Attack & defense +${_fmt(ob)} (orange ×${_fmt(ob)})`);
       }
 
       const bb = _colorBonus('blue', blue);
-      if (bb > 0) lines.push(`Speed +${bb} (blue ×${bb})`);
+      if (bb > 0) lines.push(`Speed +${_fmt(bb)} (blue ×${_fmt(bb)})`);
 
       const gb = _colorBonus('green', green);
-      if (gb > 0) lines.push(`HP regen +${gb}/min (green ×${gb})`);
+      if (gb > 0) lines.push(`HP regen +${_fmt(gb)}/min (green ×${_fmt(gb)})`);
 
       preview.innerHTML = lines.map((l, i) => i === 0
         ? `<strong>${esc(l)}</strong>`
@@ -276,7 +277,7 @@ register('forge', async () => {
       }
       for (const [c, v] of [['yellow', yellow], ['orange', orange], ['blue', blue], ['green', green]]) {
         if (_colorOverCap(c, v)) {
-          showTopAlert('err', `Too many ${c} balls (max +${GAME.MAX_MODULE_BONUS}, use at most ${_fmt(GAME.MAX_MODULE_BONUS * _ballRate(c))})`);
+          showTopAlert('err', `Too many ${c} balls (max +${_fmt(GAME.MAX_MODULE_BONUS)}, use at most ${_fmt(GAME.MAX_MODULE_BONUS * _ballRate(c))})`);
           return;
         }
       }
@@ -289,9 +290,9 @@ register('forge', async () => {
         if (r.action === 'craft_failed') {
           showTopAlert('err', 'Exceptional craft failed — balls lost');
         } else if (r.exceptional) {
-          showTopAlert('ok', `EXCEPTIONAL module forged: ${esc(r.name)} +${r.bonus}`);
+          showTopAlert('ok', `EXCEPTIONAL module forged: ${esc(r.name)} +${_fmt(r.bonus)}`);
         } else {
-          showTopAlert('ok', `Forged ${esc(r.name)} +${r.bonus}`);
+          showTopAlert('ok', `Forged ${esc(r.name)} +${_fmt(r.bonus)}`);
         }
       });
     }, { signal: S.screenAbort.signal });

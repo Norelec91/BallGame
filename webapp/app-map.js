@@ -7,6 +7,7 @@ import {
   getDetectedShips, STANCE_LABELS,
   openAttackPreviewModal, openAttackResultModal,
   refreshMissionObjective,
+  fmtNumber,
 } from './app-core.js';
 
 // ── Map palette helpers ────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ register('map', async () => {
       <div class="map-tools">
         <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
           <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
-          <span id="map-sensor-count" class="map-sensor-count">0</span>
+          <span id="map-sensor-count" class="map-sensor-count">${fmtNumber(0)}</span>
         </button>
       </div>
       <div id="map-sensor-panel" class="map-sensor-panel section is-hidden">
@@ -210,7 +211,7 @@ function renderMapSensorContacts(ships = []) {
     const selected = String(S.mapSensorTargetId || '') === String(ship.id);
     const hp = Number(ship.hp || 0);
     const hull = Number(ship.hull || 0);
-    const hullText = hull > 0 ? `${hp}/${hull}` : String(hp || '?');
+    const hullText = hull > 0 ? `${fmtNumber(hp)}/${fmtNumber(hull)}` : String(hp ? fmtNumber(hp) : '?');
     const hullPct = hull > 0 ? Math.max(0, Math.min(100, Math.round((hp / hull) * 100))) : 0;
     const hullState = hp <= 1 ? 'DISABLED' : hullPct < 35 ? 'DAMAGED' : 'ACTIVE';
     const owner = esc(ownerLabel(ship) || '?');
@@ -234,7 +235,7 @@ function renderMapSensorContacts(ships = []) {
           <div class="map-target-card">
             <div class="map-target-status">
               <span>${hullState}</span>
-              <span>${hullPct || 0}% INTEGRITY</span>
+              <span>${fmtNumber(hullPct || 0)}% INTEGRITY</span>
             </div>
             <div class="map-target-meter"><span style="width:${hullPct}%"></span></div>
             <div class="map-target-actions">
@@ -253,14 +254,14 @@ async function refreshMapSensors() {
   const countEl = el('map-sensor-count');
   const listEl = el('map-sensor-list');
   if (!S.ship) {
-    if (countEl) countEl.textContent = '0';
+    if (countEl) countEl.textContent = fmtNumber(0);
     if (listEl) listEl.innerHTML = '<div class="empty-muted">NO SHIP</div>';
     S.mapDetectedShips = [];
     S.mapSensorTargetId = null;
     return;
   }
   if (shipVisuallyTraveling(S.ship)) {
-    if (countEl) countEl.textContent = '0';
+    if (countEl) countEl.textContent = fmtNumber(0);
     if (listEl) listEl.innerHTML = '<div class="empty-muted">IN TRANSIT</div>';
     S.mapDetectedShips = [];
     S.mapSensorTargetId = null;
@@ -271,7 +272,7 @@ async function refreshMapSensors() {
   if (S.mapSensorTargetId && !ships.some(({ ship }) => String(ship.id) === String(S.mapSensorTargetId))) {
     S.mapSensorTargetId = null;
   }
-  if (countEl) countEl.textContent = String(ships.length);
+  if (countEl) countEl.textContent = fmtNumber(ships.length);
   if (listEl) {
     listEl.innerHTML = renderMapSensorContacts(ships);
     wireMapSensorButtons(listEl);
@@ -903,7 +904,7 @@ function updateMapInfo(item) {
           <span class="planet-title-name">${rtsIcon('planet')} ${esc(planet.name)}</span>
           ${planet.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
         </span>
-        <span class="chip chip-accent">Level ${planet.level}</span>
+        <span class="chip chip-accent">Level ${fmtNumber(planet.level)}</span>
       </div>
       ${row('Owner', planet.owner_id ? `<button class="btn btn-ghost owner-profile-btn" data-profile-id="${planet.owner_id}" data-profile-name="${esc(planet.owner?.username || ownerLabel(planet))}">${ownerLabel(planet)}</button>` : ownerLabel(planet))}
       ${planet.ball_color ? row('Produces', ballColorEmoji(planet.ball_color)) : ''}
@@ -964,7 +965,7 @@ async function moveShipTo(dest) {
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
     S.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
     const label = dest.name || 'selected node';
-    const hopsLabel = result.hops > 1 ? ` (${result.hops} hops)` : '';
+    const hopsLabel = result.hops > 1 ? ` (${fmtNumber(result.hops)} hops)` : '';
     showTopAlert('ok', `Traveling to ${label} - ETA: ${eta(result.total_eta_seconds)}${hopsLabel}`);
     _map.selected = null;
     drawMap();

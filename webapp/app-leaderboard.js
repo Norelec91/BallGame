@@ -1,6 +1,6 @@
 import {
   S, api, errorMessage, el, esc, register, navigate, navigateBack, sortPlanets,
-  capitalBadge, row, main, rtsIcon, alert_, closeAccountMenu,
+  capitalBadge, row, main, rtsIcon, alert_, closeAccountMenu, fmtNumber,
 } from './app-core.js';
 
 let leaderboardEntries = [];
@@ -27,7 +27,7 @@ function renderLeaderboardList(filter = '') {
   const rows = visible.map(e => {
     const isMe = S.player && e.player_id === S.player.id;
     const nameClass = isMe ? 'text-self' : '';
-    const rank = e.rank <= 3 ? `${rtsIcon('medal')} ${e.rank}` : `#${e.rank}`;
+    const rank = e.rank <= 3 ? `${rtsIcon('medal')} ${fmtNumber(e.rank)}` : `#${fmtNumber(e.rank)}`;
     const asc = e.ascension ?? 0;
     return `
       <div class="leaderboard-row">
@@ -39,7 +39,7 @@ function renderLeaderboardList(filter = '') {
             ${esc(e.username)}
           </button>
         </span>
-        <span class="leaderboard-ascension">${rtsIcon('asc')} ${asc}</span>
+        <span class="leaderboard-ascension">${rtsIcon('asc')} ${fmtNumber(asc)}</span>
       </div>`;
   }).join('');
 
@@ -121,7 +121,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
   const planetRows = sortPlanets(planets)
     .map(p => {
       const badge = p.is_capital ? ' ' + capitalBadge(false) : '';
-      return `<div class="row"><span class="label">${esc(p.name)}${badge}</span><span class="value text-muted">Level ${p.level || 0}</span></div>`;
+      return `<div class="row"><span class="label">${esc(p.name)}${badge}</span><span class="value text-muted">Level ${fmtNumber(p.level || 0)}</span></div>`;
     }).join('');
 
   main().innerHTML = `
@@ -129,9 +129,9 @@ register('player-profile', async ({ player_id, username } = {}) => {
       <div class="card-title" style="margin-bottom:12px">
         ${esc(username)}${isMe ? ' <span class="text-self-sm">(you)</span>' : ''}
       </div>
-      ${row('Planets', String(planets.length))}
+      ${row('Planets', fmtNumber(planets.length))}
       ${capital ? row('Capital', esc(capital.name)) : ''}
-      ${ascension !== null ? row('Ascension', `${rtsIcon('asc')} ${ascension}`) : ''}
+      ${ascension !== null ? row('Ascension', `${rtsIcon('asc')} ${fmtNumber(ascension)}`) : ''}
     </div>
     ${planets.length ? `
     <div class="section">

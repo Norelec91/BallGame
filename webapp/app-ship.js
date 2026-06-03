@@ -1,18 +1,19 @@
 import {
   S, api, errorMessage, register, el, main, withScreen, withBtn, showTopAlert,
-  loadShip, getShipInventory, renderItemList,
+  loadShip, getShipInventory, getPlanetInventory, renderItemList,
   shipVisuallyTraveling, shipEtaSecs, shipDestName, esc, row, etaRow,
   startEtaTimer,
   GAME,
   wireInventoryItemMenus,
   getShipOrbitPlanet, navigate, onSSEEvent, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
+  fmtNumber,
 } from './app-core.js';
 
 
 const _SLOT_BALL_COLOR = { generator: 'yellow', battery: 'yellow', weapon: 'orange', shields: 'orange', sensors: 'orange', cloaking: 'orange', engine: 'blue', terraform: 'green' };
 
-function _fmt(n) { return n.toLocaleString(); }
+function _fmt(n) { return fmtNumber(n); }
 function _cost(n, color = 'red') { return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`; }
 function _costEta(n, have, rate, color = 'red') {
   const eta = ballEtaToAfford(n, have, rate);
@@ -31,7 +32,7 @@ function _costOnly(n, color = 'red') {
 function _costOrLoad(n, have, color = 'red') {
   if ((have ?? 0) >= n) return _costOnly(n, color);
   const deficit = n - (have ?? 0);
-  return `<span class="action-cost cost-load">Load ${_fmt(deficit)} ${ballColorSwatch(color, 'cost-ball')}</span>`;
+  return `<span class="action-cost cost-load">(LOAD ${_fmt(deficit)} ${ballColorSwatch(color, 'cost-ball')})</span>`;
 }
 
 // ── Screen: Ship ──────────────────────────────────────────────────────────────
@@ -67,7 +68,7 @@ function startVitalsTimer(s) {
       const energyPct = Math.round((energy / energyMax) * 100);
       const energyCountEl  = el('vitals-energy-count');
       const energyMeterEl  = el('vitals-energy-meter');
-      if (energyCountEl)  energyCountEl.textContent  = `${Math.round(energy)} / ${energyMax}`;
+      if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))} / ${fmtNumber(energyMax)}`;
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
     }
 
@@ -75,7 +76,7 @@ function startVitalsTimer(s) {
       const hp = Math.min(s.hull, h0 + hpRegenPerSec * elapsed);
       const hpPct = Math.round((hp / s.hull) * 100);
       const hullMeterEl  = el('vitals-hull-meter');
-      hullCountEl.textContent = `${Math.round(hp)} / ${s.hull}`;
+      hullCountEl.textContent = `${fmtNumber(Math.round(hp))} / ${fmtNumber(s.hull)}`;
       if (hullMeterEl)  hullMeterEl.style.width  = `${hpPct}%`;
     }
   }, 2000);
@@ -117,11 +118,43 @@ function summarizeShipHoldItems(items = []) {
   });
 
   const parts = [];
-  if (resources) parts.push(`${resources.toLocaleString()} resources`);
-  if (modules) parts.push(`${modules.toLocaleString()} modules`);
-  if (consumables) parts.push(`${consumables.toLocaleString()} consumables`);
-  if (other) parts.push(`${other.toLocaleString()} other`);
+  if (resources) parts.push(`${fmtNumber(resources)} resources`);
+  if (modules) parts.push(`${fmtNumber(modules)} modules`);
+  if (consumables) parts.push(`${fmtNumber(consumables)} consumables`);
+  if (other) parts.push(`${fmtNumber(other)} other`);
   return { total, label: parts.length ? parts.slice(0, 3).join(' · ') : 'Hold empty' };
+}
+
+async function refreshOrbitPlanetInventoryState() {
+  const planetId = S.shipOrbitPlanetId;
+  if (!planetId) {
+    S.planetInventoryItems = [];
+    S.planetInventorySummary = null;
+    S.planetInventoryTransferReady = false;
+    return [];
+  }
+
+  if (S.currentPlanet?.id !== planetId) {
+    try {
+      S.currentPlanet = await api('GET', `/planets/${planetId}`);
+    } catch (_) {}
+  }
+
+  try {
+    const items = await getPlanetInventory(planetId);
+    S.planetInventoryItems = items;
+    S.planetInventorySummary = {
+      total: items.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
+    };
+    S.planetInventoryTransferReady = true;
+    return items;
+  } catch (e) {
+    S.planetInventoryItems = [];
+    S.planetInventorySummary = null;
+    S.planetInventoryTransferReady = false;
+    console.warn('refreshOrbitPlanetInventoryState:', e);
+    return [];
+  }
 }
 
 function shipCombatDiagnostics(s) {
@@ -209,6 +242,7 @@ async function applyShipActionUpdate() {
   const holdUsed = holdItems.reduce((total, item) => total + (item.quantity || 0), 0);
   S.shipHoldUsed = holdUsed;
   S.shipHoldSummary = summarizeShipHoldItems(holdItems);
+  await refreshOrbitPlanetInventoryState();
   applyShipSSEUpdate();
   const holdEl = el('ship-hold-items');
   if (holdEl && el('ship-hold-modal')?.classList.contains('open')) {
@@ -224,7 +258,7 @@ function renderShipCommand(s, holdUsed, orbitPlanet) {
   return `
     <div class="row">
       <span class="entity-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span>
-      <span class="chip chip-accent level-chip">Level ${s.level}</span>
+      <span class="chip chip-accent level-chip">Level ${fmtNumber(s.level)}</span>
     </div>
     ${row('Owner', S.player.username)}
     ${traveling ? `
@@ -256,20 +290,20 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
     <div class="vitals-steps">
       <div class="vitals-step is-${v.hullTone}">
         <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
-        <div class="bio-health-count" id="vitals-hull-count">${s.hp} / ${s.hull}</div>
+        <div class="bio-health-count" id="vitals-hull-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:${v.hpPct}%"></span></div>
         ${repairBtn}
       </div>
       <div class="vitals-step is-${v.energyTone}">
         <div class="bio-health-top"><span>${rtsIcon('battery')} Energy</span></div>
-        <div class="bio-health-count" id="vitals-energy-count">${s.energy || 0} / ${v.energyMax}</div>
+        <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)} / ${fmtNumber(v.energyMax)}</div>
         <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:${v.energyPct}%"></span></div>
       </div>
       <button type="button" class="vitals-step vitals-hold-card is-${v.holdTone}" id="ship-hold-card" aria-haspopup="dialog" aria-label="Manage cargo hold">
         <div class="hold-card-shell">
           <div class="hold-card-main">
             <div class="bio-health-top"><span>${rtsIcon('load')} Cargo Hold</span></div>
-            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${holdUsed} / ${s.hold} units</div>
+            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${fmtNumber(holdUsed)} / ${fmtNumber(s.hold)} units</div>
             <div class="bio-health-meter"><span style="width:${v.holdPct}%"></span></div>
           </div>
         </div>
@@ -335,13 +369,13 @@ function moduleRow(label, slot, item, ballsByColor = {}, prodRate = 1, s = null,
     ['yellow', item.bonus_yellow], ['orange', item.bonus_orange],
     ['blue', item.bonus_blue], ['green', item.bonus_green],
   ].filter(([, v]) => v > 0)
-   .map(([c, v]) => `<span class="chip module-color-bonus">${ballColorSwatch(c, 'cost-ball')}×${v}</span>`)
+   .map(([c, v]) => `<span class="chip module-color-bonus">${ballColorSwatch(c, 'cost-ball')}×${fmtNumber(v)}</span>`)
    .join('');
   const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
   return `<div class="module-card module-card-compact">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
-      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${item.bonus}</span>${excChip}${colorChips}</span>
+      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}${colorChips}</span>
     </div>
     <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button></div>
   </div>`;
@@ -365,14 +399,14 @@ function wirePrimarySystems() {
   if (upgradeBtn) {
     upgradeBtn.onclick = upgradeBtn.dataset.needsLoad
       ? () => goToLoadBalls()
-      : () => shipAction('POST', `/ships/${S.ship.id}/upgrade`, null, r => `Ship upgraded to level ${r.level}`);
+      : () => shipAction('POST', `/ships/${S.ship.id}/upgrade`, null, r => `Ship upgraded to level ${fmtNumber(r.level)}`);
   }
 
   const repairBtn = el('ship-repair');
   if (repairBtn) {
     repairBtn.onclick = repairBtn.dataset.needsLoad
       ? () => goToLoadBalls()
-      : () => shipAction('POST', `/ships/${S.ship.id}/repair`, null, r => `Ship repaired — HP ${r.hp}/${r.hull}`);
+      : () => shipAction('POST', `/ships/${S.ship.id}/repair`, null, r => `Ship repaired — HP ${fmtNumber(r.hp)}/${fmtNumber(r.hull)}`);
   }
 
   const holdCard = el('ship-hold-card');
@@ -463,9 +497,10 @@ async function openShipHoldModal() {
     const holdUsed = holdItems.reduce((total, item) => total + (item.quantity || 0), 0);
     S.shipHoldUsed = holdUsed;
     S.shipHoldSummary = summarizeShipHoldItems(holdItems);
+    await refreshOrbitPlanetInventoryState();
 
     if (capacityEl) {
-      capacityEl.textContent = `Capacity ${holdUsed} / ${S.ship.hold || 0} units`;
+      capacityEl.textContent = `Capacity ${fmtNumber(holdUsed)} / ${fmtNumber(S.ship.hold || 0)} units`;
       capacityEl.classList.toggle('hold-over', holdUsed > (S.ship.hold || 0));
     }
     if (itemsEl) {
@@ -475,7 +510,7 @@ async function openShipHoldModal() {
 
     const count = el('ship-hold-card')?.querySelector('.bio-health-count');
     if (count) {
-      count.textContent = `${holdUsed} / ${S.ship.hold || 0} units`;
+      count.textContent = `${fmtNumber(holdUsed)} / ${fmtNumber(S.ship.hold || 0)} units`;
       count.classList.toggle('hold-over', holdUsed > (S.ship.hold || 0));
     }
 

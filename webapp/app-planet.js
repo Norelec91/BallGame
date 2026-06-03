@@ -9,6 +9,7 @@ import {
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
   refreshMissionObjective, completePendingMissionAction,
   ballQty, BALL_COLORS, playUiSound, GAME,
+  fmtNumber,
 } from './app-core.js';
 import { moveShipTo } from './app-map.js';
 
@@ -103,8 +104,12 @@ function startPlanetBallTimer(p, balls) {
     const invRow = document.querySelector(`#planet-hold-items [data-ball-color="${ballColor}"]`);
     if (invRow) {
       const qtySpan = invRow.querySelector('.item-qty');
-      if (qtySpan) qtySpan.textContent = currentNative.toLocaleString();
-      invRow.dataset.max = String(currentNative);
+      if (qtySpan) qtySpan.textContent = fmtNumber(currentNative);
+      invRow.dataset.stackQty = String(currentNative);
+      const cargoSpace = S.shipHoldTransferReady === false
+        ? 0
+        : Math.max(0, Number(S.ship?.hold ?? 0) - Number(S.shipHoldUsed ?? 0));
+      invRow.dataset.max = String(Math.floor(Math.max(0, Math.min(currentNative, cargoSpace))));
     }
   }, 2000);
 }
@@ -159,13 +164,13 @@ function _initPlanetCanvas(p) {
 
 function productionRateLabel(value) {
   const amount = Number(value || 0);
-  return `${amount} ${amount === 1 ? 'ball' : 'balls'}/second`;
+  return `${fmtNumber(amount)} ${amount === 1 ? 'ball' : 'balls'}/second`;
 }
 
 
 function sensoryLabelForPlanetProgress(kind, amount = 1) {
   if (kind === 'level') return 'LEVEL UP';
-  return amount > 1 ? `STABILITY +${amount}` : 'STABILITY UP';
+  return amount > 1 ? `STABILITY +${fmtNumber(amount)}` : 'STABILITY UP';
 }
 
 function triggerPlanetSensoryFeedback(kind, amount = 1) {
@@ -197,7 +202,7 @@ function renderPlanetHeaderVitals(p) {
   return `
     <div class="row">
       <span class="label">Stability</span>
-      <span class="value" id="planet-stability-val">${diagnostics.stability}/5</span>
+      <span class="value" id="planet-stability-val">${fmtNumber(diagnostics.stability)}/5</span>
     </div>
     <div class="row">
       <span class="label">Ball</span>
@@ -221,7 +226,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
           ${p.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
           ${p.owner?.novice_protected ? `<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered">${rtsIcon('shield')} Novice</span>` : ''}
         </span>
-        <span class="chip chip-accent level-chip" id="planet-level-chip">Level ${p.level}</span>
+        <span class="chip chip-accent level-chip" id="planet-level-chip">Level ${fmtNumber(p.level)}</span>
       </div>
       ${p.owner_id ? `
         <div class="row">
@@ -316,7 +321,7 @@ function climateReadout(p, attribute) {
   const tone = inRange(value, target) ? 'good' : inRange(value, viable) ? 'warn' : 'danger';
   return {
     tone,
-    label: `L${target.level}: ${target.min}-${target.max}`,
+    label: `L${fmtNumber(target.level)}: ${fmtNumber(target.min)}-${fmtNumber(target.max)}`,
   };
 }
 
@@ -357,7 +362,7 @@ function terraformPreview(p, attribute, increase) {
     change: `${oldValue}→${newValue}`,
     sign: increase ? '+' : '-',
     tone: blocked ? 'disabled' : tone,
-    title: blocked ? blocked : `${verb} ${label}: ${oldValue} → ${newValue}. Cost: ${GAME.TERRAFORM_ENERGY_COST} energy`,
+    title: blocked ? blocked : `${verb} ${label}: ${fmtNumber(oldValue)} → ${fmtNumber(newValue)}. Cost: ${fmtNumber(GAME.TERRAFORM_ENERGY_COST)} energy`,
     disabled: !!blocked,
   };
 }
@@ -371,7 +376,7 @@ function renderTerraformPreviewButton(p, attribute, increase) {
       aria-label="${esc(preview.title)}"
       ${preview.disabled ? 'disabled' : ''}>
       <span class="terraform-btn-sign">${preview.sign}</span>
-      <span class="terraform-btn-energy">(${GAME.TERRAFORM_ENERGY_COST} ${rtsIcon('battery')})</span>
+      <span class="terraform-btn-energy">(${fmtNumber(GAME.TERRAFORM_ENERGY_COST)} ${rtsIcon('battery')})</span>
     </button>`;
 }
 
@@ -383,10 +388,10 @@ function refreshPlanetReadouts(p) {
   const productionEl = el('planet-production-val');
   const outputEl = el('planet-output-val');
   const diagnostics = biosphereDiagnostics(p);
-  if (levelEl) levelEl.textContent = `Level ${p.level}`;
-  if (atmoEl) atmoEl.textContent = `${p.atmosphere}/100`;
-  if (tempEl) tempEl.textContent = `${p.temperature}/100`;
-  if (stabilityEl) stabilityEl.textContent = `${diagnostics.stability}/5`;
+  if (levelEl) levelEl.textContent = `Level ${fmtNumber(p.level)}`;
+  if (atmoEl) atmoEl.textContent = `${fmtNumber(p.atmosphere)}/${fmtNumber(100)}`;
+  if (tempEl) tempEl.textContent = `${fmtNumber(p.temperature)}/${fmtNumber(100)}`;
+  if (stabilityEl) stabilityEl.textContent = `${fmtNumber(diagnostics.stability)}/5`;
   if (productionEl) productionEl.textContent = `${productionRateLabel(diagnostics.production)}`;
   if (outputEl) outputEl.innerHTML = renderBallOutput(p.ball_color);
 
@@ -440,10 +445,10 @@ function summarizePlanetInventory(items = []) {
   });
 
   const parts = [];
-  if (resources) parts.push(`${resources.toLocaleString()} resources`);
-  if (modules) parts.push(`${modules.toLocaleString()} modules`);
-  if (consumables) parts.push(`${consumables.toLocaleString()} consumables`);
-  if (other) parts.push(`${other.toLocaleString()} other`);
+  if (resources) parts.push(`${fmtNumber(resources)} resources`);
+  if (modules) parts.push(`${fmtNumber(modules)} modules`);
+  if (consumables) parts.push(`${fmtNumber(consumables)} consumables`);
+  if (other) parts.push(`${fmtNumber(other)} other`);
   return { total, label: parts.length ? parts.slice(0, 3).join(' · ') : 'Storage empty' };
 }
 
@@ -459,11 +464,30 @@ function renderPlanetInventoryCard(p, items = [], shipHere = false) {
       <div class="hold-card-shell">
         <div class="hold-card-main">
           <div class="bio-health-top"><span>${rtsIcon('load')} Deposit</span></div>
-          <div class="bio-health-count${summary.total > capacity ? ' hold-over' : ''}">${summary.total.toLocaleString()} / ${capacity.toLocaleString()} units</div>
+          <div class="bio-health-count${summary.total > capacity ? ' hold-over' : ''}">${fmtNumber(summary.total)} / ${fmtNumber(capacity)} units</div>
           <div class="bio-health-meter"><span style="width:${pct}%"></span></div>
         </div>
       </div>
     </button>`;
+}
+
+async function refreshShipHoldStateForTransfer() {
+  if (!S.ship?.id) {
+    S.shipHoldUsed = 0;
+    S.shipHoldTransferReady = false;
+    return [];
+  }
+
+  try {
+    const items = await getShipInventory(S.ship.id);
+    S.shipHoldUsed = items.reduce((total, item) => total + Number(item.quantity || 0), 0);
+    S.shipHoldTransferReady = true;
+    return items;
+  } catch (e) {
+    S.shipHoldTransferReady = false;
+    console.warn('refreshShipHoldStateForTransfer:', e);
+    return [];
+  }
 }
 
 async function refreshPlanetInventoryCardAndModal() {
@@ -472,6 +496,9 @@ async function refreshPlanetInventoryCardAndModal() {
   const summary = summarizePlanetInventory(items);
   S.planetInventorySummary = summary;
   S.planetInventoryItems = items;
+  const shipHere = shipAtPlanet(S.ship, S.currentPlanet);
+  if (shipHere) await refreshShipHoldStateForTransfer();
+  const canTransferToShip = shipHere && S.shipHoldTransferReady !== false;
 
   const card = el('planet-hold-card');
   if (card) {
@@ -479,7 +506,7 @@ async function refreshPlanetInventoryCardAndModal() {
     const pct = capacity > 0 ? Math.min(100, Math.round((summary.total / capacity) * 100)) : 0;
     const count = card.querySelector('.bio-health-count');
     if (count) {
-      count.textContent = `${summary.total.toLocaleString()} / ${capacity.toLocaleString()} units`;
+      count.textContent = `${fmtNumber(summary.total)} / ${fmtNumber(capacity)} units`;
       count.classList.toggle('hold-over', summary.total > capacity);
     }
     const meter = card.querySelector('.bio-health-meter span');
@@ -492,12 +519,12 @@ async function refreshPlanetInventoryCardAndModal() {
   const modal = el('planet-hold-modal');
   const itemsEl = el('planet-hold-items');
   if (modal?.classList.contains('open') && itemsEl) {
-    itemsEl.innerHTML = renderItemList(items, 'planet', shipAtPlanet(S.ship, S.currentPlanet) ? S.currentPlanet.id : null);
+    itemsEl.innerHTML = renderItemList(items, 'planet', canTransferToShip ? S.currentPlanet.id : null);
     wireInventoryItemMenus(itemsEl);
   }
 
   const totalEl = el('planet-hold-total');
-  if (totalEl) totalEl.textContent = `${summary.total.toLocaleString()} units`;
+  if (totalEl) totalEl.textContent = `${fmtNumber(summary.total)} units`;
   return items;
 }
 
@@ -519,7 +546,7 @@ function ensurePlanetHoldModal() {
       </div>
       <div id="planet-hold-items" class="rts-modal-body planet-hold-modal-body"></div>
       <div id="planet-hold-compose" class="rts-modal-compose">
-        <div id="planet-hold-total" class="rts-modal-status" aria-live="polite">0 units</div>
+        <div id="planet-hold-total" class="rts-modal-status" aria-live="polite">${fmtNumber(0)} units</div>
       </div>
     </div>
   `;
@@ -564,9 +591,10 @@ async function openPlanetHoldModal() {
   try {
     const items = await refreshPlanetInventoryCardAndModal();
     const summary = summarizePlanetInventory(items);
-    if (totalEl) totalEl.textContent = `${summary.total.toLocaleString()} units`;
+    if (totalEl) totalEl.textContent = `${fmtNumber(summary.total)} units`;
     if (itemsEl) {
-      itemsEl.innerHTML = renderItemList(items, 'planet', shipAtPlanet(S.ship, S.currentPlanet) ? S.currentPlanet.id : null);
+      const canTransferToShip = shipAtPlanet(S.ship, S.currentPlanet) && S.shipHoldTransferReady !== false;
+      itemsEl.innerHTML = renderItemList(items, 'planet', canTransferToShip ? S.currentPlanet.id : null);
       wireInventoryItemMenus(itemsEl);
     }
   } catch (e) {
@@ -798,8 +826,8 @@ function bioActionState(p, step, diagnostics) {
     disabled,
     recommended,
     label: `Add ${speciesLabel}`,
-    metaHtml: `(${GAME.BIO_ENERGY_COST} ${rtsIcon('battery')})`,
-    title: `Add ${speciesLabel} for ${GAME.BIO_ENERGY_COST} energy`,
+    metaHtml: `(${fmtNumber(GAME.BIO_ENERGY_COST)} ${rtsIcon('battery')})`,
+    title: `Add ${speciesLabel} for ${fmtNumber(GAME.BIO_ENERGY_COST)} energy`,
   };
 }
 
@@ -1116,7 +1144,7 @@ function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, car
 registerCombatScreen('attack-ship', {
   title: `${rtsIcon('attack')} Attack ship`,
   emptyMsg: 'No enemy ships in orbit.',
-  cardSubFn: s => `HP: ${s.hp}/${s.hull} · Owner: ${esc(ownerName(s) || '?')}`,
+  cardSubFn: s => `HP: ${fmtNumber(s.hp)}/${fmtNumber(s.hull)} · Owner: ${esc(ownerName(s) || '?')}`,
   btnClass: 'btn-danger',
   btnStyle: null,
   btnLabel: `${rtsIcon('attack')} Attack`,
@@ -1135,14 +1163,14 @@ function renderEmptySpace(planet) {
     <div class="section">
       <div class="card-title secondary-title" style="margin-bottom:6px">EMPTY SPACE</div>
       ${S.ship ? `
-        ${row('HP', `${S.ship.hp}/${S.ship.hull}`)}
+        ${row('HP', `${fmtNumber(S.ship.hp)}/${fmtNumber(S.ship.hull)}`)}
         ${traveling ? `${etaRow(etaSecs)}` : ''}
       ` : '<div class="text-muted">No ship registered.</div>'}
     </div>
     ${planet ? `
     <div class="section">
       <div class="card-title secondary-title" style="margin-bottom:6px">NEARBY PLANET</div>
-      <div class="row"><span class="label">${esc(planet.name)}</span><span class="chip">Level ${planet.level}</span></div>
+      <div class="row"><span class="label">${esc(planet.name)}</span><span class="chip">Level ${fmtNumber(planet.level)}</span></div>
       <div class="row"><span class="label">Your ship is not in orbit</span><span></span></div>
       ${S.ship ? `<button class="btn btn-primary btn-full" id="empty-move-btn">${rtsIcon('ship')} Move here</button>` : ''}
     </div>` : ''}

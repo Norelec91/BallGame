@@ -258,8 +258,13 @@ function shipEtaSecs(ship) {
   return ship.arrival_epoch_seconds - serverNowEpoch();
 }
 
+function fmtNumber(value) {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n.toLocaleString() : String(value ?? '');
+}
+
 function formatLoot(loot) {
-  return loot.length ? loot.map(l => `${l.item_name} ×${l.quantity}`).join(', ') : 'nothing';
+  return loot.length ? loot.map(l => `${l.item_name} ×${fmtNumber(l.quantity)}`).join(', ') : 'nothing';
 }
 
 function ts(epoch) {
@@ -690,7 +695,7 @@ function updateBell() {
   btn.style.display = S.player && S.route !== 'login' ? 'inline-flex' : 'none';
   btn.classList.toggle('has-unread', S.unreadCount > 0);
   if (S.unreadCount > 0) {
-    cnt.textContent = S.unreadCount > 99 ? '99+' : S.unreadCount;
+    cnt.textContent = S.unreadCount > 99 ? '99+' : fmtNumber(S.unreadCount);
     cnt.style.display = 'block';
   } else {
     cnt.style.display = 'none';
@@ -860,6 +865,10 @@ function onboardingStep() {
   return (o && typeof o.step === 'string' && o.step.endsWith('/3')) ? o.step : null;
 }
 
+function isOnboardingObjective(objective = S.missionObjective) {
+  return !!(objective && typeof objective.step === 'string' && objective.step.endsWith('/3'));
+}
+
 function applyOnboardingGate() {
   const bar = el('tab-bar');
   if (!bar) return;
@@ -897,26 +906,101 @@ function renderMissionObjectiveBar() {
   const bar = el('mission-objective-bar');
   if (!bar) return;
   const objective = S.player && S.route !== 'login' ? S.missionObjective : null;
-  if (!objective) {
+  const showTopObjective = objective && !isOnboardingObjective(objective);
+  if (!showTopObjective) {
     bar.classList.remove('active');
     bar.innerHTML = '';
+    renderInlineOnboardingObjective(objective && isOnboardingObjective(objective) ? objective : null);
     return;
   }
 
   bar.classList.add('active');
   bar.innerHTML = `
     <button type="button" class="mission-objective-pill" id="mission-objective-btn"
-      data-mission-action="${esc(objective.action)}"
-      title="${esc(objective.body)}"
-      aria-label="${esc(`${objective.title}. ${objective.cta}`)}">
+      data-mission-action="${esc(showTopObjective.action)}"
+      title="${esc(showTopObjective.body)}"
+      aria-label="${esc(`${showTopObjective.title}. ${showTopObjective.cta}`)}">
       <span class="mission-objective-icon">${rtsIcon('flag')}</span>
       <span class="mission-objective-copy">
-        <span class="mission-objective-kicker">Objective ${esc(objective.step)}</span>
-        <strong>${esc(objective.title)}</strong>
+        <span class="mission-objective-kicker">Objective ${esc(showTopObjective.step)}</span>
+        <strong>${esc(showTopObjective.title)}</strong>
       </span>
-      <span class="mission-objective-cta">${esc(objective.cta)}</span>
+      <span class="mission-objective-cta">${esc(showTopObjective.cta)}</span>
     </button>`;
+  renderInlineOnboardingObjective(null);
+}
 
+function renderInlineOnboardingObjective(objective) {
+  const existing = el('mission-objective-inline');
+  const root = main();
+  if (!objective || !root || S.route === 'login') {
+    existing?.remove();
+    return;
+  }
+
+  const actionKind = String(objective.action || '').split(':')[0];
+  const targetId = actionKind === 'map'
+    ? 'map-panel'
+    : (actionKind === 'ship' ? 'ship-command' : (actionKind === 'load-balls' ? 'planet-command' : 'planet-biosphere-section'));
+  const target = el(targetId);
+  const panel = existing || document.createElement('section');
+  panel.id = 'mission-objective-inline';
+  panel.className = `mission-inline-card section mission-inline-${esc(actionKind || 'action')}`;
+  panel.setAttribute('aria-live', 'polite');
+  panel.innerHTML = `
+    <div class="mission-inline-head">
+      <span class="chip chip-accent">First Voyage ${esc(objective.step)}</span>
+      <span class="mission-inline-label">${rtsIcon('flag')} Objective</span>
+    </div>
+    <div class="mission-inline-title">${esc(objective.title)}</div>
+    <div class="mission-inline-copy">${esc(objective.body)}</div>
+    <div class="mission-inline-checklist">
+      ${objective.checks.map(check => `
+        <div class="mission-inline-check ${check.done ? 'done' : ''}">
+          ${check.done ? rtsIcon('ok') : '<span class="mission-dot"></span>'}
+          <span>${esc(check.label)}</span>
+        </div>`).join('')}
+    </div>
+    <button type="button" class="btn btn-primary btn-full mission-inline-cta"
+      data-mission-action="${esc(objective.action)}">${esc(objective.cta)}</button>
+  `;
+
+  const cta = panel.querySelector('.mission-inline-cta');
+  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', errorMessage(e)));
+
+  if (targetId === 'map-panel' && target) {
+    if (target.firstChild !== panel) target.insertBefore(panel, target.firstChild);
+  } else if (targetId === 'planet-biosphere-section' && target?.parentElement) {
+    if (target.previousSibling !== panel) target.parentElement.insertBefore(panel, target);
+  } else if (target && target.parentElement) {
+    if (target.nextSibling !== panel) target.parentElement.insertBefore(panel, target.nextSibling);
+  } else {
+    if (root.firstChild !== panel) root.insertBefore(panel, root.firstChild);
+  }
+}
+
+let _missionObjectiveRenderScheduled = false;
+function scheduleMissionObjectiveRender() {
+  if (_missionObjectiveRenderScheduled) return;
+  _missionObjectiveRenderScheduled = true;
+  requestAnimationFrame(() => {
+    _missionObjectiveRenderScheduled = false;
+    renderMissionObjectiveBar();
+  });
+}
+
+function installMissionObjectiveObserver() {
+  const root = main();
+  if (!root || root.dataset.missionObjectiveObserver === '1') return;
+  const observer = new MutationObserver(() => scheduleMissionObjectiveRender());
+  observer.observe(root, { childList: true });
+  root.dataset.missionObjectiveObserver = '1';
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', installMissionObjectiveObserver, { once: true });
+} else {
+  installMissionObjectiveObserver();
 }
 
 function ballColorName(color) {
@@ -978,7 +1062,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
       return {
         step: '1/3',
         title: `Warm up ${attr}`,
-        body: `Nudge ${attr} into the 9-89 band so Homeworld reaches Level 1 and can support life. Current ${attr}: ${value}/100.`,
+        body: `Nudge ${attr} into the ${fmtNumber(9)}-${fmtNumber(89)} band so Homeworld reaches Level ${fmtNumber(1)} and can support life. Current ${attr}: ${fmtNumber(value)}/${fmtNumber(100)}.`,
         action: `terraform:${attr}:${direction}`,
         cta: `Adjust ${attr}`,
         checks,
@@ -998,7 +1082,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
       return {
         step: '1/3',
         title: 'Charge ship energy',
-        body: `Adding life uses 100 ship energy. Current energy: ${shipEnergy}. Keep the ship in orbit while the generator charges.`,
+        body: `Adding life uses ${fmtNumber(100)} ship energy. Current energy: ${fmtNumber(shipEnergy)}. Keep the ship in orbit while the generator charges.`,
         action: 'ship',
         cta: 'Open ship',
         checks,
@@ -1029,7 +1113,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     }
     return {
       step: '2/3',
-      title: `Load ${colorLabel} Balls`,
+      title: `Load ${FIRST_OBJECTIVE_LOAD_TARGET} ${colorLabel} Balls`,
       body: planetBalls > 0
         ? `Move ${colorLabel.toLowerCase()} balls from Homeworld into the ship hold — the harvest to carry on your first voyage.`
         : `Homeworld is producing now. Wait for the next tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
@@ -1394,11 +1478,14 @@ async function getPlanetInventory(planetId) {
   return safeFetch(`/planets/${planetId}/inventory`, 'items');
 }
 
-function renderInventoryInlineActions({ canTransfer, canEquip, canUse, source }) {
+function renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, source }) {
   const buttons = [];
-  if (canTransfer) {
-    const isLoad = source === 'planet';
+  const isLoad = source === 'planet';
+  if (hasTransferAction && canTransfer) {
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="transfer">${rtsIcon(isLoad ? 'load' : 'unload')} ${isLoad ? 'Load' : 'Unload'}</button>`);
+  } else if (hasTransferAction) {
+    const actionLabel = isLoad ? 'Load' : 'Unload';
+    buttons.push(`<button type="button" class="btn btn-ghost btn-sm inventory-inline-action-btn inventory-inline-action-disabled" disabled title="${esc(transferDisabledReason)}" aria-label="${esc(`${actionLabel} unavailable: ${transferDisabledReason}`)}">${rtsIcon(isLoad ? 'load' : 'unload')} <span>${actionLabel}</span><span class="inventory-action-note">${esc(transferDisabledReason)}</span></button>`);
   }
   if (canEquip) {
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="equip">${rtsIcon('tool')} Equip</button>`);
@@ -1418,7 +1505,7 @@ function renderInventoryInlineTransfer({ source, max }) {
       <div class="inventory-inline-transfer-row">
         <span class="inventory-inline-transfer-label">Quantity:</span>
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="-1" aria-label="Decrease quantity">−</button>
-        <span class="inventory-inline-transfer-value" data-transfer-qty-value>${initialQty}</span>
+        <span class="inventory-inline-transfer-value" data-transfer-qty-value data-qty="${initialQty}">${fmtNumber(initialQty)}</span>
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="1" aria-label="Increase quantity">+</button>
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-max" data-transfer-qty-max>MAX</button>
       </div>
@@ -1427,6 +1514,38 @@ function renderInventoryInlineTransfer({ source, max }) {
         <button type="button" class="btn btn-ghost btn-sm inventory-transfer-cancel" data-transfer-cancel>Cancel</button>
       </div>
     </div>`;
+}
+
+function inventoryDestinationSpace(source) {
+  if (source === 'planet') {
+    if (!S.ship) return null;
+    if (S.shipHoldTransferReady === false) return 0;
+    const capacity = Number(S.ship?.hold ?? 0);
+    return Math.max(0, capacity - Number(S.shipHoldUsed ?? 0));
+  }
+  if (source === 'ship') {
+    if (!S.currentPlanet) return null;
+    if (S.planetInventoryTransferReady === false) return 0;
+    const capacity = Number(S.currentPlanet?.ball_capacity ?? 0);
+    return Math.max(0, capacity - Number(S.planetInventorySummary?.total ?? 0));
+  }
+  return null;
+}
+
+function inventoryTransferMax(item, source) {
+  const qty = Math.max(0, Number(item?.quantity || 0));
+  const destinationSpace = inventoryDestinationSpace(source);
+  return Math.floor(Math.max(0, Math.min(qty, destinationSpace ?? qty)));
+}
+
+function inventoryTransferBlockedReason(source) {
+  if (source === 'planet') {
+    return S.shipHoldTransferReady === false ? 'Cargo unavailable' : 'Cargo full';
+  }
+  if (source === 'ship') {
+    return S.planetInventoryTransferReady === false ? 'Deposit unavailable' : 'Deposit full';
+  }
+  return 'Unavailable';
 }
 
 function renderItemList(items, source, planetId) {
@@ -1446,10 +1565,13 @@ function renderItemList(items, source, planetId) {
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
   const rows = sortedItems.map(item => {
-    const canTransfer = !!planetId;
+    const transferMax = inventoryTransferMax(item, source);
+    const hasTransferAction = !!planetId;
+    const canTransfer = !!planetId && transferMax > 0;
+    const transferDisabledReason = hasTransferAction && !canTransfer ? inventoryTransferBlockedReason(source) : '';
     const canEquip = source === 'ship' && item.type === 'module';
     const canUse = source === 'ship' && item.usable;
-    const hasActions = canTransfer || canEquip || canUse;
+    const hasActions = hasTransferAction || canEquip || canUse;
     const hasBallIcon = inventoryItemBallColor(item.name);
     const rowAttrs = hasActions ? `
         role="button"
@@ -1461,9 +1583,11 @@ function renderItemList(items, source, planetId) {
         data-item-id="${item.item_id}"
         data-instance-id="${item.id ?? ''}"
         data-item-name="${esc(item.name)}"
-        data-max="${item.quantity}"
+        data-max="${transferMax}"
+        data-stack-qty="${item.quantity}"
         data-planet-id="${planetId || ''}"
         data-can-transfer="${canTransfer ? '1' : '0'}"
+        data-transfer-blocked-reason="${esc(transferDisabledReason)}"
         data-transfer-direction="${source === 'planet' ? 'load' : 'unload'}"
         data-can-equip="${canEquip ? '1' : '0'}"
         data-can-use="${canUse ? '1' : '0'}"` : '';
@@ -1472,12 +1596,12 @@ function renderItemList(items, source, planetId) {
       <div class="item-row inventory-item-row${hasActions ? ' item-row-actionable' : ''}"${rowAttrs}${ballColorAttr}>
         <div class="inventory-item-main">
           <span class="item-name ${hasBallIcon ? 'item-name-ball' : ''}">${renderInventoryItemName(item.name)}</span>
-          ${item.ship_slot === 'battery' ? `<span class="item-charge chip" title="Stored charge">${rtsIcon('battery')} ${Math.round(item.stored_energy || 0)}</span>` : ''}
-          <span class="item-qty">${item.quantity}</span>
+          ${item.ship_slot === 'battery' ? `<span class="item-charge chip" title="Stored charge">${rtsIcon('battery')} ${fmtNumber(Math.round(item.stored_energy || 0))}</span>` : ''}
+          <span class="item-qty">${fmtNumber(item.quantity)}</span>
           ${hasActions ? '<span class="inventory-item-expand-indicator" aria-hidden="true">▾</span>' : ''}
         </div>
-        ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ canTransfer, canEquip, canUse, source })}</div>` : ''}
-        ${canTransfer ? renderInventoryInlineTransfer({ source, max: item.quantity }) : ''}
+        ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, source })}</div>` : ''}
+        ${canTransfer ? renderInventoryInlineTransfer({ source, max: transferMax }) : ''}
       </div>
     `;
   }).join('');
@@ -1510,7 +1634,7 @@ function toggleInventoryItemMenu(row) {
 function getInventoryInlineTransferQty(row) {
   const valueEl = row?.querySelector('[data-transfer-qty-value]');
   const maxQty = parseInt(row?.dataset.max, 10) || 1;
-  const rawQty = parseInt(valueEl?.textContent || '1', 10) || 1;
+  const rawQty = parseInt(valueEl?.dataset.qty || '1', 10) || 1;
   return Math.max(1, Math.min(maxQty, rawQty));
 }
 
@@ -1518,7 +1642,55 @@ function setInventoryInlineTransferQty(row, qty) {
   const valueEl = row?.querySelector('[data-transfer-qty-value]');
   if (!valueEl) return;
   const maxQty = parseInt(row.dataset.max, 10) || 1;
-  valueEl.textContent = String(Math.max(1, Math.min(maxQty, qty || 1)));
+  const nextQty = Math.max(1, Math.min(maxQty, qty || 1));
+  valueEl.dataset.qty = String(nextQty);
+  valueEl.textContent = fmtNumber(nextQty);
+}
+
+function stepInventoryInlineTransferQty(row, step) {
+  const delta = parseInt(step, 10) || 0;
+  if (!delta) return;
+  setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row) + delta);
+}
+
+function stopInventoryQtyRepeat(btn) {
+  if (!btn) return;
+  if (btn._inventoryQtyRepeatDelay) {
+    clearTimeout(btn._inventoryQtyRepeatDelay);
+    btn._inventoryQtyRepeatDelay = null;
+  }
+  if (btn._inventoryQtyRepeatInterval) {
+    clearInterval(btn._inventoryQtyRepeatInterval);
+    btn._inventoryQtyRepeatInterval = null;
+  }
+  btn.classList.remove('is-repeating');
+  if (btn._inventoryQtySuppressTimer) clearTimeout(btn._inventoryQtySuppressTimer);
+  btn._inventoryQtySuppressClick = true;
+  btn._inventoryQtySuppressTimer = setTimeout(() => {
+    btn._inventoryQtySuppressClick = false;
+    btn._inventoryQtySuppressTimer = null;
+  }, 250);
+}
+
+function startInventoryQtyRepeat(row, btn, event) {
+  if (!row || !btn || btn.disabled) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+
+  const step = btn.dataset.transferQtyStep;
+  stopInventoryQtyRepeat(btn);
+  stepInventoryInlineTransferQty(row, step);
+  btn._inventoryQtySuppressClick = true;
+  btn.classList.add('is-repeating');
+
+  try { btn.setPointerCapture?.(event.pointerId); } catch (_) {}
+
+  const repeat = () => stepInventoryInlineTransferQty(row, step);
+  btn._inventoryQtyRepeatDelay = setTimeout(() => {
+    repeat();
+    btn._inventoryQtyRepeatInterval = setInterval(repeat, 70);
+  }, 360);
 }
 
 function openInventoryInlineTransfer(row) {
@@ -1592,8 +1764,25 @@ function wireInventoryItemMenus(container, handlers = {}) {
       btn.onclick = e => {
         e.preventDefault();
         e.stopPropagation();
-        const step = parseInt(btn.dataset.transferQtyStep, 10) || 0;
-        setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row) + step);
+        if (btn._inventoryQtySuppressClick) {
+          if (btn._inventoryQtySuppressTimer) {
+            clearTimeout(btn._inventoryQtySuppressTimer);
+            btn._inventoryQtySuppressTimer = null;
+          }
+          btn._inventoryQtySuppressClick = false;
+          return;
+        }
+        stepInventoryInlineTransferQty(row, btn.dataset.transferQtyStep);
+      };
+      btn.onpointerdown = e => startInventoryQtyRepeat(row, btn, e);
+      btn.onpointerup = () => stopInventoryQtyRepeat(btn);
+      btn.onpointercancel = () => stopInventoryQtyRepeat(btn);
+      btn.onpointerleave = () => stopInventoryQtyRepeat(btn);
+      btn.onlostpointercapture = () => stopInventoryQtyRepeat(btn);
+      btn.onblur = () => stopInventoryQtyRepeat(btn);
+      btn.oncontextmenu = e => {
+        stopInventoryQtyRepeat(btn);
+        e.preventDefault();
       };
     });
     const maxBtn = row.querySelector('[data-transfer-qty-max]');
@@ -1723,8 +1912,8 @@ function openCombatPreviewModal({
   const attacker = shipCombatPreviewStats(S.ship);
   const stance = S.ship?.stance || 'neutral';
   const stanceLabel = STANCE_LABELS[stance] || 'Neutral';
-  const attackerHp = attacker.hull > 0 ? `${attacker.hp}/${attacker.hull}` : (attacker.hp || '?');
-  const targetHp = targetStats?.hull > 0 ? `${targetStats.hp}/${targetStats.hull}` : (targetStats?.hp || '?');
+  const attackerHp = attacker.hull > 0 ? `${fmtNumber(attacker.hp)}/${fmtNumber(attacker.hull)}` : (attacker.hp || '?');
+  const targetHp = targetStats?.hull > 0 ? `${fmtNumber(targetStats.hp)}/${fmtNumber(targetStats.hull)}` : (targetStats?.hp || '?');
   const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance);
   const warningHtml = warnings.map(w => `<div class="attack-preview-warning">${esc(w)}</div>`).join('');
   const renderedTargetRows = targetRows.length ? targetRows : [
@@ -1812,9 +2001,9 @@ function openConquerPreviewModal(planet, onConfirm) {
     targetSideTitle: 'Planet',
     targetStats: target,
     targetRows: [
-      ['Garrison HP', `${target.hp}/${target.hull}`],
-      ['Attack', target.attack],
-      ['Defense', target.defense],
+      ['Garrison HP', `${fmtNumber(target.hp)}/${fmtNumber(target.hull)}`],
+      ['Attack', fmtNumber(target.attack)],
+      ['Defense', fmtNumber(target.defense)],
     ],
     warnings: [],
     errorLabel: 'Conquest failed',
@@ -1835,7 +2024,7 @@ function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcome
   let lootHtml = '';
   if (loot) {
     const lootText = loot.length
-      ? loot.map(it => `${it.quantity}x ${it.item_name}`).join(', ')
+      ? loot.map(it => `${fmtNumber(it.quantity)}x ${it.item_name}`).join(', ')
       : 'nothing';
     lootHtml = `<div class="attack-preview-stat"><span>Loot</span><strong>${esc(lootText)}</strong></div>`;
   }
@@ -1896,11 +2085,11 @@ function openAttackResultModal(r, targetName = 'target') {
   const won = r.attacker_wins;
   const rows = [
     ['Result', won ? 'Victory' : 'Defeat'],
-    ['Rounds', r.fight_rounds],
-    ['Damage dealt', r.dmg_to_target],
-    ['Damage taken', r.dmg_to_attacker],
+    ['Rounds', fmtNumber(r.fight_rounds)],
+    ['Damage dealt', fmtNumber(r.dmg_to_target)],
+    ['Damage taken', fmtNumber(r.dmg_to_attacker)],
   ];
-  if (S.ship?.hull > 0) rows.push(['Your ship HP', `${S.ship.hp}/${S.ship.hull}`]);
+  if (S.ship?.hull > 0) rows.push(['Your ship HP', `${fmtNumber(S.ship.hp)}/${fmtNumber(S.ship.hull)}`]);
   openCombatResultModal({
     title: 'BATTLE RESULT',
     tone: won ? 'good' : 'bad',
@@ -1918,8 +2107,8 @@ function openConquerResultModal(r, planetName = 'planet') {
     outcomeLabel: won ? `${planetName} conquered` : `Repelled at ${planetName}`,
     rows: [
       ['Result', won ? 'Conquered' : 'Repelled'],
-      ['Rounds', r.rounds],
-      ['Ship damage taken', r.ship_damage_taken],
+      ['Rounds', fmtNumber(r.rounds)],
+      ['Ship damage taken', fmtNumber(r.ship_damage_taken)],
     ],
   });
 }
@@ -1943,7 +2132,7 @@ function syncShipTravelAnimation(ship) {
 }
 
 export {
-  S, api, errorMessage, serverNowEpoch, shipEtaSecs, formatLoot, ts, eta, clamp01, sleep,
+  S, api, errorMessage, serverNowEpoch, shipEtaSecs, fmtNumber, formatLoot, ts, eta, clamp01, sleep,
   refreshShipArrival, refreshShipHop, shipAtDestination, shipVisuallyArrived,
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
   activeTravelAnim, travelAnimComplete, startEtaTimer, coords, shipDestLabel, shipDestName,

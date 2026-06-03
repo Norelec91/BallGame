@@ -1,6 +1,6 @@
 import {
   S, api, errorMessage, navigate, el, main, register, sortPlanets, esc,
-  rtsIcon, alert_, closeAccountMenu,
+  rtsIcon, alert_, closeAccountMenu, fmtNumber,
 } from './app-core.js';
 
 let myPlanets = [];
@@ -25,7 +25,7 @@ function myPlanetsDrawerBody() { return el('myplanets-body'); }
 function updateMyPlanetsCount() {
   const count = myPlanetsLoaded ? myPlanets.length : 0;
   const badges = [mapMyPlanetsCount()].filter(Boolean);
-  badges.forEach(badge => { badge.textContent = String(count); });
+  badges.forEach(badge => { badge.textContent = fmtNumber(count); });
 }
 
 function renderMyPlanetsRows(planets) {
@@ -40,9 +40,9 @@ function renderMyPlanetsRows(planets) {
           </button>
         </span>
         <span class="myplanets-capital" aria-label="${p.is_capital ? 'Capital' : ''}" title="${p.is_capital ? 'Capital' : ''}">${capital}</span>
-        <span class="myplanets-level">${p.level || 0}</span>
-        <span class="myplanets-bio">${bio}</span>
-        <span class="myplanets-stability">${p.stability || 0}</span>
+        <span class="myplanets-level">${fmtNumber(p.level || 0)}</span>
+        <span class="myplanets-bio">${fmtNumber(bio)}</span>
+        <span class="myplanets-stability">${fmtNumber(p.stability || 0)}</span>
       </div>`;
   }).join('');
 }
