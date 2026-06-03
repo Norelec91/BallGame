@@ -55,8 +55,8 @@ register('map', async () => {
       </div>
       <div id="map-panel" class="is-empty">
         <div id="map-panel-handle"></div>
-        <div id="map-info" class="section"></div>
-        <div class="section">
+        <div id="map-context" class="section">
+          <div id="map-info"></div>
           <div id="map-actions"></div>
         </div>
       </div>

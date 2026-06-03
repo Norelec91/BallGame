@@ -64,7 +64,7 @@ function renderMyPlanetsList(query = '') {
   list.innerHTML = `
     <div class="myplanets-table inventory-table map-myplanets-table">
       <div class="myplanets-head inventory-head">
-        <span>Planet</span><span class="myplanets-capital-head" aria-hidden="true"></span><span>Level</span><span>Bio</span><span>Stability</span>
+        <span>Planet</span><span class="myplanets-capital-head" aria-hidden="true"></span><span>Level</span><span>Biology</span><span>Stability</span>
       </div>
       ${renderMyPlanetsRows(filtered)}
     </div>

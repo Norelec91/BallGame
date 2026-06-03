@@ -682,7 +682,7 @@ register('planet', async ({ planet } = {}) => {
 
     ${(fpIsOwner || fpShipHere) ? `
     <div class="section" id="planet-biosphere-section">
-      <div class="card-title secondary-title">BIOSPHERE</div>
+      <div class="card-title secondary-title">BIOLOGY</div>
       <div id="biosphere-panel" class="planet-biosphere-block">
         ${renderBiosphereHealth(fp)}
       </div>
@@ -1192,7 +1192,7 @@ function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
       <button class="btn btn-danger btn-full" id="conquer-btn" type="button" ${conquerDisabled}>${rtsIcon('attack')} Conquer</button>
     </div>` : ''}
     <div class="section">
-      <div class="card-title secondary-title">BIOSPHERE</div>
+      <div class="card-title secondary-title">BIOLOGY</div>
       <div id="biosphere-panel" class="planet-biosphere-block">${renderBiosphereHealth(p)}</div>
     </div>
   `;
