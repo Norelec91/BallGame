@@ -35,11 +35,57 @@ function mapPalette() {
   };
 }
 
+function mapOnboardingNodeId() {
+  const [kind, nodeId] = String(S.missionObjective?.action || '').split(':');
+  return kind === 'map' && nodeId ? Number(nodeId) : null;
+}
+
+function mapOnboardingPlanet() {
+  const nodeId = mapOnboardingNodeId();
+  return nodeId ? S.planets.find(p => Number(p.node_id) === nodeId) : null;
+}
+
+function selectMapItem(item) {
+  _map.selected = item || null;
+  updateMapInfo(_map.selected);
+  if (item && _map.proj) centerOn(item.x, item.y, item.z ?? 0);
+  drawMap();
+}
+
+function updateMapOnboardingTarget() {
+  const marker = el('map-onboarding-target');
+  if (!marker) return;
+
+  const planet = mapOnboardingPlanet();
+  const nodeId = planet?.node_id ? Number(planet.node_id) : null;
+  const selectedNodeId = _map.selected ? Number(_map.selected.node_id ?? _map.selected.id) : null;
+  const travelingToTarget = nodeId && Number(S.ship?.destination_node_id) === nodeId && shipVisuallyTraveling(S.ship);
+
+  if (!planet || !_map.proj || selectedNodeId === nodeId || travelingToTarget) {
+    marker.hidden = true;
+    marker.onclick = null;
+    return;
+  }
+
+  const [px, py] = projectCanvas(planet.x, planet.y, planet.z ?? 0);
+  marker.hidden = false;
+  marker.style.left = `${px}px`;
+  marker.style.top = `${py}px`;
+  marker.setAttribute('aria-label', `Select ${planet.name}`);
+  marker.title = `Select ${planet.name}`;
+  marker.onclick = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    selectMapItem(planet);
+  };
+}
+
 // Screen: Map
 register('map', async () => {
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-canvas"></canvas>
+      <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
       <div class="map-tools">
         <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
           <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
@@ -81,7 +127,8 @@ register('map', async () => {
   _map.travelPathKey = null;
   _map.palette = mapPalette();
   drawMap();
-  const focusPlanet = S.currentPlanet || (S.ship && S.planets.find(p =>
+  const onboardingPlanet = mapOnboardingPlanet();
+  const focusPlanet = onboardingPlanet || S.currentPlanet || (S.ship && S.planets.find(p =>
     p.x === S.ship.x && p.y === S.ship.y && p.z === S.ship.z
   ));
   if (_map.proj) {
@@ -117,6 +164,7 @@ register('map', async () => {
           drawMap();
           updateMapInfo(_map.selected);
           refreshMapSensors().catch(() => {});
+          refreshMissionObjective().catch(() => {});
         })
         .finally(() => { _map.shipArrivalRefreshing = false; });
     }
@@ -143,9 +191,7 @@ register('map', async () => {
         if (d < 18 && d < bestDist) { hit = item; bestDist = d; }
       }
     }
-    _map.selected = hit;
-    updateMapInfo(hit);
-    if (hit && _map.proj) centerOn(hit.x, hit.y, hit.z ?? 0);
+    selectMapItem(hit);
   });
 
   canvas.addEventListener('pointerdown', e => {
@@ -599,7 +645,10 @@ function drawMap() {
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, W, H);
 
-  if (!S.planets.length || !_map.bounds) return;
+  if (!S.planets.length || !_map.bounds) {
+    updateMapOnboardingTarget();
+    return;
+  }
 
   const { minX, rangeX, minY, rangeY, minZ = 0, rangeZ = 1 } = _map.bounds;
   const pad = 42;
@@ -806,6 +855,7 @@ function drawMap() {
       drawShipMarker(ctx, sx, sy, Math.atan2(dy - sy, dx - sx), 7, pal);
     }
   }
+  updateMapOnboardingTarget();
 }
 
 function initMapPanelSwipe() {
@@ -854,25 +904,31 @@ function updateMapInfo(item) {
   const panel = el('map-panel');
   if (!item) {
     panel?.classList.add('is-empty');
+    if (panel) delete panel.dataset.selectedNodeId;
     info.innerHTML = '';
     actions.innerHTML = '';
     _map.path = [];
+    updateMapOnboardingTarget();
     return;
   }
 
   panel?.classList.remove('is-empty');
   actions.innerHTML = '';
 
-  const addBtn = (cls, text, fn) => {
+  const addBtn = (cls, text, fn, attrs = {}) => {
     const b = document.createElement('button');
     b.className = `btn ${cls} btn-full map-context-btn`;
     b.innerHTML = text;
+    Object.entries(attrs).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) b.setAttribute(key, value);
+    });
     b.onclick = fn;
     actions.appendChild(b);
   };
 
   const isPlanet = item.node_id !== undefined;
   const nodeId = isPlanet ? item.node_id : item.id;
+  if (panel) panel.dataset.selectedNodeId = String(nodeId);
   _map.path = [];
   _map.pathRequestFor = nodeId;
   if (S.ship?.current_node_id && nodeId !== S.ship.current_node_id) {
@@ -892,7 +948,12 @@ function updateMapInfo(item) {
     Number(S.ship.dest_y) === Number(item.y) &&
     Number(S.ship.dest_z ?? 0) === Number(item.z ?? 0);
   const addMoveBtn = () => {
-    if (S.ship && !isShipHere && !isShipDestination) addBtn('btn-primary', `${rtsIcon('ship')} Move ship here`, () => moveShipTo(item));
+    if (S.ship && !isShipHere && !isShipDestination) {
+      addBtn('btn-primary', `${rtsIcon('ship')} Move Here`, () => moveShipTo(item), {
+        'data-map-action': 'move',
+        'data-map-node-id': nodeId,
+      });
+    }
   };
 
   if (isPlanet) {
@@ -930,6 +991,8 @@ function updateMapInfo(item) {
     `;
     addMoveBtn();
   }
+  updateMapOnboardingTarget();
+  document.dispatchEvent(new CustomEvent('map:rendered'));
 }
 
 async function moveShipTo(dest) {
@@ -970,8 +1033,7 @@ async function moveShipTo(dest) {
     _map.selected = null;
     drawMap();
     updateMapInfo(null);
-    // Advance the scripted onboarding immediately: moving is the Beat 3 finale,
-    // and this is what fires the first-voyage celebration on departure.
+    // Keep scripted onboarding on Beat 3 while traveling; arrival completes it.
     refreshMissionObjective().catch(() => {});
   });
 }

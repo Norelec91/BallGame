@@ -380,6 +380,8 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
     planet = db.query(Planet).filter(Planet.id == planet.id).with_for_update().first()
     if planet is None or planet.owner_id is not None:
         raise HTTPException(status_code=400, detail="Planet is already owned")
+    if planet.tutorial_owner_id is not None and planet.tutorial_owner_id != ship.owner_id:
+        raise HTTPException(status_code=404, detail="Planet not found")
 
     name = (name or "").strip()
     if not name:
@@ -392,6 +394,7 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
         raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
 
     initialize_colonized_planet(planet, ship.owner_id, name, int(time.time()))
+    planet.tutorial_owner_id = None
     node = planet.node
 
     try:

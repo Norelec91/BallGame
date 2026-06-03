@@ -20,6 +20,7 @@ const S = {
   missionOpen: false,
   missionObjective: null,
   missionTargetPlanet: null,
+  firstVoyageTargetNodeId: null,
   pendingMissionAction: null,
   lastOnboardingStep: null,
   notifications: [],
@@ -44,7 +45,7 @@ const S = {
 const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
 const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
 const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
-const FIRST_OBJECTIVE_LOAD_TARGET = 50;  // balls to load on the scripted first voyage
+const FIRST_OBJECTIVE_LOAD_TARGET = 20;  // balls to load on the scripted first voyage
 const FIRST_OBJECTIVE_BIO_CHAIN = [
   { type: 'grass', attr: 'grass', label: 'Grass' },
   { type: 'plant', attr: 'plants', label: 'Plant' },
@@ -639,6 +640,14 @@ function register(name, fn) { routes[name] = fn; }
 const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'forge', 'myplanets', 'login']);
 
 function _doNavigate(route, params) {
+  // Authoritative onboarding route guard (see isOnboardingRouteBlocked): the scripted
+  // tutorial gates Forge, My Planets, and the early Space Map. Hiding/disabling tabs is
+  // cosmetic; this blocks every path — programmatic navigate(), async buttons, browser
+  // history — from jumping ahead to a progression screen before its beat.
+  if (isOnboardingRouteBlocked(route)) {
+    route = onboardingSafeRoute();
+    params = undefined;
+  }
   if (S.screenAbort) S.screenAbort.abort();
   S.screenAbort = new AbortController();
   if (S.etaInterval) { clearInterval(S.etaInterval); S.etaInterval = null; }
@@ -858,8 +867,8 @@ function updateMissionButton() {
 }
 
 // Hard-gate during the scripted first 10 minutes: hide Forge and My Planets until
-// the 3-beat onboarding completes, and hide the Space Map until its finale (Beat 3).
-// Objective CTAs navigate programmatically, so hiding nav buttons never traps the player.
+// the 3-beat onboarding completes. Space Map stays hidden until the active step
+// needs it, because onboarding now guides the player by highlighting real controls.
 function onboardingStep() {
   const o = S.missionObjective;
   return (o && typeof o.step === 'string' && o.step.endsWith('/3')) ? o.step : null;
@@ -870,11 +879,21 @@ function isOnboardingObjective(objective = S.missionObjective) {
 }
 
 function applyOnboardingGate() {
-  const bar = el('tab-bar');
-  if (!bar) return;
   const step = onboardingStep();
   const active = !!step;
-  const allowMap = step === '3/3';
+
+  // Rankings is hidden and disabled during scripted onboarding; close it if open.
+  const rankingsBtn = el('rankings-btn');
+  if (rankingsBtn) {
+    rankingsBtn.style.display = active ? 'none' : '';
+    rankingsBtn.disabled = active;
+  }
+  if (active) el('leaderboard-drawer')?.classList.remove('open');
+
+  const bar = el('tab-bar');
+  if (!bar) return;
+  const actionKind = String(S.missionObjective?.action || '').split(':')[0];
+  const allowMap = step === '3/3' || actionKind === 'map';
   bar.querySelectorAll('button[data-route]').forEach(btn => {
     const route = btn.dataset.route;
     let hide = false;
@@ -883,12 +902,41 @@ function applyOnboardingGate() {
       else if (route === 'map') hide = !allowMap;
     }
     btn.style.display = hide ? 'none' : '';
+    // Hidden tabs (Forge / My Planets, and Map until allowed) are also disabled so
+    // they stay inert regardless of onboarding focus state.
+    btn.disabled = hide;
   });
 }
 
+// True when the scripted onboarding must not let the player reach `route` yet.
+// Mirrors the tab-visibility rules in applyOnboardingGate, but is enforced in the
+// router so programmatic navigation cannot bypass it. Profile/player-profile and
+// other non-progression routes stay reachable.
+function isOnboardingRouteBlocked(route) {
+  const step = onboardingStep();
+  if (!step || route === 'login') return false;
+  if (route === 'forge' || route === 'myplanets') return true;
+  if (route === 'map') {
+    const actionKind = String(S.missionObjective?.action || '').split(':')[0];
+    return !(step === '3/3' || actionKind === 'map');
+  }
+  return false;
+}
+
+// The route to fall back to when a blocked navigation is intercepted: the current
+// onboarding beat's route, else the current screen, else the planet home.
+function onboardingSafeRoute() {
+  const actionRoute = S.missionObjective?.action
+    ? onboardingRouteForAction(S.missionObjective.action)
+    : null;
+  if (actionRoute && !isOnboardingRouteBlocked(actionRoute)) return actionRoute;
+  if (S.route && S.route !== 'login' && !isOnboardingRouteBlocked(S.route)) return S.route;
+  return 'planet';
+}
+
 // Fire the first-voyage celebration exactly once, on the 3/3 -> done transition.
-// firstObjectiveState only returns null after the ship has departed (Beat 3
-// finale), so a cleared objective that was just at '3/3' is an unambiguous win.
+// firstObjectiveState only returns null after the ship arrives at the scripted
+// destination, so a cleared objective that was just at '3/3' is an unambiguous win.
 function maybeCelebrateOnboardingComplete() {
   const step = onboardingStep();
   if (step) { S.lastOnboardingStep = step; return; }
@@ -910,7 +958,8 @@ function renderMissionObjectiveBar() {
   if (!showTopObjective) {
     bar.classList.remove('active');
     bar.innerHTML = '';
-    renderInlineOnboardingObjective(objective && isOnboardingObjective(objective) ? objective : null);
+    clearInlineOnboardingObjective();
+    applyOnboardingFocus(objective && isOnboardingObjective(objective) ? objective : null);
     return;
   }
 
@@ -927,56 +976,234 @@ function renderMissionObjectiveBar() {
       </span>
       <span class="mission-objective-cta">${esc(showTopObjective.cta)}</span>
     </button>`;
-  renderInlineOnboardingObjective(null);
+  clearInlineOnboardingObjective();
+  applyOnboardingFocus(null);
 }
 
-function renderInlineOnboardingObjective(objective) {
+function clearInlineOnboardingObjective() {
   const existing = el('mission-objective-inline');
-  const root = main();
-  if (!objective || !root || S.route === 'login') {
-    existing?.remove();
+  existing?.remove();
+}
+
+function clearOnboardingFocus() {
+  restoreOnboardingControlLocks();
+  document.body.classList.remove('onboarding-focus-active');
+  document.body.removeAttribute('data-onboarding-focus');
+  document.querySelectorAll('.onboarding-focus-target,.onboarding-focus-context').forEach(node => {
+    node.classList.remove('onboarding-focus-target', 'onboarding-focus-context');
+    node.removeAttribute('data-onboarding-focus');
+  });
+}
+
+function onboardingRouteForAction(action) {
+  const kind = String(action || '').split(':')[0];
+  if (kind === 'map') return 'map';
+  if (kind === 'ship') return 'ship';
+  return 'planet';
+}
+
+function onboardingTabTarget(route) {
+  return route ? document.querySelector(`#tab-bar button[data-route="${route}"]`) : null;
+}
+
+function restoreOnboardingControlLocks() {
+  document.querySelectorAll('[data-onboarding-disabled]').forEach(control => {
+    if (control.dataset.onboardingDisabled === 'button') control.disabled = false;
+    if (control.dataset.onboardingPrevTabindex !== undefined) {
+      control.setAttribute('tabindex', control.dataset.onboardingPrevTabindex);
+    } else if (control.dataset.onboardingNoTabindex === '1') {
+      control.removeAttribute('tabindex');
+    }
+    if (control.dataset.onboardingPrevAriaDisabled !== undefined) {
+      control.setAttribute('aria-disabled', control.dataset.onboardingPrevAriaDisabled);
+    } else if (control.dataset.onboardingNoAriaDisabled === '1') {
+      control.removeAttribute('aria-disabled');
+    }
+    delete control.dataset.onboardingDisabled;
+    delete control.dataset.onboardingPrevTabindex;
+    delete control.dataset.onboardingNoTabindex;
+    delete control.dataset.onboardingPrevAriaDisabled;
+    delete control.dataset.onboardingNoAriaDisabled;
+  });
+}
+
+function lockOnboardingControl(control) {
+  if (!control || control.dataset.onboardingDisabled) return;
+  if (control.tagName === 'BUTTON') {
+    if (!control.disabled) {
+      control.disabled = true;
+      control.dataset.onboardingDisabled = 'button';
+    }
     return;
   }
 
-  const actionKind = String(objective.action || '').split(':')[0];
-  const targetId = actionKind === 'map'
-    ? 'map-panel'
-    : (actionKind === 'ship' ? 'ship-command' : (actionKind === 'load-balls' ? 'planet-command' : 'planet-biosphere-section'));
-  const target = el(targetId);
-  const panel = existing || document.createElement('section');
-  panel.id = 'mission-objective-inline';
-  panel.className = `mission-inline-card section mission-inline-${esc(actionKind || 'action')}`;
-  panel.setAttribute('aria-live', 'polite');
-  panel.innerHTML = `
-    <div class="mission-inline-head">
-      <span class="chip chip-accent">First Voyage ${esc(objective.step)}</span>
-      <span class="mission-inline-label">${rtsIcon('flag')} Objective</span>
-    </div>
-    <div class="mission-inline-title">${esc(objective.title)}</div>
-    <div class="mission-inline-copy">${esc(objective.body)}</div>
-    <div class="mission-inline-checklist">
-      ${objective.checks.map(check => `
-        <div class="mission-inline-check ${check.done ? 'done' : ''}">
-          ${check.done ? rtsIcon('ok') : '<span class="mission-dot"></span>'}
-          <span>${esc(check.label)}</span>
-        </div>`).join('')}
-    </div>
-    <button type="button" class="btn btn-primary btn-full mission-inline-cta"
-      data-mission-action="${esc(objective.action)}">${esc(objective.cta)}</button>
-  `;
-
-  const cta = panel.querySelector('.mission-inline-cta');
-  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', errorMessage(e)));
-
-  if (targetId === 'map-panel' && target) {
-    if (target.firstChild !== panel) target.insertBefore(panel, target.firstChild);
-  } else if (targetId === 'planet-biosphere-section' && target?.parentElement) {
-    if (target.previousSibling !== panel) target.parentElement.insertBefore(panel, target);
-  } else if (target && target.parentElement) {
-    if (target.nextSibling !== panel) target.parentElement.insertBefore(panel, target.nextSibling);
+  control.dataset.onboardingDisabled = 'control';
+  if (control.hasAttribute('tabindex')) {
+    control.dataset.onboardingPrevTabindex = control.getAttribute('tabindex');
   } else {
-    if (root.firstChild !== panel) root.insertBefore(panel, root.firstChild);
+    control.dataset.onboardingNoTabindex = '1';
   }
+  if (control.hasAttribute('aria-disabled')) {
+    control.dataset.onboardingPrevAriaDisabled = control.getAttribute('aria-disabled');
+  } else {
+    control.dataset.onboardingNoAriaDisabled = '1';
+  }
+  control.setAttribute('tabindex', '-1');
+  control.setAttribute('aria-disabled', 'true');
+}
+
+function isOnboardingControlLocked(control) {
+  return !!control?.dataset.onboardingDisabled;
+}
+
+function isOnboardingControlAllowed(control) {
+  return !!(
+    control?.closest('#top-bar')
+    // Surfaces opened from the top bar stay fully interactive during onboarding.
+    // Rankings is gated separately (hidden/disabled) in applyOnboardingGate.
+    || control?.closest('#notif-drawer')
+    || control?.closest('.profile-screen')
+    || control?.classList.contains('onboarding-focus-target')
+    || control?.closest('.onboarding-focus-target')
+  );
+}
+
+function applyOnboardingControlLocks() {
+  document.querySelectorAll('button,.inventory-item-row.item-row-actionable').forEach(control => {
+    if (!isOnboardingControlAllowed(control)) lockOnboardingControl(control);
+  });
+}
+
+function onboardingOpenModalCloseTarget() {
+  return document.querySelector(
+    '#planet-hold-modal.open #planet-hold-close, #ship-hold-modal.open #ship-hold-close, #transfer-modal.open #transfer-cancel'
+  );
+}
+
+function onboardingMapNodeId(objective = S.missionObjective) {
+  if (!objective || !isOnboardingObjective(objective)) return null;
+  const [kind, nodeId] = String(objective.action || '').split(':');
+  return kind === 'map' && nodeId ? nodeId : null;
+}
+
+function onboardingLoadObjectiveParts(objective = S.missionObjective) {
+  if (!objective || !isOnboardingObjective(objective)) return null;
+  const [kind, itemId, color] = String(objective.action || '').split(':');
+  if (kind !== 'load-balls') return null;
+  return { itemId, color };
+}
+
+function isOnboardingLoadBallsRow(row, objective = S.missionObjective) {
+  const load = onboardingLoadObjectiveParts(objective);
+  if (!row || !load || row.dataset.transferDirection !== 'load') return false;
+  return (!!load.itemId && row.dataset.itemId === load.itemId)
+    || (!!load.color && row.dataset.ballColor === load.color)
+    || (!load.itemId && !load.color);
+}
+
+function onboardingLoadRowTargetQty(row) {
+  if (!isOnboardingLoadBallsRow(row)) return 0;
+  const maxQty = parseInt(row?.dataset.max || '0', 10) || 0;
+  return Math.max(1, Math.min(FIRST_OBJECTIVE_LOAD_TARGET, maxQty || FIRST_OBJECTIVE_LOAD_TARGET));
+}
+
+function onboardingLoadItemTargetQty(item, source, maxQty) {
+  const load = onboardingLoadObjectiveParts();
+  if (!load || source !== 'planet') return 0;
+  const color = inventoryItemBallColor(item?.name);
+  const matches = (!!load.itemId && String(item?.item_id) === load.itemId)
+    || (!!load.color && color === load.color)
+    || (!load.itemId && !load.color);
+  if (!matches) return 0;
+  return Math.max(1, Math.min(FIRST_OBJECTIVE_LOAD_TARGET, Number(maxQty || FIRST_OBJECTIVE_LOAD_TARGET)));
+}
+
+function markOnboardingFocusTarget(target, context = null) {
+  if (!target) return false;
+  target.classList.add('onboarding-focus-target');
+  target.setAttribute('data-onboarding-focus', '1');
+  const shell = context || target.closest(
+    '.terraform-preview-row,.bio-health-step,.inventory-item-row,.vitals-hold-card,.vitals-step,.map-target-card,.map-target-row,.section,.tab-bar'
+  );
+  if (shell && shell !== target) shell.classList.add('onboarding-focus-context');
+  return true;
+}
+
+function onboardingPlanetTarget(kind, arg1, arg2) {
+  if (kind === 'terraform') {
+    const value = arg2 === 'increase' ? '1' : '0';
+    return document.querySelector(`[data-terraform="${arg1}:${value}"]`);
+  }
+
+  if (kind === 'bio') {
+    const panel = el('biosphere-panel');
+    return arg1
+      ? panel?.querySelector(`[data-bio-add="${arg1}"]`)
+      : panel?.querySelector('[data-bio-add]');
+  }
+
+  if (kind === 'load-balls') {
+    const modalOpen = el('planet-hold-modal')?.classList.contains('open');
+    if (!modalOpen) return el('planet-hold-card');
+
+    const inventory = el('planet-hold-items');
+    const row = (arg1
+      ? inventory?.querySelector(`[data-item-menu][data-transfer-direction="load"][data-item-id="${arg1}"]`)
+      : null)
+      || (arg2 ? inventory?.querySelector(`[data-item-menu][data-transfer-direction="load"][data-ball-color="${arg2}"]`) : null)
+      || inventory?.querySelector('[data-item-menu][data-transfer-direction="load"]');
+    if (!row) return el('planet-hold-close') || el('planet-hold-items');
+    if (row.classList.contains('is-transfer-open')) {
+      const targetQty = onboardingLoadRowTargetQty(row);
+      const currentQty = getInventoryInlineTransferQty(row);
+      if (targetQty && currentQty < targetQty) return row.querySelector('[data-transfer-qty-step="1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
+      if (targetQty && currentQty > targetQty) return row.querySelector('[data-transfer-qty-step="-1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
+      return row.querySelector('[data-transfer-confirm]') || row;
+    }
+    if (row.classList.contains('is-expanded')) return row;
+    return row;
+  }
+
+  return null;
+}
+
+function onboardingMapTarget() {
+  const nodeId = onboardingMapNodeId();
+  const selectedNodeId = el('map-panel')?.dataset.selectedNodeId || '';
+  const moveBtn = el('map-actions')?.querySelector('[data-map-action="move"]');
+  if (moveBtn && (!nodeId || selectedNodeId === String(nodeId))) return moveBtn;
+  const planetTarget = el('map-onboarding-target');
+  if (planetTarget && !planetTarget.hidden) return planetTarget;
+  return moveBtn
+    || el('map-panel')?.querySelector('.map-context-btn')
+    || el('map-canvas');
+}
+
+function applyOnboardingFocus(objective = S.missionObjective) {
+  clearOnboardingFocus();
+  if (!objective || !isOnboardingObjective(objective) || S.route === 'login') return;
+
+  const [kind, arg1, arg2] = String(objective.action || '').split(':');
+  const route = onboardingRouteForAction(objective.action);
+  let target = null;
+
+  if (S.route !== route) {
+    target = onboardingOpenModalCloseTarget() || onboardingTabTarget(route);
+  } else if (kind === 'map') {
+    target = onboardingMapTarget();
+  } else if (kind === 'ship') {
+    target = el('ship-energy-card') || el('ship-command');
+  } else {
+    target = onboardingPlanetTarget(kind, arg1, arg2);
+  }
+
+  if (!target) target = onboardingTabTarget(route);
+  if (!target) return;
+
+  document.body.classList.add('onboarding-focus-active');
+  document.body.dataset.onboardingFocus = kind || 'action';
+  markOnboardingFocusTarget(target);
+  applyOnboardingControlLocks();
 }
 
 let _missionObjectiveRenderScheduled = false;
@@ -993,7 +1220,7 @@ function installMissionObjectiveObserver() {
   const root = main();
   if (!root || root.dataset.missionObjectiveObserver === '1') return;
   const observer = new MutationObserver(() => scheduleMissionObjectiveRender());
-  observer.observe(root, { childList: true });
+  observer.observe(root, { childList: true, subtree: true });
   root.dataset.missionObjectiveObserver = '1';
 }
 
@@ -1002,6 +1229,7 @@ if (document.readyState === 'loading') {
 } else {
   installMissionObjectiveObserver();
 }
+document.addEventListener('map:rendered', scheduleMissionObjectiveRender);
 
 function ballColorName(color) {
   const c = color || 'red';
@@ -1025,6 +1253,44 @@ function ballItemId(items, color = 'red') {
   return item?.item_id ?? null;
 }
 
+function distanceBetweenNodes(a, b) {
+  const dx = Number(a?.x || 0) - Number(b?.x || 0);
+  const dy = Number(a?.y || 0) - Number(b?.y || 0);
+  const dz = Number(a?.z || 0) - Number(b?.z || 0);
+  return Math.hypot(dx, dy, dz);
+}
+
+function firstVoyageDestination(home, planets = S.planets) {
+  if (!home?.node_id) return null;
+  const notHome = p => p?.node_id && p.node_id !== home.node_id;
+  const remembered = S.firstVoyageTargetNodeId
+    ? (planets || []).find(p => notHome(p) && Number(p.node_id) === Number(S.firstVoyageTargetNodeId))
+    : null;
+  if (remembered) return remembered;
+
+  const shipTargetNodeId = S.ship?.destination_node_id && Number(S.ship.destination_node_id) !== Number(home.node_id)
+    ? S.ship.destination_node_id
+    : ((!shipAtNode(S.ship, home.node_id) && S.ship?.current_node_id && Number(S.ship.current_node_id) !== Number(home.node_id))
+      ? S.ship.current_node_id
+      : null);
+  const shipTarget = shipTargetNodeId
+    ? (planets || []).find(p => notHome(p) && Number(p.node_id) === Number(shipTargetNodeId))
+    : null;
+  if (shipTarget) {
+    S.firstVoyageTargetNodeId = shipTarget.node_id;
+    return shipTarget;
+  }
+
+  const unclaimed = (planets || []).filter(p => notHome(p) && !p.owner_id);
+  const fallback = (planets || []).filter(p => notHome(p) && p.owner_id !== S.player?.id);
+  const candidates = unclaimed.length ? unclaimed : fallback;
+  const target = candidates
+    .slice()
+    .sort((a, b) => distanceBetweenNodes(home, a) - distanceBetweenNodes(home, b))[0] || null;
+  if (target?.node_id) S.firstVoyageTargetNodeId = target.node_id;
+  return target;
+}
+
 function ballEtaToAfford(cost, have, ratePerSec) {
   if (have >= cost || ratePerSec <= 0) return null;
   const secs = Math.ceil((cost - have) / ratePerSec);
@@ -1035,7 +1301,7 @@ function ballEtaToAfford(cost, have, ratePerSec) {
 }
 
 // Scripted first 10 minutes: one clear win across three beats —
-// (1) make Homeworld produce more, (2) load balls, (3) move to a nearby node.
+// (1) make Homeworld produce more, (2) load balls, (3) reach the private colony target.
 // No forge, modules, combat, or second colony; those come after the finale.
 function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], shipItems = []) {
   if (!p?.is_capital || ownedPlanetCount !== 1) return null;
@@ -1045,12 +1311,16 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   const planetBalls = ballQty(planetItems, color);
   const shipBalls = ballQty(shipItems, color);
   const shipEnergy = S.ship?.energy || 0;
-  const movedOut = !shipHere; // ship left Homeworld — finale reached
+  const voyageDestination = firstVoyageDestination(p);
+  const voyageNodeId = voyageDestination?.node_id ?? null;
+  const arrivedAtVoyageDestination = voyageNodeId
+    ? shipAtNode(S.ship, voyageNodeId)
+    : (!shipHere && shipVisuallyArrived(S.ship));
 
   const checks = [
     { label: 'Homeworld production raised', done: (p.stability || 0) >= 1 },
     { label: `${FIRST_OBJECTIVE_LOAD_TARGET} balls loaded aboard`, done: shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET },
-    { label: 'Moved to a nearby node', done: movedOut },
+    { label: `Reached ${voyageDestination?.name || 'a nearby world'}`, done: arrivedAtVoyageDestination },
   ];
 
   // Beat 1 — Make Homeworld produce more (reach Stability 1, which doubles output).
@@ -1117,19 +1387,21 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
       body: planetBalls > 0
         ? `Move ${colorLabel.toLowerCase()} balls from Homeworld into the ship hold — the harvest to carry on your first voyage.`
         : `Homeworld is producing now. Wait for the next tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
-      action: `load-balls:${ballItemId(planetItems, color) || ''}`,
+      action: `load-balls:${ballItemId(planetItems, color) || ''}:${color}`,
       cta: planetBalls > 0 ? 'Load balls' : 'Check inventory',
       checks,
     };
   }
 
-  // Beat 3 — Set course for a nearby node (finale; clears once the ship departs).
-  if (movedOut) return null;
+  // Beat 3 — Set course for the server-created colony target; completes only on arrival.
+  if (arrivedAtVoyageDestination) return null;
   return {
     step: '3/3',
-    title: 'Set course',
-    body: 'Open the Space Map, pick the nearest connected node, and move your ship there. Arriving opens the rest of the galaxy.',
-    action: 'map',
+    title: `Reach ${voyageDestination?.name || 'a nearby world'}`,
+    body: voyageDestination
+      ? `Open the Space Map, select ${voyageDestination.name}, tap Move Here, then wait for arrival.`
+      : 'Open the Space Map, select the colony target, tap Move Here, then wait for arrival.',
+    action: voyageNodeId ? `map:${voyageNodeId}` : 'map',
     cta: 'Open map',
     checks,
   };
@@ -1496,14 +1768,17 @@ function renderInventoryInlineActions({ hasTransferAction, canTransfer, transfer
   return buttons.join('');
 }
 
-function renderInventoryInlineTransfer({ source, max }) {
+function renderInventoryInlineTransfer({ source, max, targetQty = 0 }) {
   const isLoad = source === 'planet';
   const directionLabel = isLoad ? 'Load' : 'Unload';
-  const initialQty = Math.max(1, Math.min(5, Number(max || 1)));
+  const desiredQty = Math.max(0, Number(targetQty || 0));
+  const defaultQty = Math.max(1, Math.min(5, Number(max || 1)));
+  const initialQty = desiredQty ? 1 : defaultQty;
+  const qtyLabel = desiredQty ? `Take ${fmtNumber(desiredQty)}` : 'Quantity:';
   return `
     <div class="inventory-inline-transfer" aria-label="${directionLabel} quantity">
       <div class="inventory-inline-transfer-row">
-        <span class="inventory-inline-transfer-label">Quantity:</span>
+        <span class="inventory-inline-transfer-label">${qtyLabel}</span>
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="-1" aria-label="Decrease quantity">−</button>
         <span class="inventory-inline-transfer-value" data-transfer-qty-value data-qty="${initialQty}">${fmtNumber(initialQty)}</span>
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="1" aria-label="Increase quantity">+</button>
@@ -1573,6 +1848,7 @@ function renderItemList(items, source, planetId) {
     const canUse = source === 'ship' && item.usable;
     const hasActions = hasTransferAction || canEquip || canUse;
     const hasBallIcon = inventoryItemBallColor(item.name);
+    const transferTargetQty = canTransfer ? onboardingLoadItemTargetQty(item, source, transferMax) : 0;
     const rowAttrs = hasActions ? `
         role="button"
         tabindex="0"
@@ -1601,7 +1877,7 @@ function renderItemList(items, source, planetId) {
           ${hasActions ? '<span class="inventory-item-expand-indicator" aria-hidden="true">▾</span>' : ''}
         </div>
         ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, source })}</div>` : ''}
-        ${canTransfer ? renderInventoryInlineTransfer({ source, max: transferMax }) : ''}
+        ${canTransfer ? renderInventoryInlineTransfer({ source, max: transferMax, targetQty: transferTargetQty }) : ''}
       </div>
     `;
   }).join('');
@@ -1620,7 +1896,7 @@ function setInventoryRowExpanded(row, expanded) {
 }
 
 function toggleInventoryItemMenu(row) {
-  if (!row) return;
+  if (!row || isOnboardingControlLocked(row)) return;
   const willExpand = !row.classList.contains('is-expanded');
   const container = row.closest('.inventory-table');
   if (container) {
@@ -1629,6 +1905,11 @@ function toggleInventoryItemMenu(row) {
     });
   }
   setInventoryRowExpanded(row, willExpand);
+  if (willExpand && isOnboardingLoadBallsRow(row) && row.dataset.canTransfer === '1') {
+    openInventoryInlineTransfer(row);
+    return;
+  }
+  scheduleMissionObjectiveRender();
 }
 
 function getInventoryInlineTransferQty(row) {
@@ -1645,6 +1926,7 @@ function setInventoryInlineTransferQty(row, qty) {
   const nextQty = Math.max(1, Math.min(maxQty, qty || 1));
   valueEl.dataset.qty = String(nextQty);
   valueEl.textContent = fmtNumber(nextQty);
+  if (isOnboardingLoadBallsRow(row)) scheduleMissionObjectiveRender();
 }
 
 function stepInventoryInlineTransferQty(row, step) {
@@ -1696,9 +1978,10 @@ function startInventoryQtyRepeat(row, btn, event) {
 function openInventoryInlineTransfer(row) {
   if (!row || row.dataset.canTransfer !== '1') return;
   const maxQty = parseInt(row.dataset.max, 10) || 1;
-  setInventoryInlineTransferQty(row, Math.max(1, Math.min(5, maxQty)));
   row.classList.add('is-expanded', 'is-transfer-open');
   row.setAttribute('aria-expanded', 'true');
+  setInventoryInlineTransferQty(row, onboardingLoadRowTargetQty(row) ? 1 : Math.max(1, Math.min(5, maxQty)));
+  scheduleMissionObjectiveRender();
 }
 
 async function confirmInventoryInlineTransfer(row) {
@@ -1807,6 +2090,7 @@ function wireInventoryItemMenus(container, handlers = {}) {
         e.preventDefault();
         e.stopPropagation();
         row.classList.remove('is-transfer-open', 'is-transfer-busy');
+        scheduleMissionObjectiveRender();
       };
     }
   });

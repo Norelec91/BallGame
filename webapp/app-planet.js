@@ -607,6 +607,7 @@ function closePlanetHoldModal() {
   if (!modal) return;
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
+  if (S.missionObjective) refreshMissionObjective().catch(() => {});
 }
 
 function wirePlanetInventoryCard() {

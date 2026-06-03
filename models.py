@@ -68,6 +68,7 @@ class Planet(Base):
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
     node_id           = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_planet_node", ondelete="CASCADE"), unique=True, nullable=False)
     owner_id          = Column(BigInteger, ForeignKey("players.id", name="fk_planets_owner", ondelete="SET NULL"), nullable=True)
+    tutorial_owner_id = Column(BigInteger, ForeignKey("players.id", name="fk_planets_tutorial_owner", ondelete="CASCADE"), nullable=True)
     start_atmosphere  = Column(Integer,    default=0)
     start_temperature = Column(Integer,    default=0)
     atmosphere        = Column(Integer,    default=0)
@@ -92,6 +93,7 @@ class Planet(Base):
     hue3              = Column(Integer,    nullable=True)
     ball_color        = Column(String(16), nullable=False, server_default="red")
     owner             = relationship("Player", foreign_keys=[owner_id])
+    tutorial_owner    = relationship("Player", foreign_keys=[tutorial_owner_id])
     node              = relationship("SpaceNode", back_populates="planet")
 
 

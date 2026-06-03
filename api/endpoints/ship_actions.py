@@ -16,6 +16,7 @@ from api.services.ship_action_service import (
     use_item,
 )
 from game.graph import dijkstra_path
+from api.services.planet_service import visible_node_ids
 
 router = APIRouter(prefix="/ships", tags=["ship-actions"])
 
@@ -166,7 +167,12 @@ def get_path(ship_id: int, to_node_id: int, db=Depends(get_db), current_player=D
     _require_ship_owner(ship, current_player)
     if not ship.current_node_id:
         return {"path": []}
+    node_ids = visible_node_ids(db, current_player)
+    if to_node_id not in node_ids:
+        return {"path": []}
     path = dijkstra_path(db, ship.current_node_id, to_node_id)
+    if path and any(node_id not in node_ids for node_id in path):
+        return {"path": []}
     return {"path": path or []}
 
 

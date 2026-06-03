@@ -94,6 +94,19 @@ def create_tables():
         con.execute(text("ALTER TABLE planets ADD COLUMN IF NOT EXISTS hue2 INT DEFAULT NULL"))
         con.execute(text("ALTER TABLE planets ADD COLUMN IF NOT EXISTS hue3 INT DEFAULT NULL"))
         con.execute(text(
+            "ALTER TABLE planets ADD COLUMN IF NOT EXISTS tutorial_owner_id BIGINT NULL"
+        ))
+        con.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_planets_tutorial_owner_id ON planets (tutorial_owner_id)"
+        ))
+        con.execute(text(
+            "DO $$ BEGIN "
+            "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_planets_tutorial_owner') THEN "
+            "ALTER TABLE planets ADD CONSTRAINT fk_planets_tutorial_owner "
+            "FOREIGN KEY (tutorial_owner_id) REFERENCES players(id) ON DELETE CASCADE; "
+            "END IF; END $$"
+        ))
+        con.execute(text(
             "UPDATE planets SET "
             "hue  = FLOOR(RANDOM() * 360), "
             "hue2 = FLOOR(RANDOM() * 360), "

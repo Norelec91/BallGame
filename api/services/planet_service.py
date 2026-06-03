@@ -1,5 +1,6 @@
 """Planet service layer."""
 from typing import Optional, List
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from models import Planet, Ship, SpaceNode
@@ -30,6 +31,114 @@ def get_planets_by_owner(db: Session, owner_id: int) -> List[Planet]:
 
 def get_all_planets(db: Session, skip: int = 0, limit: int = 100) -> List[Planet]:
     return _planet_query(db).offset(skip).limit(limit).all()
+
+
+def _can_see_all(player) -> bool:
+    return bool(getattr(player, "is_admin", False) or getattr(player, "is_owner", False))
+
+
+def _player_id(player_or_id) -> int:
+    return int(getattr(player_or_id, "id", player_or_id))
+
+
+def restricted_tutorial_node_ids(db: Session, player_or_id) -> Optional[set[int]]:
+    player_id = _player_id(player_or_id)
+    tutorial_node_ids = [
+        row[0] for row in db.query(Planet.node_id)
+        .filter(
+            Planet.tutorial_owner_id == player_id,
+            Planet.owner_id.is_(None),
+        )
+        .all()
+    ]
+    if not tutorial_node_ids:
+        return None
+
+    owned_node_ids = [
+        row[0] for row in db.query(Planet.node_id)
+        .filter(Planet.owner_id == player_id)
+        .all()
+    ]
+    if len(owned_node_ids) > 1:
+        return None
+    return set(owned_node_ids) | set(tutorial_node_ids)
+
+
+def visible_planets_query(db: Session, player) -> object:
+    query = _planet_query(db)
+    if _can_see_all(player):
+        return query
+
+    player_id = _player_id(player)
+    restricted = restricted_tutorial_node_ids(db, player_id)
+    if restricted is not None:
+        return query.filter(Planet.node_id.in_(restricted))
+
+    return query.filter(or_(
+        Planet.tutorial_owner_id.is_(None),
+        Planet.tutorial_owner_id == player_id,
+        Planet.owner_id == player_id,
+    ))
+
+
+def get_visible_planets(db: Session, player, skip: int = 0, limit: int = 100) -> List[Planet]:
+    return visible_planets_query(db, player).offset(skip).limit(limit).all()
+
+
+def get_visible_planets_by_owner(db: Session, owner_id: int, player) -> List[Planet]:
+    return visible_planets_query(db, player).filter(Planet.owner_id == owner_id).all()
+
+
+def count_visible_planets(db: Session, player) -> int:
+    return visible_planets_query(db, player).count()
+
+
+def get_visible_planet_by_id(db: Session, planet_id: int, player) -> Optional[Planet]:
+    return visible_planets_query(db, player).filter(Planet.id == planet_id).first()
+
+
+def get_visible_planet_by_name(db: Session, name: str, player) -> Optional[Planet]:
+    return (
+        visible_planets_query(db, player)
+        .join(SpaceNode, Planet.node_id == SpaceNode.id)
+        .filter(SpaceNode.name == name)
+        .first()
+    )
+
+
+def visible_node_ids(db: Session, player) -> set[int]:
+    if _can_see_all(player):
+        return {row[0] for row in db.query(SpaceNode.id).all()}
+
+    player_id = _player_id(player)
+    restricted = restricted_tutorial_node_ids(db, player_id)
+    if restricted is not None:
+        return restricted
+
+    hidden_tutorial_nodes = {
+        row[0] for row in db.query(Planet.node_id)
+        .filter(
+            Planet.tutorial_owner_id.isnot(None),
+            Planet.tutorial_owner_id != player_id,
+            or_(Planet.owner_id.is_(None), Planet.owner_id != player_id),
+        )
+        .all()
+    }
+    return {
+        row[0] for row in db.query(SpaceNode.id).all()
+        if row[0] not in hidden_tutorial_nodes
+    }
+
+
+def visible_nodes(db: Session, player) -> List[SpaceNode]:
+    ids = visible_node_ids(db, player)
+    if not ids:
+        return []
+    return db.query(SpaceNode).filter(SpaceNode.id.in_(ids)).all()
+
+
+def can_player_see_node(db: Session, node_id: int, player) -> bool:
+    return int(node_id) in visible_node_ids(db, player)
 
 
 def create_planet(db: Session, planet_data: dict) -> Planet:

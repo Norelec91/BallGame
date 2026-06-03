@@ -26,6 +26,7 @@ from models import Planet, Player, Ship, Item, SpaceNode
 from repositories.inventory import loot_ship_hold, pay_ship_balls
 from repositories.events import record_event
 from repositories.notifications import add_notification
+from api.services.planet_service import visible_node_ids
 from repositories.ships import orbit_planet
 from api.notification_messages import (
     ship_attack_report,
@@ -184,6 +185,9 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     dest_node = db.get(SpaceNode, destination_node_id)
     if dest_node is None:
         raise HTTPException(status_code=404, detail="Destination node not found")
+    visible_ids = visible_node_ids(db, ship.owner_id)
+    if destination_node_id not in visible_ids:
+        raise HTTPException(status_code=404, detail="Destination node not found")
 
     speed = engine_speed(db, ship)
     if speed == 0:
@@ -225,6 +229,8 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     path = dijkstra_path(db, current_node_id, destination_node_id)
     if path is None:
         raise HTTPException(status_code=422, detail="No path exists to the destination node")
+    if any(node_id not in visible_ids for node_id in path):
+        raise HTTPException(status_code=422, detail="No visible path exists to the destination node")
 
     next_hop_id = path[1]
     hop_weight = edge_weight(db, current_node_id, next_hop_id) or 1

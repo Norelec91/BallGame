@@ -140,7 +140,10 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
         from database import get_db
         with get_db() as owned_db:
             return ensure_planets_available(owned_db, min_unassigned)
-    count = db.query(Planet).filter(Planet.owner_id.is_(None)).count()
+    count = db.query(Planet).filter(
+        Planet.owner_id.is_(None),
+        Planet.tutorial_owner_id.is_(None),
+    ).count()
     if count >= min_unassigned:
         return True
     occupied = _load_occupied(db)
@@ -197,7 +200,10 @@ def pick_unassigned_planet(db) -> "Planet | None":
     """Return a random unclaimed planet with a row-level lock, or None if none exist."""
     candidates = (
         db.query(Planet)
-        .filter(Planet.owner_id.is_(None))
+        .filter(
+            Planet.owner_id.is_(None),
+            Planet.tutorial_owner_id.is_(None),
+        )
         .with_for_update(skip_locked=True)
         .all()
     )

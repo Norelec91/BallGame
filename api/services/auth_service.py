@@ -20,6 +20,7 @@ from models import Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
 from repositories.items import get_or_create_base_item
 from api.services.player_service import get_player_by_username
+from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change_me_in_production")
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
@@ -88,12 +89,19 @@ def verify_token(token: str) -> int:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
 
+def _public_unassigned_planet_count(db) -> int:
+    return db.query(Planet).filter(
+        Planet.owner_id.is_(None),
+        Planet.tutorial_owner_id.is_(None),
+    ).count()
+
+
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     """Assign a capital planet and a starter ship with base modules to a new player."""
-    planets_before = db.query(Planet).filter(Planet.owner_id.is_(None)).count()
+    planets_before = _public_unassigned_planet_count(db)
     if not ensure_planets_available(db):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Galaxy full")
-    if db.query(Planet).filter(Planet.owner_id.is_(None)).count() > planets_before:
+    if _public_unassigned_planet_count(db) > planets_before:
         try:
             from api.sse_bus import broadcast
             broadcast("galaxy_updated", {})
@@ -131,6 +139,7 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         "generator_id": get_or_create_base_item(db, "Basic Generator", "generator"),
         "battery_id": get_or_create_base_item(db, "Basic Battery", "battery"),
     }
+    ensure_tutorial_colony_planet(db, player, capital=planet, engine_module=modules["engine_id"], now=now)
     ship = Ship(
         owner_id=player.id,
         name=f"{player.username}'s Ship",

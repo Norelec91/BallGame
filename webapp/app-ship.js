@@ -294,7 +294,7 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:${v.hpPct}%"></span></div>
         ${repairBtn}
       </div>
-      <div class="vitals-step is-${v.energyTone}">
+      <div class="vitals-step is-${v.energyTone}" id="ship-energy-card">
         <div class="bio-health-top"><span>${rtsIcon('battery')} Energy</span></div>
         <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)} / ${fmtNumber(v.energyMax)}</div>
         <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:${v.energyPct}%"></span></div>
