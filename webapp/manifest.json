@@ -2,7 +2,7 @@
   "name": "Ball Game",
   "short_name": "Ball Game",
   "description": "Multiplayer space strategy game",
-  "start_url": "/app/",
+  "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#020c1b",

@@ -464,7 +464,7 @@ window.initPlanetViewer = function(canvas, {
   const hues = (hue !== null && hue2 !== null && hue3 !== null) ? { hue, hue2, hue3 } : null;
   const bp = biomeParams(atmosphere, temperature, grass, plants, trees, planetId, hues);
   const lightDir = new THREE.Vector3(1, 1, 1);
-  const cloudTex = new THREE.TextureLoader().load('/app/vendor/cloud.png');
+  const cloudTex = new THREE.TextureLoader().load('/vendor/cloud.png');
   cloudTex.flipY = false;
 
   // Planet mesh

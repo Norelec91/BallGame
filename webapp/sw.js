@@ -1,33 +1,33 @@
 'use strict';
 
-const CACHE = 'ballgame-v1';
+const CACHE = 'ballgame-v2';
 
 const STATIC = [
-  '/app/',
-  '/app/style.css',
-  '/app/app-core.js',
-  '/app/app-map.js',
-  '/app/app-planet.js',
-  '/app/app-ship.js',
-  '/app/app-myplanets.js',
-  '/app/app-profile.js',
-  '/app/app-leaderboard.js',
-  '/app/app-boot.js',
-  '/app/planet-viewer.js',
-  '/app/vendor/three.module.min.js',
-  '/app/vendor/controls/OrbitControls.js',
-  '/app/vendor/cloud.png',
-  '/app/firebase-sw-config.js',
-  '/app/server-config.js',
+  '/',
+  '/style.css',
+  '/app-core.js',
+  '/app-map.js',
+  '/app-planet.js',
+  '/app-ship.js',
+  '/app-myplanets.js',
+  '/app-profile.js',
+  '/app-leaderboard.js',
+  '/app-boot.js',
+  '/planet-viewer.js',
+  '/vendor/three.module.min.js',
+  '/vendor/controls/OrbitControls.js',
+  '/vendor/cloud.png',
+  '/firebase-sw-config.js',
+  '/server-config.js',
 ];
 
 // Firebase compat scripts for background FCM messages.
 // Files must be present in webapp/vendor/firebase/ (see README for download instructions).
 try {
   importScripts(
-    '/app/vendor/firebase/firebase-app-compat.js',
-    '/app/vendor/firebase/firebase-messaging-compat.js',
-    '/app/firebase-sw-config.js'
+    '/vendor/firebase/firebase-app-compat.js',
+    '/vendor/firebase/firebase-messaging-compat.js',
+    '/firebase-sw-config.js'
   );
   if (typeof firebase !== 'undefined' && typeof FIREBASE_CONFIG !== 'undefined' && FIREBASE_CONFIG.projectId) {
     firebase.initializeApp(FIREBASE_CONFIG);
@@ -37,8 +37,8 @@ try {
       const body  = payload.notification && payload.notification.body  || '';
       self.registration.showNotification(title, {
         body,
-        icon: '/app/icons/icon-192.png',
-        badge: '/app/icons/icon-192.png',
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
         tag: 'ballgame-notif',
         renotify: true,
       });
@@ -66,7 +66,7 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(clients.matchAll({ type: 'window' }).then(ws => {
     const existing = ws.find(w => w.url.includes(self.location.origin));
-    return existing ? existing.focus() : clients.openWindow('/app/');
+    return existing ? existing.focus() : clients.openWindow('/');
   }));
 });
 
@@ -74,11 +74,8 @@ self.addEventListener('fetch', e => {
   // Never intercept cross-origin requests (API server, external assets)
   if (!e.request.url.startsWith(self.location.origin)) return;
 
-  // Never intercept API calls or SSE — always go to network
-  if (e.request.url.includes('/api/') || e.request.url.includes('/auth/') ||
-      e.request.url.includes('/players') || e.request.url.includes('/ships') ||
-      e.request.url.includes('/planets') || e.request.url.includes('/items') ||
-      e.request.url.includes('/notifications') || e.request.url.includes('/stream')) {
+  // Never intercept API calls or SSE — always go to network. All API is under /api.
+  if (e.request.url.includes('/api/')) {
     return;
   }
 

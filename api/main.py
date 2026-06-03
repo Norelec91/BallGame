@@ -3,7 +3,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -63,6 +63,9 @@ app = FastAPI(
     description="REST microservice for the Ball Game",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
 )
 
 # CORS middleware
@@ -74,25 +77,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
-app.include_router(players.router)
-app.include_router(planets.router)
-app.include_router(ships.router)
-app.include_router(items.router)
-app.include_router(nodes.router)
-app.include_router(auth.router)
-app.include_router(notifications.router)
-app.include_router(ship_actions.router)
-app.include_router(planet_actions.router)
-app.include_router(module_actions.router)
-app.include_router(events.router)
-app.include_router(chat_ep.router)
-app.include_router(config_ep.router)
+# All HTTP API lives under /api so the webapp can own the site root.
+api_router = APIRouter(prefix="/api")
+api_router.include_router(players.router)
+api_router.include_router(planets.router)
+api_router.include_router(ships.router)
+api_router.include_router(items.router)
+api_router.include_router(nodes.router)
+api_router.include_router(auth.router)
+api_router.include_router(notifications.router)
+api_router.include_router(ship_actions.router)
+api_router.include_router(planet_actions.router)
+api_router.include_router(module_actions.router)
+api_router.include_router(events.router)
+api_router.include_router(chat_ep.router)
+api_router.include_router(config_ep.router)
+app.include_router(api_router)
 
-# Serve the mobile webapp
 _webapp_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webapp")
-if os.path.isdir(_webapp_dir):
-    app.mount("/app", NoCacheStaticFiles(directory=_webapp_dir, html=True), name="webapp")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -111,19 +113,16 @@ def manifest():
     return FileResponse(os.path.join(_webapp_dir, "manifest.json"), media_type="application/json")
 
 
-@app.get("/")
-def root():
-    return {
-        "message": "Ball Game API",
-        "docs": "/docs",
-        "redoc": "/redoc",
-    }
-
-
 @app.get("/health")
 def health_check():
-    """Endpoint per health check."""
+    """Health-check endpoint."""
     return {"status": "ok"}
+
+
+# Serve the webapp at the site root. Mounted LAST so the explicit routes above and
+# the /api router take precedence over this catch-all static mount.
+if os.path.isdir(_webapp_dir):
+    app.mount("/", NoCacheStaticFiles(directory=_webapp_dir, html=True), name="webapp")
 
 
 if __name__ == "__main__":

@@ -2,9 +2,10 @@
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const API = (() => {
-  if (window.BALL_SERVER_URL) return window.BALL_SERVER_URL.replace(/\/$/, '');
-  const base = window.location.origin;
-  return base.endsWith('/app') ? base.slice(0, -4) : base;
+  const base = window.BALL_SERVER_URL
+    ? window.BALL_SERVER_URL.replace(/\/$/, '')
+    : window.location.origin;
+  return base + '/api';
 })();
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -782,8 +783,8 @@ async function registerPush() {
   if (!window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.projectId) return;
   try {
     if (typeof firebase === 'undefined') {
-      await _loadScript('/app/vendor/firebase/firebase-app-compat.js');
-      await _loadScript('/app/vendor/firebase/firebase-messaging-compat.js');
+      await _loadScript('/vendor/firebase/firebase-app-compat.js');
+      await _loadScript('/vendor/firebase/firebase-messaging-compat.js');
     }
     if (typeof firebase === 'undefined') return;
 
