@@ -28,15 +28,32 @@ const _RATE_KEY = {
 };
 function _ballRate(color) { return GAME[_RATE_KEY[color]]; }
 
+function _craftColorCost(color, bonus) {
+  return bonus <= 0 ? 0 : Math.round(_ballRate(color) * Math.pow(GAME.CRAFT_RED_FACTOR, bonus - 1));
+}
+
+// Red is geometric (mirrors ship upgrades): a level-N module costs base × factor^(N-1).
+function _craftRedCost(bonus) {
+  return _craftColorCost('red', bonus);
+}
+function _craftColorBonus(color, balls) {
+  let b = 0;
+  while (b < GAME.MAX_MODULE_BONUS && balls >= _craftColorCost(color, b + 1)) b++;
+  return b;
+}
+function _craftRedBonus(red) {
+  return _craftColorBonus('red', red);
+}
+
 const _BALL_TITLES = { red: 'Base power', yellow: 'Energy', orange: 'Combat', blue: 'Speed', green: 'Repair' };
 // Build the per-color rule text from the live rates so the words match the cost.
 function _ballRule(color) {
   switch (color) {
-    case 'red':    return `+1 module level every ${_fmt(_ballRate('red'))} red balls`;
-    case 'yellow': return `+${GAME.SHIP_GENERATOR_ENERGY_PER_BONUS} energy/seconds every ${_fmt(_ballRate('yellow'))} yellow balls`;
-    case 'orange': return `+1 attack/defense every ${_fmt(_ballRate('orange'))} orange balls`;
-    case 'blue':   return `+1 speed every ${_fmt(_ballRate('blue'))} blue balls`;
-    case 'green':  return `+1 HP regen/min every ${_fmt(_ballRate('green'))} green balls`;
+    case 'red':    return `Module level: ${_fmt(_craftRedCost(1))} red, then ×${GAME.CRAFT_RED_FACTOR} each level`;
+    case 'yellow': return `+${GAME.SHIP_GENERATOR_ENERGY_PER_BONUS} energy/second: ${_fmt(_craftColorCost('yellow', 1))} yellow, then ×${GAME.CRAFT_RED_FACTOR}`;
+    case 'orange': return `+1 attack/defense: ${_fmt(_craftColorCost('orange', 1))} orange, then ×${GAME.CRAFT_RED_FACTOR}`;
+    case 'blue':   return `+1 speed: ${_fmt(_craftColorCost('blue', 1))} blue, then ×${GAME.CRAFT_RED_FACTOR}`;
+    case 'green':  return `+1 HP regen/min: ${_fmt(_craftColorCost('green', 1))} green, then ×${GAME.CRAFT_RED_FACTOR}`;
     default:       return '';
   }
 }
@@ -44,21 +61,18 @@ function _ballRule(color) {
 function _fmt(n) { return fmtNumber(n); }
 
 function _sliderMax(color, available) {
-  const rate = _ballRate(color);
-  const hardCap = color === 'red'
-    ? GAME.MAX_MODULE_EXCEPTIONAL_BALLS
-    : GAME.MAX_MODULE_BONUS * rate;
+  const hardCap = Math.min(GAME.MAX_MODULE_EXCEPTIONAL_BALLS, _craftColorCost(color, GAME.MAX_MODULE_BONUS));
   const capped = Math.max(0, Math.min(available, hardCap));
-  return Math.floor(capped / rate) * rate;
+  return _craftColorBonus(color, capped);
 }
 
 function _colorBonus(color, balls) {
   if (balls <= 0) return 0;
-  return Math.min(GAME.MAX_MODULE_BONUS, Math.floor(balls / _ballRate(color)));
+  return _craftColorBonus(color, balls);
 }
 
 function _colorOverCap(color, balls) {
-  return balls > 0 && Math.floor(balls / _ballRate(color)) > GAME.MAX_MODULE_BONUS;
+  return balls > _craftColorCost(color, GAME.MAX_MODULE_BONUS);
 }
 
 register('forge', async () => {
@@ -126,7 +140,25 @@ register('forge', async () => {
             </div>
             <div class="forge-ball-list">
               ${_BALL_COLORS.map(c => {
-                const max = _sliderMax(c, have[c]);
+                if (c === 'red') {
+                  // Red picks the module level directly; the geometric red-ball cost is shown.
+                  const maxBonus = _craftRedBonus(have.red);
+                  return `
+                  <div class="forge-ball-row forge-ball-row-red">
+                    <div class="forge-ball-main">
+                      <div class="forge-ball-title">${ballColorSwatch('red', 'cost-ball')} <strong>${_BALL_LABELS.red}</strong> <span>${esc(_BALL_TITLES.red)}</span></div>
+                      <div class="forge-ball-rule">${esc(_ballRule('red'))}</div>
+                      <div class="forge-ball-have">Available ${_fmt(have.red)}</div>
+                    </div>
+                    <div class="forge-ball-slider-wrap">
+                      <div class="forge-ball-slider-value" id="forge-ball-red-value">${_fmt(0)}</div>
+                      <input type="range" id="forge-ball-red" class="forge-ball-input forge-ball-slider" min="0" max="${maxBonus}" step="1" value="0" aria-label="Module level from red balls">
+                      <div class="forge-ball-slider-max">max lvl ${_fmt(maxBonus)}</div>
+                    </div>
+                  </div>
+                `;
+                }
+                const maxBonus = _sliderMax(c, have[c]);
                 return `
                   <div class="forge-ball-row forge-ball-row-${c}">
                     <div class="forge-ball-main">
@@ -136,8 +168,8 @@ register('forge', async () => {
                     </div>
                     <div class="forge-ball-slider-wrap">
                       <div class="forge-ball-slider-value" id="forge-ball-${c}-value">${_fmt(0)}</div>
-                      <input type="range" id="forge-ball-${c}" class="forge-ball-input forge-ball-slider" min="0" max="${max}" step="${_ballRate(c)}" value="0" aria-label="${_BALL_LABELS[c]} balls to use">
-                      <div class="forge-ball-slider-max">max ${_fmt(max)}</div>
+                      <input type="range" id="forge-ball-${c}" class="forge-ball-input forge-ball-slider" min="0" max="${maxBonus}" step="1" value="0" aria-label="${_BALL_LABELS[c]} bonus level">
+                      <div class="forge-ball-slider-max">max lvl ${_fmt(maxBonus)}</div>
                     </div>
                   </div>
                 `;
@@ -167,23 +199,27 @@ register('forge', async () => {
 
     const updatePreview = () => {
       const slot   = el('forge-slot').value;
-      const red    = parseInt(el('forge-ball-red').value)    || 0;
-      const yellow = parseInt(el('forge-ball-yellow').value) || 0;
-      const orange = parseInt(el('forge-ball-orange').value) || 0;
-      const blue   = parseInt(el('forge-ball-blue').value)   || 0;
-      const green  = parseInt(el('forge-ball-green').value)  || 0;
+      const redLevel = parseInt(el('forge-ball-red').value)  || 0;
+      const red    = _craftRedCost(redLevel);
+      const yellowLevel = parseInt(el('forge-ball-yellow').value) || 0;
+      const orangeLevel = parseInt(el('forge-ball-orange').value) || 0;
+      const blueLevel   = parseInt(el('forge-ball-blue').value)   || 0;
+      const greenLevel  = parseInt(el('forge-ball-green').value)  || 0;
+      const yellow = _craftColorCost('yellow', yellowLevel);
+      const orange = _craftColorCost('orange', orangeLevel);
+      const blue   = _craftColorCost('blue',   blueLevel);
+      const green  = _craftColorCost('green',  greenLevel);
 
       // Keep slider labels in sync and highlight over-cap values if a browser restores stale input values.
       for (const c of _BALL_COLORS) {
         const input = el(`forge-ball-${c}`);
         const value = parseInt(input.value) || 0;
         const label = el(`forge-ball-${c}-value`);
-        if (label) label.textContent = _fmt(value);
         const max = parseInt(input.max) || 0;
         input.style.setProperty('--forge-fill', max > 0 ? `${Math.max(0, Math.min(100, (value / max) * 100))}%` : '0%');
-        input.classList.toggle('input-error', c === 'red'
-          ? red > GAME.MAX_MODULE_BONUS * GAME.CRAFT_RED_PER_BONUS
-          : _colorOverCap(c, value));
+        const cost = _craftColorCost(c, value);
+        if (label) label.textContent = _fmt(cost);
+        input.classList.toggle('input-error', _colorOverCap(c, cost));
       }
 
       // Total counter
@@ -208,14 +244,14 @@ register('forge', async () => {
       }
 
       const preview = el('forge-preview');
-      if (red < GAME.CRAFT_RED_PER_BONUS) {
-        preview.textContent = `Needs at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls to forge a module.`;
+      if (redLevel <= 0) {
+        preview.textContent = `Needs at least ${_fmt(_craftRedCost(1))} red balls to forge a module.`;
         preview.className = 'forge-bonus-preview';
         return;
       }
 
-      const bonus = Math.min(GAME.MAX_MODULE_BONUS, Math.floor(red / GAME.CRAFT_RED_PER_BONUS));
-      const lines = [`Module level +${_fmt(bonus)}${Math.floor(red / GAME.CRAFT_RED_PER_BONUS) > GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
+      const bonus = redLevel;
+      const lines = [`Module level +${_fmt(bonus)} · ${_fmt(red)} red${bonus >= GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
 
       const yb = _colorBonus('yellow', yellow);
       if (yb > 0) lines.push(`Energy production +${_fmt(yb * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS)}/seconds (yellow ×${_fmt(yb)})`);
@@ -259,15 +295,20 @@ register('forge', async () => {
     el('forge-craft-btn').addEventListener('click', async () => {
       const slot   = el('forge-slot').value;
       const name   = el('forge-name').value.trim();
-      const red    = parseInt(el('forge-ball-red').value)    || 0;
-      const yellow = parseInt(el('forge-ball-yellow').value) || 0;
-      const orange = parseInt(el('forge-ball-orange').value) || 0;
-      const blue   = parseInt(el('forge-ball-blue').value)   || 0;
-      const green  = parseInt(el('forge-ball-green').value)  || 0;
+      const redLevel = parseInt(el('forge-ball-red').value)  || 0;
+      const red    = _craftRedCost(redLevel);
+      const yellowLevel = parseInt(el('forge-ball-yellow').value) || 0;
+      const orangeLevel = parseInt(el('forge-ball-orange').value) || 0;
+      const blueLevel   = parseInt(el('forge-ball-blue').value)   || 0;
+      const greenLevel  = parseInt(el('forge-ball-green').value)  || 0;
+      const yellow = _craftColorCost('yellow', yellowLevel);
+      const orange = _craftColorCost('orange', orangeLevel);
+      const blue   = _craftColorCost('blue',   blueLevel);
+      const green  = _craftColorCost('green',  greenLevel);
 
       if (!name) { showTopAlert('err', 'Enter a module name'); return; }
-      if (red < GAME.CRAFT_RED_PER_BONUS) {
-        showTopAlert('err', `Need at least ${_fmt(GAME.CRAFT_RED_PER_BONUS)} red balls`);
+      if (redLevel < 1) {
+        showTopAlert('err', `Need at least ${_fmt(_craftRedCost(1))} red balls`);
         return;
       }
       const totalBalls = red + yellow + orange + blue + green;
@@ -277,7 +318,7 @@ register('forge', async () => {
       }
       for (const [c, v] of [['yellow', yellow], ['orange', orange], ['blue', blue], ['green', green]]) {
         if (_colorOverCap(c, v)) {
-          showTopAlert('err', `Too many ${c} balls (max +${_fmt(GAME.MAX_MODULE_BONUS)}, use at most ${_fmt(GAME.MAX_MODULE_BONUS * _ballRate(c))})`);
+          showTopAlert('err', `Too many ${c} balls (max +${_fmt(GAME.MAX_MODULE_BONUS)}, use at most ${_fmt(_craftColorCost(c, GAME.MAX_MODULE_BONUS))})`);
           return;
         }
       }

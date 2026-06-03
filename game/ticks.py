@@ -4,7 +4,6 @@ from models import Planet, Ship
 
 from .biology import clamp_bio_to_level
 from .economy import (
-    _equipped_modules,
     ship_battery_capacity,
     ship_energy_consumption,
     ship_generator_production,
@@ -30,19 +29,6 @@ def apply_ship_energy(db, ship: Ship, now: int):
     drain = consumption if powered_at_start else 0
     ship.energy = max(0, min(cap, (ship.energy or 0) + (production - drain) * elapsed))
     ship.last_energy_check = now
-
-
-def apply_regen(ship: Ship, now: int, db=None):
-    if ship.last_regen_check == 0:
-        ship.last_regen_check = now
-        return
-    minutes_elapsed = (now - ship.last_regen_check) // 60
-    if minutes_elapsed <= 0:
-        return
-    if ship.hp < ship.hull:
-        green_bonus = sum((m.bonus_green or 0) for m in _equipped_modules(db, ship)) if db else 0
-        ship.hp = min(ship.hull, ship.hp + (ship.level + green_bonus) * minutes_elapsed)
-    ship.last_regen_check += minutes_elapsed * 60
 
 
 DecayChange = namedtuple(

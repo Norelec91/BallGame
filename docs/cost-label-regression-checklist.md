@@ -36,8 +36,8 @@ Status key: ✅ server-driven · 🟢 flat served constant · ⚠️ client-reco
 | 2 | Ship **repair** cost | `app-ship.js` `renderShipVitals` (`s.repair_cost`) | Server payload | `economy.ship_repair_cost` → `ShipResponse.repair_cost`, `_ship_payload` | ✅ |
 | 3 | **Terraform** energy cost | `app-planet.js` (`GAME.TERRAFORM_ENERGY_COST`) | Flat served constant | `constants.TERRAFORM_ENERGY_COST` (charged in planet terraform service) | 🟢 |
 | 4 | **Biosphere** add-species energy cost | `app-planet.js` (`GAME.BIO_ENERGY_COST`) | Flat served constant | `constants.BIO_ENERGY_COST` | 🟢 |
-| 5 | **Forge** materials total / caps | `app-forge.js` (`GAME.MAX_MODULE_*`, `CRAFT_*_PER_BONUS`, `EXCEPTIONAL_CHANCE`) | Player-entered sum + flat served constants | `module_action_service._create_module`, `constants.CRAFT_*` / `MAX_MODULE_*` | 🟢 (thresholds) |
-| 6 | **Forge** resulting-bonus preview | `app-forge.js` (`Math.floor(red / GAME.CRAFT_RED_PER_BONUS)`) | Client formula (hypothetical) | `_create_module`: `bonus = red // CRAFT_RED_PER_BONUS` | ⚠️ accepted |
+| 5 | **Forge** materials total / caps | `app-forge.js` (`GAME.MAX_MODULE_*`, `CRAFT_*_PER_BONUS`, `CRAFT_RED_FACTOR`, `EXCEPTIONAL_CHANCE`) | Player-selected levels + served constants | `module_action_service._create_module`, `economy.craft_color_cost` / `craft_color_bonus`, `constants.CRAFT_*` / `MAX_MODULE_*` | ⚠️ accepted |
+| 6 | **Forge** resulting-bonus preview | `app-forge.js` (`_craftColorCost`, `_craftColorBonus`) | Client formula (hypothetical) | `_create_module`: `craft_red_bonus`, `_calc_color_bonus` | ⚠️ accepted |
 | 7 | Planet **ball capacity** | `app-planet.js` (`p.ball_capacity`) | Server payload | `economy.ball_capacity` → `PlanetResponse.ball_capacity`, `_planet_payload` | ✅ |
 | 8 | Planet **production rate** | `app-planet.js` (`p.production_rate`) | Server payload | `economy.ball_production_rate` → `PlanetResponse.production_rate`, `_planet_payload` | ✅ |
 | 9 | Ship **energy** view (battery cap / generator output / idle+moving consumption) | `app-ship.js` + `app-core.js` (`s.battery_capacity`, `s.generator_production`, `s.energy_consumption_idle/_moving`) | Server payload | `economy.battery_capacity` / `generator_production` / `energy_consumption` (shared by tick & API) → `ShipResponse` + `_ship_payload` | ✅ |
@@ -45,12 +45,12 @@ Status key: ✅ server-driven · 🟢 flat served constant · ⚠️ client-reco
 
 ### Notes on the remaining ⚠️ items
 
-- **#6 Forge preview** is a *hypothetical* calculator over not-yet-submitted ball
-  inputs, so there is no server object to read a value from — true single-sourcing
-  needs a dedicated, debounced `POST /…/forge/preview` endpoint. Since the formula
-  is a plain `floor(balls / rate)` against a **served, drift-checked** constant
-  (item 5), it is left client-side as an accepted exception. Build the preview
-  endpoint if forge math ever grows non-trivial.
+- **#5/#6 Forge preview** is a *hypothetical* calculator over not-yet-submitted
+  ball inputs, so there is no server object to read a value from — true
+  single-sourcing needs a dedicated, debounced `POST /…/forge/preview` endpoint.
+  The client currently mirrors `economy.craft_color_cost` / `craft_color_bonus`
+  with served, drift-checked constants, so it is left client-side as an accepted
+  exception. Build the preview endpoint if forge math grows again.
 Migrated prices/stats (#1, #2, #7, #8, #9, #10) are now computed once in
 `game/economy.py` and shipped in the response, so the client cannot drift. Two
 migrations also **fixed latent bugs**: #9 (the client's generator-output formula

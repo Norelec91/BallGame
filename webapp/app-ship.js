@@ -50,12 +50,10 @@ function startVitalsTimer(s) {
   const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
   const consumption = moving ? (s.energy_consumption_moving ?? 0) : (s.energy_consumption_idle ?? 0);
   const netEnergyPerSec = (s.generator_production ?? 0) - consumption;
-  const hpRegenPerSec = s.hp < s.hull ? (s.level || 1) / 60 : 0;
   const energyMax = Math.max(0, s.battery_capacity ?? 0);
 
   const t0 = Date.now();
   const e0 = Number(s.energy || 0);
-  const h0 = Number(s.hp || 0);
 
   _vitalsTimer = setInterval(() => {
     const hullCountEl = el('vitals-hull-count');
@@ -72,13 +70,6 @@ function startVitalsTimer(s) {
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
     }
 
-    if (hpRegenPerSec > 0) {
-      const hp = Math.min(s.hull, h0 + hpRegenPerSec * elapsed);
-      const hpPct = Math.round((hp / s.hull) * 100);
-      const hullMeterEl  = el('vitals-hull-meter');
-      hullCountEl.textContent = `${fmtNumber(Math.round(hp))} / ${fmtNumber(s.hull)}`;
-      if (hullMeterEl)  hullMeterEl.style.width  = `${hpPct}%`;
-    }
   }, 2000);
 }
 

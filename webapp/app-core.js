@@ -66,10 +66,11 @@ const GAME = {
   BIO_ENERGY_COST: 100,
   COLONIZE_RED_BALL_COST: 3_600,
   CRAFT_RED_PER_BONUS: 3_600,
-  CRAFT_YELLOW_PER_BONUS: 5_000,
-  CRAFT_ORANGE_PER_BONUS: 7_000,
-  CRAFT_BLUE_PER_BONUS: 10_000,
-  CRAFT_GREEN_PER_BONUS: 18_000,
+  CRAFT_RED_FACTOR: 1.5,
+  CRAFT_YELLOW_PER_BONUS: 5_400,
+  CRAFT_ORANGE_PER_BONUS: 8_100,
+  CRAFT_BLUE_PER_BONUS: 12_150,
+  CRAFT_GREEN_PER_BONUS: 18_225,
   MAX_MODULE_BONUS: 6,
   MAX_MODULE_TOTAL_BALLS: 60_000,
   MAX_MODULE_EXCEPTIONAL_BALLS: 90_000,
@@ -932,6 +933,23 @@ function maybeCelebrateOnboardingComplete() {
   S.lastOnboardingStep = null;
 }
 
+// Play the onboarding theme (Doronzo.mp3) once per player, the first time the scripted
+// onboarding runs. Gated on the Music toggle and a localStorage flag; a per-session guard
+// avoids re-creating the Audio every refresh, and the flag is only set once playback
+// actually starts so a blocked autoplay can retry on the next session/gesture.
+let _onboardingIntroTried = false;
+function maybePlayOnboardingIntro() {
+  if (!S.player || !onboardingStep() || !S.musicEnabled) return;
+  const key = `onboardingIntroPlayed:${S.player.id}`;
+  if (_onboardingIntroTried || localStorage.getItem(key)) return;
+  _onboardingIntroTried = true;
+  try {
+    const audio = new Audio(_soundUrl('Doronzo.mp3'));
+    audio.volume = 0.5;
+    audio.play().then(() => localStorage.setItem(key, '1')).catch(() => {});
+  } catch (_) {}
+}
+
 function renderMissionObjectiveBar() {
   const bar = el('mission-objective-bar');
   if (!bar) return;
@@ -1430,6 +1448,7 @@ async function refreshMissionObjective() {
     S.missionObjective = null;
   }
 
+  maybePlayOnboardingIntro();
   maybeCelebrateOnboardingComplete();
   refreshOnboardingChrome();
   return S.missionObjective;

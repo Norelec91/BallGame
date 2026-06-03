@@ -30,7 +30,7 @@ from game.economy import (
 )
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
-from game.ticks import apply_decay, apply_regen, apply_ship_energy
+from game.ticks import apply_decay, apply_ship_energy
 from models import Planet, Ship, SpaceNode
 from repositories.inventory import (
     planet_balls,
@@ -303,10 +303,9 @@ def _tick_ships(now: int):
         for ship in db.query(Ship).all():
             ship_id = ship.id
             try:
-                old_hp, old_energy = ship.hp, ship.energy or 0
-                apply_regen(ship, now, db=db)
+                old_energy = ship.energy or 0
                 apply_ship_energy(db, ship, now)
-                if (ship.hp != old_hp or (ship.energy or 0) != old_energy) and ship.owner_id:
+                if (ship.energy or 0) != old_energy and ship.owner_id:
                     try:
                         from api.sse_bus import publish
                         publish(ship.owner_id, "ship", _ship_payload(ship))
@@ -406,5 +405,4 @@ def reset_timestamps():
         for planet in db.query(Planet).all():
             init_planet_timestamps(planet, now)
         for ship in db.query(Ship).all():
-            ship.last_regen_check = now
             ship.last_energy_check = now

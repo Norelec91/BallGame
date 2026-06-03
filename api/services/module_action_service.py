@@ -8,12 +8,13 @@ from typing import Optional
 from fastapi import HTTPException
 
 from game.constants import (
-    CRAFT_RED_PER_BONUS,
-    CRAFT_YELLOW_PER_BONUS, CRAFT_ORANGE_PER_BONUS, CRAFT_BLUE_PER_BONUS, CRAFT_GREEN_PER_BONUS,
     MAX_MODULE_BONUS, MAX_MODULE_TOTAL_BALLS, MAX_MODULE_EXCEPTIONAL_BALLS,
     EXCEPTIONAL_CHANCE,
 )
-from game.economy import ship_battery_capacity
+from game.economy import (
+    craft_color_bonus, craft_color_cost, craft_red_bonus, craft_red_cost,
+    ship_battery_capacity,
+)
 from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
 from repositories.events import record_event
@@ -200,16 +201,18 @@ def upgrade_module(
     return result
 
 
-def _calc_color_bonus(balls: int, rate: int, color: str) -> int:
+def _calc_color_bonus(color: str, balls: int) -> int:
+    if balls < 0:
+        raise HTTPException(status_code=400, detail=f"{color} balls cannot be negative")
     if balls == 0:
         return 0
-    b = balls // rate
-    if b > MAX_MODULE_BONUS:
+    max_balls = craft_color_cost(color, MAX_MODULE_BONUS)
+    if balls > max_balls:
         raise HTTPException(
             status_code=400,
-            detail=f"Too many {color} balls; max bonus is {MAX_MODULE_BONUS} (use at most {MAX_MODULE_BONUS * rate})",
+            detail=f"Too many {color} balls; max bonus is {MAX_MODULE_BONUS} (use at most {max_balls})",
         )
-    return b
+    return craft_color_bonus(color, balls)
 
 
 def _create_module(
@@ -220,23 +223,24 @@ def _create_module(
     name = name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Module name is required")
-    if red < CRAFT_RED_PER_BONUS:
+    if red < craft_red_cost(1):
         raise HTTPException(
             status_code=400,
-            detail=f"Minimum {CRAFT_RED_PER_BONUS} red balls required to craft a module",
+            detail=f"Minimum {craft_red_cost(1)} red balls required to craft a module",
         )
 
-    bonus = red // CRAFT_RED_PER_BONUS
-    if bonus > MAX_MODULE_BONUS:
+    max_red = craft_red_cost(MAX_MODULE_BONUS)
+    if red > max_red:
         raise HTTPException(
             status_code=400,
-            detail=f"Too many red balls; max bonus is {MAX_MODULE_BONUS} (use at most {MAX_MODULE_BONUS * CRAFT_RED_PER_BONUS})",
+            detail=f"Too many red balls; max bonus is {MAX_MODULE_BONUS} (use at most {max_red})",
         )
+    bonus = craft_red_bonus(red)
 
-    bonus_yellow = _calc_color_bonus(yellow, CRAFT_YELLOW_PER_BONUS, 'yellow')
-    bonus_orange = _calc_color_bonus(orange, CRAFT_ORANGE_PER_BONUS, 'orange')
-    bonus_blue   = _calc_color_bonus(blue,   CRAFT_BLUE_PER_BONUS,   'blue')
-    bonus_green  = _calc_color_bonus(green,  CRAFT_GREEN_PER_BONUS,  'green')
+    bonus_yellow = _calc_color_bonus('yellow', yellow)
+    bonus_orange = _calc_color_bonus('orange', orange)
+    bonus_blue   = _calc_color_bonus('blue',   blue)
+    bonus_green  = _calc_color_bonus('green',  green)
 
     total_balls = red + yellow + orange + blue + green
     if total_balls > MAX_MODULE_EXCEPTIONAL_BALLS:

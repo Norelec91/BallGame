@@ -5,6 +5,13 @@ from models import ItemCatalog
 from .constants import (
     BALL_CAPACITY_PER_STABILITY,
     BALL_PRODUCTION_PER_STABILITY,
+    CRAFT_BLUE_PER_BONUS,
+    CRAFT_GREEN_PER_BONUS,
+    CRAFT_ORANGE_PER_BONUS,
+    CRAFT_RED_PER_BONUS,
+    CRAFT_RED_FACTOR,
+    CRAFT_YELLOW_PER_BONUS,
+    MAX_MODULE_BONUS,
     MAX_SHIP_LEVEL,
     SHIP_UPGRADE_BASE_COST,
     SHIP_UPGRADE_FACTOR,
@@ -32,7 +39,45 @@ def upgrade_cost(base: int, current_level: int, factor: float) -> int:
 
 
 def ship_upgrade_cost(current_level: int) -> int:
-    return upgrade_cost(SHIP_UPGRADE_BASE_COST, current_level, SHIP_UPGRADE_FACTOR)
+    # Ships start at level 1, so the first upgrade (level 1 -> 2) charges the base cost
+    # exactly; each further level multiplies by SHIP_UPGRADE_FACTOR.
+    return upgrade_cost(SHIP_UPGRADE_BASE_COST, max(0, current_level - 1), SHIP_UPGRADE_FACTOR)
+
+
+CRAFT_COLOR_BASES = {
+    "red": CRAFT_RED_PER_BONUS,
+    "yellow": CRAFT_YELLOW_PER_BONUS,
+    "orange": CRAFT_ORANGE_PER_BONUS,
+    "blue": CRAFT_BLUE_PER_BONUS,
+    "green": CRAFT_GREEN_PER_BONUS,
+}
+
+
+def craft_color_cost(color: str, bonus: int) -> int:
+    """Balls for colored forge bonus level `bonus` (1..MAX_MODULE_BONUS)."""
+    if bonus <= 0:
+        return 0
+    return upgrade_cost(CRAFT_COLOR_BASES[color], bonus - 1, CRAFT_RED_FACTOR)
+
+
+def craft_color_bonus(color: str, balls: int) -> int:
+    """Highest colored forge bonus affordable with `balls`, capped at MAX_MODULE_BONUS."""
+    bonus = 0
+    while bonus < MAX_MODULE_BONUS and balls >= craft_color_cost(color, bonus + 1):
+        bonus += 1
+    return bonus
+
+
+def craft_red_cost(bonus: int) -> int:
+    """Red balls to forge a module at red-bonus level `bonus` (1..MAX_MODULE_BONUS).
+    Geometric like ship upgrades: base × factor^(bonus-1)."""
+    return craft_color_cost("red", bonus)
+
+
+def craft_red_bonus(red: int) -> int:
+    """Highest red-bonus level affordable with `red` balls (0 below the first tier),
+    capped at MAX_MODULE_BONUS."""
+    return craft_color_bonus("red", red)
 
 
 def next_ship_upgrade_cost(current_level: int) -> Optional[int]:
