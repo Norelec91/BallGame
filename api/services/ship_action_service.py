@@ -143,9 +143,14 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         return MoveResult(final_dest_id, origin_id, 0, 0, 0, 0, ship.departure_epoch_seconds, 0, 0,
                           current_node_id=origin_id, path=server_path)
 
-    return_duration = max(1, int(f * hop_duration))
-    new_departure = now - int((1.0 - f) * return_duration)
-    new_arrival = now + int(f * return_duration)
+    # Returning to the origin re-covers the same fraction f of the hop at the same
+    # speed, so the return is a full hop (duration == hop_duration) with the ship
+    # already (1 - f) of the way along it. Remaining time is f * hop_duration.
+    # (Using f * return_duration here shrank the trip by f each reversal, letting
+    # players collapse travel time by oscillating between the two nodes.)
+    remaining = max(1, int(f * hop_duration))
+    new_departure = now - int((1.0 - f) * hop_duration)
+    new_arrival = now + remaining
 
     ship.current_node_id = midpoint_id
     ship.next_hop_node_id = origin_id
@@ -165,8 +170,8 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         next_hop_node_id=origin_id,
         hops=1,
         total_weight=0,
-        eta_seconds=return_duration,
-        total_eta_seconds=return_duration,
+        eta_seconds=remaining,
+        total_eta_seconds=remaining,
         departure_epoch_seconds=new_departure,
         arrival_epoch_seconds=new_arrival,
         final_arrival_epoch_seconds=new_arrival,
