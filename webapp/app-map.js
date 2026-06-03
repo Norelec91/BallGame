@@ -132,10 +132,17 @@ register('map', async () => {
     p.x === S.ship.x && p.y === S.ship.y && p.z === S.ship.z
   ));
   if (_map.proj) {
-    const focusX = focusPlanet ? focusPlanet.x : _map.proj.minX + _map.proj.rangeX / 2;
-    const focusY = focusPlanet ? focusPlanet.y : _map.proj.minY + _map.proj.rangeY / 2;
-    const focusZ = focusPlanet ? focusPlanet.z ?? 0 : _map.proj.minZ + _map.proj.rangeZ / 2;
-    centerOn(focusX, focusY, focusZ);
+    if (onboardingPlanet) {
+      // Tutorial map shows only the capital and the colony; the default zoom would
+      // stretch those two nodes to opposite edges, making the colony look far away.
+      // Frame both together with margin so it reads as a short hop from home.
+      fitTutorialMapView();
+    } else {
+      const focusX = focusPlanet ? focusPlanet.x : _map.proj.minX + _map.proj.rangeX / 2;
+      const focusY = focusPlanet ? focusPlanet.y : _map.proj.minY + _map.proj.rangeY / 2;
+      const focusZ = focusPlanet ? focusPlanet.z ?? 0 : _map.proj.minZ + _map.proj.rangeZ / 2;
+      centerOn(focusX, focusY, focusZ);
+    }
     S.mapOffset.x = _map.targetOffset.x;
     S.mapOffset.y = _map.targetOffset.y;
     drawMap();
@@ -601,6 +608,36 @@ function centerOn(gameX, gameY, gameZ = 0) {
   const inner = W - pad * 2;
   _map.targetOffset.x = W / 2 - (pad + ((gameX - minX) / rangeX) * inner - zFrac * inner * 0.25) * S.mapScale;
   _map.targetOffset.y = (H - panelH) / 2 - (pad + ((gameY - minY) / rangeY) * (H - pad * 2) - zFrac * (H - pad * 2) * 0.15) * S.mapScale;
+}
+
+// Pre-scale (mapScale-independent) canvas position of a game coordinate.
+function mapBasePoint(gx, gy, gz = 0) {
+  const { minX, rangeX, minY, rangeY, minZ, rangeZ, W, H, pad } = _map.proj;
+  const zFrac = rangeZ > 0 ? (gz - minZ) / rangeZ : 0;
+  const inner = W - pad * 2;
+  const bx = pad + ((gx - minX) / rangeX) * inner - zFrac * inner * 0.25;
+  const by = pad + ((gy - minY) / rangeY) * (H - pad * 2) - zFrac * (H - pad * 2) * 0.15;
+  return { bx, by };
+}
+
+// Tutorial framing: pick a zoom that fits the visible nodes (capital + colony) with
+// margin and center on their midpoint, so they read as close together rather than
+// stretched edge-to-edge by the default zoom. Travel time is unaffected (edge weight).
+function fitTutorialMapView() {
+  if (!_map.proj || !_map.bounds) return;
+  const { minX, rangeX, minY, rangeY, minZ, rangeZ } = _map.bounds;
+  const a = mapBasePoint(minX, minY, minZ);
+  const b = mapBasePoint(minX + rangeX, minY + rangeY, minZ + rangeZ);
+  const dx = Math.abs(a.bx - b.bx);
+  const dy = Math.abs(a.by - b.by);
+  const panelEl = el('map-panel');
+  const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
+  const availW = _map.proj.W * 0.55;
+  const availH = Math.max(80, _map.proj.H - panelH) * 0.55;
+  let scale = Math.min(dx > 1 ? availW / dx : Infinity, dy > 1 ? availH / dy : Infinity);
+  if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
+  S.mapScale = Math.min(scale, MAP_INITIAL_SCALE);
+  centerOn(minX + rangeX / 2, minY + rangeY / 2, minZ + rangeZ / 2);
 }
 
 function applyZoom(cx, cy, factor) {

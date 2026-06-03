@@ -17,11 +17,9 @@ const S = {
   currentPlanet: null,
   route: 'map',
   notifOpen: false,
-  missionOpen: false,
   missionObjective: null,
   missionTargetPlanet: null,
   firstVoyageTargetNodeId: null,
-  pendingMissionAction: null,
   lastOnboardingStep: null,
   notifications: [],
   unreadCount: 0,
@@ -572,15 +570,12 @@ function logout() {
   S.ship = null;
   S.missionObjective = null;
   S.missionTargetPlanet = null;
-  S.pendingMissionAction = null;
   localStorage.removeItem('auth_token');
   localStorage.removeItem('player');
   if (S.sseSource) { S.sseSource.close(); S.sseSource = null; }
   el('tab-bar').style.display = 'none';
-  closeMissionDrawer();
   closeAccountMenu();
   updateAccountMenu();
-  updateMissionButton();
   updateHeaderControls();
   navigate('login');
 }
@@ -599,15 +594,10 @@ function updateHeaderControls() {
   const loggedIn = !!S.player && S.route !== 'login';
   const account = el('account-menu');
   const bell = el('bell-btn');
-  const mission = el('mission-btn');
   if (account) account.style.display = loggedIn ? 'block' : 'none';
   if (bell) bell.style.display = loggedIn ? 'inline-flex' : 'none';
-  if (mission) {
-    mission.hidden = true;
-    mission.style.display = 'none';
-  }
   if (!loggedIn) closeAccountMenu();
-  updateMissionButton();
+  refreshOnboardingChrome();
   updateSoundButton();
   updateMusicButton();
 }
@@ -748,7 +738,7 @@ function startSSE() {
     if (idx !== -1) Object.assign(S.planets[idx], data);
     if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
     (_sseHandlers['planet'] || []).forEach(fn => fn(data));
-    if (S.missionOpen || S.missionObjective) refreshMissionObjective().catch(() => {});
+    if (S.missionObjective) refreshMissionObjective().catch(() => {});
   });
   // Named event: ship state change from tick
   src.addEventListener('ship', (e) => {
@@ -756,7 +746,7 @@ function startSSE() {
     if (S.ship?.id === data.id) {
       S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
-      if (S.missionOpen || S.missionObjective) refreshMissionObjective().catch(() => {});
+      if (S.missionObjective) refreshMissionObjective().catch(() => {});
     } else {
       (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
     }
@@ -851,17 +841,8 @@ function openNotifDrawer() {
   renderNotifList();
 }
 
-// Active objective
-function updateMissionButton() {
-  const btn = el('mission-btn');
-  const dot = el('mission-dot');
-  if (btn) {
-    btn.hidden = true;
-    btn.style.display = 'none';
-    btn.classList.toggle('has-objective', false);
-    btn.title = 'Mission log';
-  }
-  if (dot) dot.style.display = S.missionObjective ? 'block' : 'none';
+// Re-apply onboarding gating and objective focus after relevant state changes.
+function refreshOnboardingChrome() {
   applyOnboardingGate();
   renderMissionObjectiveBar();
 }
@@ -953,31 +934,14 @@ function maybeCelebrateOnboardingComplete() {
 function renderMissionObjectiveBar() {
   const bar = el('mission-objective-bar');
   if (!bar) return;
-  const objective = S.player && S.route !== 'login' ? S.missionObjective : null;
-  const showTopObjective = objective && !isOnboardingObjective(objective);
-  if (!showTopObjective) {
-    bar.classList.remove('active');
-    bar.innerHTML = '';
-    clearInlineOnboardingObjective();
-    applyOnboardingFocus(objective && isOnboardingObjective(objective) ? objective : null);
-    return;
-  }
-
-  bar.classList.add('active');
-  bar.innerHTML = `
-    <button type="button" class="mission-objective-pill" id="mission-objective-btn"
-      data-mission-action="${esc(showTopObjective.action)}"
-      title="${esc(showTopObjective.body)}"
-      aria-label="${esc(`${showTopObjective.title}. ${showTopObjective.cta}`)}">
-      <span class="mission-objective-icon">${rtsIcon('flag')}</span>
-      <span class="mission-objective-copy">
-        <span class="mission-objective-kicker">Objective ${esc(showTopObjective.step)}</span>
-        <strong>${esc(showTopObjective.title)}</strong>
-      </span>
-      <span class="mission-objective-cta">${esc(showTopObjective.cta)}</span>
-    </button>`;
+  // The standalone objective pill was removed: only the scripted onboarding uses an
+  // objective now, and it guides the player via on-screen focus rather than this bar.
+  // Keep the (always-empty) bar element so this hook can still drive onboarding focus.
+  bar.classList.remove('active');
+  bar.innerHTML = '';
   clearInlineOnboardingObjective();
-  applyOnboardingFocus(null);
+  const objective = S.player && S.route !== 'login' ? S.missionObjective : null;
+  applyOnboardingFocus(isOnboardingObjective(objective) ? objective : null);
 }
 
 function clearInlineOnboardingObjective() {
@@ -1059,6 +1023,9 @@ function isOnboardingControlLocked(control) {
 function isOnboardingControlAllowed(control) {
   return !!(
     control?.closest('#top-bar')
+    // Navigation tabs stay selectable throughout onboarding; hidden/gated tabs are
+    // still disabled by applyOnboardingGate and blocked by the router guard.
+    || control?.closest('#tab-bar')
     // Surfaces opened from the top bar stay fully interactive during onboarding.
     // Rankings is gated separately (hidden/disabled) in applyOnboardingGate.
     || control?.closest('#notif-drawer')
@@ -1174,9 +1141,11 @@ function onboardingMapTarget() {
   if (moveBtn && (!nodeId || selectedNodeId === String(nodeId))) return moveBtn;
   const planetTarget = el('map-onboarding-target');
   if (planetTarget && !planetTarget.hidden) return planetTarget;
+  // Intentionally no #map-canvas fallback: don't frame the whole map. Guidance comes
+  // from the target planet marker / Move button, not from highlighting the map box.
   return moveBtn
     || el('map-panel')?.querySelector('.map-context-btn')
-    || el('map-canvas');
+    || null;
 }
 
 function applyOnboardingFocus(objective = S.missionObjective) {
@@ -1190,7 +1159,10 @@ function applyOnboardingFocus(objective = S.missionObjective) {
   if (S.route !== route) {
     target = onboardingOpenModalCloseTarget() || onboardingTabTarget(route);
   } else if (kind === 'map') {
+    // On the map, guide via the planet marker / Move button only. If neither exists yet,
+    // leave the map fully interactive rather than highlighting its frame.
     target = onboardingMapTarget();
+    if (!target) return;
   } else if (kind === 'ship') {
     target = el('ship-energy-card') || el('ship-command');
   } else {
@@ -1407,89 +1379,11 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   };
 }
 
-// Post-tutorial defensive goals for players still in the protected early game.
-// Returns null once defenses are in good shape.
-function defenderObjectiveState(owned, ship) {
-  const colonies = owned.filter(p => !p.is_capital);
-  const shipDefending = !!(ship && ship.arrival_epoch_seconds === 0 && ship.current_node_id &&
-    colonies.some(p => p.node_id === ship.current_node_id));
-  const checks = [
-    { label: 'Capital is conquest-proof', done: true },
-    { label: 'Ship stationed at a colony', done: shipDefending },
-    { label: 'A colony has stability', done: colonies.some(p => (p.stability || 0) >= 1) },
-  ];
-
-  if (!shipDefending) {
-    return {
-      step: 'Defense',
-      title: 'Post a defender',
-      body: 'Your capital is always safe, but other colonies are not. A ship parked in a colony’s orbit blocks enemy conquest and terraforming — move your ship to a colony to guard it.',
-      action: 'map',
-      cta: 'Open map',
-      checks,
-    };
-  }
-
-  const weak = colonies.find(p => (p.stability || 0) < 1);
-  if (weak) {
-    return {
-      step: 'Defense',
-      title: 'Strengthen a colony',
-      body: `Higher level and stability make "${weak.name}" harder to conquer. Build its biosphere to raise stability before your novice protection ends.`,
-      action: 'map',
-      cta: 'Open map',
-      checks,
-    };
-  }
-
-  return null;
-}
-
-function renderMissionLoading(text = 'LOADING MISSION') {
-  const body = el('mission-body');
-  if (body) body.innerHTML = `<div class="mission-empty">${esc(text)}</div>`;
-}
-
-function renderMissionDrawer() {
-  const body = el('mission-body');
-  if (!body) return;
-
-  const objective = S.missionObjective;
-  if (!objective) {
-    body.innerHTML = `
-      <div class="mission-empty">
-        <div class="mission-empty-title">NO ACTIVE MISSION</div>
-      </div>`;
-    return;
-  }
-
-  body.innerHTML = `
-    <div class="mission-briefing" data-mission-action="${esc(objective.action)}">
-      <div class="mission-kicker">
-        <span class="chip chip-accent">Step ${esc(objective.step)}</span>
-      </div>
-      <div class="mission-title">${esc(objective.title)}</div>
-      <div class="mission-copy">${esc(objective.body)}</div>
-      <div class="mission-checklist">
-        ${objective.checks.map(check => `
-          <div class="mission-check ${check.done ? 'done' : ''}">
-            ${check.done ? rtsIcon('ok') : '<span class="mission-dot"></span>'}
-            <span>${esc(check.label)}</span>
-          </div>`).join('')}
-      </div>
-      <button class="btn btn-primary btn-full mission-cta" id="mission-cta" data-mission-action="${esc(objective.action)}">${esc(objective.cta)}</button>
-    </div>`;
-
-  const cta = el('mission-cta');
-  if (cta) cta.onclick = () => runMissionAction(cta.dataset.missionAction).catch(e => showTopAlert('err', errorMessage(e)));
-}
-
 async function refreshMissionObjective() {
   if (!S.player) {
     S.missionObjective = null;
     S.missionTargetPlanet = null;
-    updateMissionButton();
-    if (S.missionOpen) renderMissionDrawer();
+    refreshOnboardingChrome();
     return null;
   }
 
@@ -1499,8 +1393,7 @@ async function refreshMissionObjective() {
   if (owned.length === 0) {
     S.missionObjective = null;
     S.missionTargetPlanet = null;
-    updateMissionButton();
-    if (S.missionOpen) renderMissionDrawer();
+    refreshOnboardingChrome();
     return null;
   }
 
@@ -1515,104 +1408,14 @@ async function refreshMissionObjective() {
     S.missionTargetPlanet = planet;
     S.missionObjective = firstObjectiveState(planet, owned.length, shipHere, planetItems, shipItems);
   } else {
-    // Post-tutorial: while still under novice protection, guide defensive setup.
+    // Post-tutorial there is no standalone objective anymore.
     S.missionTargetPlanet = owned.find(p => p.is_capital) || owned[0];
-    S.missionObjective = S.player?.novice_protected ? defenderObjectiveState(owned, S.ship) : null;
+    S.missionObjective = null;
   }
 
   maybeCelebrateOnboardingComplete();
-  updateMissionButton();
-  if (S.missionOpen) renderMissionDrawer();
+  refreshOnboardingChrome();
   return S.missionObjective;
-}
-
-async function openMissionDrawer({ refresh = true } = {}) {
-  if (!S.player) return;
-  S.missionOpen = true;
-  el('mission-drawer')?.classList.add('open');
-  if (refresh) {
-    renderMissionLoading();
-    try {
-      await refreshMissionObjective();
-    } catch (e) {
-      const body = el('mission-body');
-      if (body) body.innerHTML = `<div class="mission-empty">${esc(errorMessage(e))}</div>`;
-    }
-  } else {
-    renderMissionDrawer();
-  }
-}
-
-function closeMissionDrawer() {
-  S.missionOpen = false;
-  el('mission-drawer')?.classList.remove('open');
-}
-
-async function runMissionAction(action) {
-  if (!action) return;
-  api('POST', '/events', { event_type: 'objective_cta' }).catch(() => {});
-  closeMissionDrawer();
-  const [kind] = action.split(':');
-
-  if (kind === 'map') {
-    navigate('map');
-    return;
-  }
-  if (kind === 'ship') {
-    navigate('ship');
-    return;
-  }
-
-  if (!S.missionTargetPlanet) await refreshMissionObjective();
-  if (!S.missionTargetPlanet) return;
-
-  S.pendingMissionAction = action;
-  navigate('planet', { planet: S.missionTargetPlanet });
-}
-
-function pulseMissionTarget(target) {
-  if (!target) return;
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  target.classList.add('objective-pulse');
-  setTimeout(() => target.classList.remove('objective-pulse'), 1400);
-}
-
-function completePendingMissionAction() {
-  const action = S.pendingMissionAction;
-  if (!action) return false;
-
-  const [kind, arg1, arg2] = action.split(':');
-  let handled = false;
-
-  if (kind === 'terraform') {
-    const value = arg2 === 'increase' ? '1' : '0';
-    const btn = document.querySelector(`[data-terraform="${arg1}:${value}"]`);
-    pulseMissionTarget(btn);
-    handled = !!btn;
-  } else if (kind === 'bio') {
-    const panel = el('biosphere-panel');
-    if (panel) {
-      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const buyBtn = arg1
-        ? panel.querySelector(`[data-bio-add="${arg1}"]`)
-        : panel.querySelector('[data-bio-add]');
-      setTimeout(() => pulseMissionTarget(buyBtn), 300);
-      handled = true;
-    }
-  } else if (kind === 'load-balls') {
-    const inventory = el('planet-inventory');
-    if (inventory) {
-      inventory.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const loadTarget = arg1
-        ? inventory.querySelector(`[data-item-menu][data-transfer-direction="load"][data-item-id="${arg1}"], [data-direction="load"][data-item-id="${arg1}"]`)
-        : null;
-      if (loadTarget) pulseMissionTarget(loadTarget);
-      handled = true;
-    }
-  }
-
-  if (handled) S.pendingMissionAction = null;
-  return handled;
 }
 
 function closeNotifDrawer() {
@@ -1664,7 +1467,7 @@ async function confirmTransfer() {
   }
 }
 
-async function afterLogin({ showCapital = false, showMissionBriefing = false } = {}) {
+async function afterLogin({ showCapital = false } = {}) {
   _installBackHandler();
   updateAccountMenu();
   await loadShip();
@@ -1684,7 +1487,6 @@ async function afterLogin({ showCapital = false, showMissionBriefing = false } =
   } else {
     navigate('map');
   }
-  if (showMissionBriefing) updateMissionButton();
 }
 
 async function loadShip() {
@@ -2426,8 +2228,7 @@ export {
   saveAuth, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
   sortPlanets, register, navigate, navigateBack,
   openNotifDrawer, closeNotifDrawer, markAllRead,
-  updateMissionButton, refreshMissionObjective, openMissionDrawer,
-  closeMissionDrawer, runMissionAction, completePendingMissionAction,
+  refreshMissionObjective,
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,

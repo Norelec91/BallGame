@@ -226,6 +226,17 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
             adjust_ship_item(db, ship, item, -quantity)
             adjust_planet_item(db, planet, item, quantity)
 
+    # Balls/items moved between planet and ship: notify the player so any open planet
+    # and ship inventory views refresh their quantities (no SSE was emitted here before).
+    try:
+        from api.sse_bus import publish
+        from api.services.tick_service import _planet_payload, _ship_payload
+        publish(ship.owner_id, "ship", _ship_payload(ship))
+        if planet.owner_id is not None:
+            publish(planet.owner_id, "planet", _planet_payload(planet))
+    except Exception:
+        pass
+
     return LoadUnloadResult(
         item_id=item_id,
         item_name=item.name,

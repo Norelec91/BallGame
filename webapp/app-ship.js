@@ -632,7 +632,9 @@ async function shipAction(method, path, body, messageFn) {
 }
 
 onSSEEvent('ship', () => {
-  if (S.route === 'ship') applyShipSSEUpdate();
+  // Hold/ball quantities aren't carried in the ship SSE payload, so refetch the hold
+  // and orbit-planet inventory (tick mining, load/unload) rather than re-render cache.
+  if (S.route === 'ship' && S.ship?.id) applyShipActionUpdate().catch(() => {});
 });
 
 onSSEEvent('foreign_ship', () => {});

@@ -7,7 +7,7 @@ import {
   showTopAlert, BIO_TYPE_LABELS,
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
-  refreshMissionObjective, completePendingMissionAction,
+  refreshMissionObjective,
   ballQty, BALL_COLORS, playUiSound, GAME,
   fmtNumber,
 } from './app-core.js';
@@ -716,7 +716,6 @@ register('planet', async ({ planet } = {}) => {
   const _fpTotalBalls  = BALL_COLORS.reduce((s,c) => s + ballQty(planetItems, c), 0);
   S.planetNonNativeBalls = _fpTotalBalls - _fpNativeBalls;
   startPlanetBallTimer(fp, _fpTotalBalls);
-  completePendingMissionAction();
 });
 
 function applyPlanetSSEUpdate(data) {
@@ -1225,7 +1224,12 @@ async function doConquer(p) {
 }
 
 onSSEEvent('planet', (data) => {
-  if (S.route === 'planet' && S.currentPlanet?.id === data.id) applyPlanetSSEUpdate(data);
+  if (S.route === 'planet' && S.currentPlanet?.id === data.id) {
+    applyPlanetSSEUpdate(data);
+    // Ball quantities (tick mining, load/unload) aren't carried in the SSE payload,
+    // so refetch the hold inventory card/modal to keep counts live.
+    refreshPlanetInventoryCardAndModal().catch(() => {});
+  }
 });
 
 // Ship updates (notably energy regen, pushed by the tick) carry the fresh S.ship,

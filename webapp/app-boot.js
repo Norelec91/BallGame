@@ -2,7 +2,7 @@ import {
   S, el, main, register, navigate, api, errorMessage, saveAuth, afterLogin, logout,
   updateAccountMenu, toggleAccountMenu, closeAccountMenu, openNotifDrawer,
   closeNotifDrawer, markAllRead, confirmTransfer, closeTransfer, openTransfer,
-  closeMissionDrawer, updateMissionButton, runMissionAction, playUiSound, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
+  playUiSound, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
   alert_, showTopAlert, ballColorSwatch, loadGameConfig,
 } from './app-core.js';
 
@@ -97,7 +97,7 @@ register('login', () => {
       el('do-register').disabled = true;
       const r = await api('POST', '/auth/register', { email, username, password, planet_name });
       saveAuth(r.player, r.token);
-      await afterLogin({ showCapital: true, showMissionBriefing: true });
+      await afterLogin({ showCapital: true });
     } catch (e) {
       el('login-alert').innerHTML = alert_('err', errorMessage(e));
     } finally {
@@ -131,23 +131,12 @@ el('logout-btn').addEventListener('click', logout);
 document.addEventListener('click', (e) => {
   if (!el('account-menu')?.contains(e.target)) closeAccountMenu();
 });
-document.addEventListener('click', (e) => {
-  const btn = e.target?.closest?.('#mission-objective-btn');
-  if (!btn) return;
-  e.preventDefault();
-  runMissionAction(btn.dataset.missionAction).catch(err => {
-    showTopAlert('err', errorMessage(err));
-  });
-});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeAccountMenu();
-    closeMissionDrawer();
     closeNotifDrawer();
   }
 });
-el('mission-backdrop').addEventListener('click', closeMissionDrawer);
-el('mission-close').addEventListener('click', closeMissionDrawer);
 el('notif-backdrop').addEventListener('click', closeNotifDrawer);
 el('notif-close').addEventListener('click', closeNotifDrawer);
 el('notif-mark-read').addEventListener('click', markAllRead);
@@ -176,7 +165,6 @@ main().addEventListener('click', (e) => {
     await afterLogin();
   } else {
     updateAccountMenu();
-    updateMissionButton();
     navigate('login');
   }
 })();
@@ -187,7 +175,7 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('button, [role="button"]');
   if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
   if (btn.id === 'sound-menu-btn' || btn.id === 'music-menu-btn') return;
-  const strongAction = btn.matches('.btn-primary, .mission-cta, .mission-objective-pill, #ship-upgrade, .module-upgrade, #colonize-btn, #empty-move-btn, #profile-save, #do-login, #do-register');
+  const strongAction = btn.matches('.btn-primary, #ship-upgrade, .module-upgrade, #colonize-btn, #empty-move-btn, #profile-save, #do-login, #do-register');
   const dangerAction = btn.matches('.btn-danger, .sensor-attack-btn');
   playUiSound(dangerAction ? 'conquest' : strongAction ? 'confirm' : 'click');
 }, true);

@@ -46,23 +46,17 @@ background:var(--border);color:var(--text-accent);
 .account-dropdown button .rts-icon{
 width:14px;height:14px;margin-right:6px;vertical-align:-2px;
 }
-#bell-btn,#mission-btn,#rankings-btn{
+#bell-btn,#rankings-btn{
 position:relative;background:transparent;border:1px solid var(--border);color:var(--text-muted);width:36px;height:36px;border-radius:var(--radius);cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;transition:border-color .15s,color .15s;
 }
-#bell-btn:hover,#mission-btn:hover,#rankings-btn:hover{
+#bell-btn:hover,#rankings-btn:hover{
 border-color:var(--accent);color:var(--text-accent);
 }
 #bell-btn.has-unread{
 border-color:var(--warn);color:var(--warn);
 }
-#mission-btn.has-objective{
-border-color:var(--success);color:var(--success);
-}
-#bell-count,#mission-dot{
+#bell-count{
 display:none;position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--warn);color:#060606;border:1px solid #000;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 7px rgba(255,160,32,.45);font-size:9px;font-weight:700;line-height:16px;text-align:center;letter-spacing:0;font-variant-numeric:tabular-nums;text-shadow:none;z-index:2;pointer-events:none;transform:translateZ(0);
-}
-#mission-dot{
-top:5px;right:5px;min-width:7px;width:7px;height:7px;padding:0;border-radius:50%;background:var(--success);box-shadow:0 0 0 1px rgba(0,0,0,.9),0 0 7px rgba(48,208,96,.5);
 }
 #top-alert{
 position:fixed;top:var(--header-height);left:0;right:0;z-index:var(--z-alert);pointer-events:none;padding:6px 10px 0;
@@ -73,35 +67,9 @@ pointer-events:auto;
 #top-alert.fading .alert{
 opacity:0;transform:translateY(-8px);transition:opacity .35s,transform .35s;
 }
+/* Kept hidden: only a JS hook for onboarding focus; the objective pill was removed. */
 #mission-objective-bar{
-display:none;flex-shrink:0;background:linear-gradient(180deg,rgba(13,31,45,.98),rgba(6,13,20,.98));border-bottom:1px solid rgba(68,208,191,.22);padding:6px 10px;z-index:calc(var(--z-sticky) - 1);
-}
-#mission-objective-bar.active{
-display:block;
-}
-.mission-objective-pill{
-width:100%;min-height:38px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 8px;border:1px solid rgba(68,208,191,.35);border-radius:var(--radius);background:linear-gradient(180deg,rgba(68,208,191,.12),rgba(0,0,0,.22));box-shadow:inset 1px 1px 0 rgba(255,255,255,.055),inset -1px -1px 0 rgba(0,0,0,.72);color:var(--text);font-family:var(--font-mono);text-align:left;cursor:pointer;
-}
-.mission-objective-pill:hover{
-border-color:rgba(68,208,191,.68);background:linear-gradient(180deg,rgba(68,208,191,.18),rgba(0,0,0,.24));color:var(--text-bright);
-}
-.mission-objective-pill:active{
-transform:translate(1px,1px);box-shadow:inset -1px -1px 0 rgba(255,255,255,.04),inset 1px 1px 0 rgba(0,0,0,.72);
-}
-.mission-objective-icon{
-display:grid;place-items:center;width:24px;height:24px;border:1px solid rgba(48,208,96,.36);background:rgba(48,208,96,.08);color:var(--success);box-shadow:inset 1px 1px 0 rgba(255,255,255,.05),inset -1px -1px 0 rgba(0,0,0,.62);
-}
-.mission-objective-copy{
-min-width:0;display:grid;gap:1px;
-}
-.mission-objective-kicker{
-color:var(--success);font-size:8px;font-weight:800;letter-spacing:.11em;text-transform:uppercase;line-height:1;
-}
-.mission-objective-copy strong{
-min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-bright);font-size:11px;line-height:1.2;letter-spacing:.04em;text-transform:uppercase;
-}
-.mission-objective-cta{
-max-width:calc(var(--app-vw) * .34);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 7px;border:1px solid rgba(68,208,191,.32);background:rgba(0,0,0,.2);color:var(--text-accent);font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+display:none;
 }
 .alert{
 display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid;border-radius:var(--radius);font-size:12px;letter-spacing:0.04em;transition:opacity .2s,transform .2s;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
@@ -447,113 +415,9 @@ position:sticky;top:0;z-index:1;margin:0 0 8px;padding-bottom:8px;background:var
 margin:0;
 }
 
-#mission-drawer{
-position:fixed;inset:0;z-index:var(--z-drawer);pointer-events:none;
-}
-#mission-drawer.open{
-pointer-events:auto;
-}
-#mission-backdrop{
-position:absolute;inset:0;background:var(--scrim-drawer);opacity:0;transition:opacity .25s;
-}
-#mission-drawer.open #mission-backdrop{
-opacity:1;
-}
-#mission-panel{
-position:absolute;top:0;right:0;bottom:0;width:min(340px,calc(var(--app-vw) * .90));background:var(--bg-panel);border-left:1px solid var(--border-highlight);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .28s ease;
-}
-#mission-drawer.open #mission-panel{
-transform:translateX(0);
-}
-#mission-header{
-border-bottom:1px solid var(--border);flex-shrink:0;
-}
-#mission-header h3{
-color:var(--text-accent);
-}
-#mission-body{
-flex:1;overflow-y:auto;padding:14px;
-}
-.mission-briefing{
-border:1px solid rgba(48,208,96,.46);background:linear-gradient(180deg,rgba(48,208,96,.055),rgba(0,180,216,.035)),rgba(0,0,0,.12);padding:12px;box-shadow:inset 1px 1px 0 rgba(255,255,255,.06),inset -2px -2px 0 rgba(0,0,0,.5);
-}
-.mission-kicker{
-display:flex;align-items:center;margin-bottom:8px;
-}
-.mission-title{
-color:var(--text-bright);font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px;
-}
+/* Kept: shared by the onboarding-complete modal copy. */
 .mission-copy{
 color:rgba(208,234,248,.84);font-size:12px;line-height:1.45;margin-bottom:10px;
-}
-.mission-checklist{
-display:grid;grid-template-columns:1fr;gap:6px;margin:10px 0 12px;
-}
-.mission-check{
-display:flex;align-items:center;gap:6px;min-width:0;min-height:26px;padding:4px 6px;background:rgba(0,0,0,.15);border:1px solid rgba(122,170,187,.22);color:rgba(168,204,216,.72);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;
-}
-.mission-check span:last-child{
-overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.mission-check.done{
-color:rgba(191,255,208,.9);border-color:rgba(48,208,96,.42);background:rgba(48,208,96,.065);
-}
-.mission-check .rts-icon{
-width:12px;height:12px;flex:0 0 12px;color:var(--success);
-}
-.mission-dot{
-width:8px;height:8px;flex:0 0 8px;border:1px solid rgba(122,170,187,.54);background:rgba(0,0,0,.3);
-}
-.mission-cta{
-min-height:34px;
-}
-.mission-inline-card{
-display:grid;gap:8px;border-color:rgba(48,208,96,.42)!important;background:linear-gradient(180deg,rgba(48,208,96,.06),rgba(0,180,216,.035)),rgba(0,0,0,.16)!important;box-shadow:inset 1px 1px 0 rgba(255,255,255,.055),inset -2px -2px 0 rgba(0,0,0,.55),0 8px 22px rgba(0,0,0,.20)!important;
-}
-.mission-inline-head{
-display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
-}
-.mission-inline-label{
-display:inline-flex;align-items:center;gap:5px;color:var(--success);font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
-}
-.mission-inline-label .rts-icon{
-width:13px;height:13px;
-}
-.mission-inline-title{
-color:var(--text-bright);font-size:15px;font-weight:800;line-height:1.18;letter-spacing:.04em;text-transform:uppercase;
-}
-.mission-inline-copy{
-color:rgba(208,234,248,.86);font-size:12px;line-height:1.45;
-}
-.mission-inline-checklist{
-display:grid;grid-template-columns:1fr;gap:6px;
-}
-.mission-inline-check{
-display:flex;align-items:center;gap:7px;min-width:0;min-height:28px;padding:5px 7px;border:1px solid rgba(122,170,187,.22);background:rgba(0,0,0,.16);color:rgba(168,204,216,.76);font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
-}
-.mission-inline-check span:last-child{
-min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.mission-inline-check.done{
-color:rgba(191,255,208,.92);border-color:rgba(48,208,96,.42);background:rgba(48,208,96,.07);
-}
-.mission-inline-check .rts-icon{
-width:12px;height:12px;flex:0 0 12px;color:var(--success);
-}
-.mission-inline-cta{
-min-height:34px;margin-top:2px;
-}
-#map-panel .mission-inline-card{
-margin:8px 10px;padding:10px;
-}
-.mission-empty{
-text-align:center;padding:28px 12px;color:var(--text-muted);font-size:11px;letter-spacing:0.1em;text-transform:uppercase;
-}
-.mission-empty-title{
-color:var(--text-bright);margin-bottom:6px;
-}
-.mission-empty-copy{
-color:var(--text-muted);font-size:10px;
 }
 #transfer-modal{
 display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;background:var(--scrim-modal);
@@ -651,22 +515,22 @@ width:var(--icon-size-lg);height:var(--icon-size-lg);color:var(--accent);
 .icon-muted{
 color:var(--text-muted);
 }
-header,.tab-bar,#myplanets-header,#leaderboard-header,#notif-header,#mission-header{
+header,.tab-bar,#myplanets-header,#leaderboard-header,#notif-header{
 background:var(--panel-gradient),var(--dither);border-color:var(--bevel-lo)var(--bevel-lo)var(--bevel-hi)var(--bevel-hi);box-shadow:inset 0 1px 0 var(--bevel-hi),inset 0 -2px 0 var(--bevel-lo),0 2px 0 #000;
 }
 header::before,.tab-bar::before{
 display:none;
 }
-.title,.btn,#bell-btn,#mission-btn,#rankings-btn,.account-dropdown button,input,select,.form-group input,.form-group select{
+.title,.btn,#bell-btn,#rankings-btn,.account-dropdown button,input,select,.form-group input,.form-group select{
 min-height:var(--tap-min);border-radius:0;text-shadow:1px 1px 0 #000;box-shadow:inset 1px 1px 0 var(--bevel-hi),inset -2px -2px 0 var(--bevel-lo),2px 2px 0 rgba(0,0,0,.65);-webkit-tap-highlight-color:transparent;
 }
-.title,.btn,#bell-btn,#mission-btn,#rankings-btn{
+.title,.btn,#bell-btn,#rankings-btn{
 background:linear-gradient(180deg,#36434e 0%,#202a33 45%,#0b1117 46%,#1e2b32 100%);border:1px solid var(--bevel-mid);color:var(--text-bright);
 }
-.btn:hover:not(:disabled),.title:hover:not(:disabled),#bell-btn:hover,#mission-btn:hover,#rankings-btn:hover{
+.btn:hover:not(:disabled),.title:hover:not(:disabled),#bell-btn:hover,#rankings-btn:hover{
 color:var(--text-accent);border-color:var(--accent-dim);filter:brightness(1.16);
 }
-.btn:active:not(:disabled),.title:active:not(:disabled),#bell-btn:active,#mission-btn:active,#rankings-btn:active{
+.btn:active:not(:disabled),.title:active:not(:disabled),#bell-btn:active,#rankings-btn:active{
 transform:translate(1px,1px);box-shadow:inset -1px -1px 0 var(--bevel-hi),inset 2px 2px 0 var(--bevel-lo),1px 1px 0 rgba(0,0,0,.5);
 }
 .btn:disabled{
@@ -699,7 +563,7 @@ width:19px;height:19px;margin-bottom:2px;
 .tab-bar button.active{
 color:#bffff4;background:linear-gradient(180deg,rgba(36,112,105,.82),rgba(8,32,34,.95));box-shadow:inset 0 3px 0 var(--accent),inset 0 -2px 0 #000;
 }
-.section,.card,#transfer-box,#notif-panel,#mission-panel,.account-dropdown,#map-panel{
+.section,.card,#transfer-box,#notif-panel,.account-dropdown,#map-panel{
 background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 3px 0 rgba(0,0,0,.7);
 }
 .section{
@@ -708,7 +572,7 @@ padding:14px;
 .card,#transfer-box{
 position:relative;
 }
-.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
 color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:7px 9px;margin:-2px -2px 10px;letter-spacing:.09em;display:flex;align-items:center;gap:6px;
 }
 .row{
@@ -808,7 +672,7 @@ box-shadow:inset 0 0 18px rgba(68,208,191,.24);
 box-shadow:inset 0 0 0 rgba(68,208,191,0);
 }
 }
-#map-panel,#notif-panel,#mission-panel{
+#map-panel,#notif-panel{
 animation:scannerPulse 3.5s ease-in-out infinite;
 }
 .icon-button{
@@ -829,7 +693,7 @@ font-size:8px;
 }
 }
 @media(prefers-reduced-motion:reduce){
-#map-panel,#myplanets-panel,#leaderboard-panel,#notif-panel,#mission-panel,#bell-btn.has-unread::after{
+#map-panel,#myplanets-panel,#leaderboard-panel,#notif-panel,#bell-btn.has-unread::after{
 animation:none;
 }
 *{
@@ -901,7 +765,7 @@ grid-template-columns:1fr;
 .section{
 margin:8px 10px 0;padding:11px;background:var(--panel-primary),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 3px 0 rgba(0,0,0,.6);
 }
-.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
 min-height:24px;margin:-1px -1px 9px;padding:5px 7px;background:linear-gradient(180deg,rgba(8,24,29,.82),rgba(3,9,12,.92)),repeating-linear-gradient(90deg,rgba(255,255,255,.025)0 1px,transparent 1px 4px)!important;border-color:rgba(68,208,191,.46)!important;box-shadow:inset 1px 1px 0 rgba(144,255,238,.12),inset -1px -1px 0 rgba(0,0,0,.82)!important;color:#a9efe4 !important;font-size:9px;letter-spacing:.07em;
 }
 .row{
@@ -1627,7 +1491,7 @@ z-index:520 !important;
 .account-menu.open .account-dropdown,.account-dropdown{
 z-index:530 !important;
 }
-#myplanets-drawer,#leaderboard-drawer,#notif-drawer,#mission-drawer{
+#myplanets-drawer,#leaderboard-drawer,#notif-drawer{
 z-index:300;
 }
 .planet-title-inline,.ship-title-inline{
@@ -1692,10 +1556,10 @@ width:12px;height:12px;margin:0 3px 0 0;flex:0 0 12px;
 .btn-icon .rts-icon,.btn-icon svg{
 margin:0;
 }
-.drawer-header,#myplanets-header,#leaderboard-header,#notif-header,#mission-header{
+.drawer-header,#myplanets-header,#leaderboard-header,#notif-header{
 display:grid;grid-template-columns:minmax(0,1fr)auto;align-items:center;min-height:52px;line-height:1;margin:0;padding:6px 7px;gap:6px;
 }
-.drawer-header h3,#myplanets-header h3,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.drawer-header h3,#myplanets-header h3,#leaderboard-header h3,#notif-header h3{
 min-width:0;margin:0;align-self:center;
 }
 .drawer-header-actions{
@@ -1717,7 +1581,7 @@ z-index:520 !important;
 .account-menu.open .account-dropdown,.account-dropdown{
 z-index:530 !important;
 }
-#myplanets-drawer,#leaderboard-drawer,#notif-drawer,#mission-drawer{
+#myplanets-drawer,#leaderboard-drawer,#notif-drawer{
 z-index:300;
 }
 .tab-bar{
@@ -1738,7 +1602,7 @@ width:16px !important;height:16px !important;flex:0 0 16px !important;border-col
 body{
 font-family:var(--font-mono);font-size:12px;line-height:1.42;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
 font-size:10px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.14em !important;text-transform:uppercase;
 }
 .entity-name{
@@ -1772,7 +1636,7 @@ font-size:11px;
 .entity-name{
 font-size:16px !important;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
 font-size:9px !important;
 }
 }
@@ -2346,25 +2210,22 @@ width:12px;height:12px;
 .inventory-item-row.is-transfer-busy .inventory-inline-transfer{
 opacity:.62;pointer-events:none;
 }
-#top-bar #account-btn,#top-bar #bell-btn,#top-bar #mission-btn,#top-bar #rankings-btn{
+#top-bar #account-btn,#top-bar #bell-btn,#top-bar #rankings-btn{
 background:rgba(5,12,18,.34)!important;border:1px solid rgba(68,208,191,.30)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)!important;text-shadow:none !important;transform:none !important;filter:none !important;
 }
 #top-bar #account-btn{
 color:var(--text-accent)!important;padding:5px 8px !important;
 }
-#top-bar #bell-btn,#top-bar #mission-btn,#top-bar #rankings-btn{
+#top-bar #bell-btn,#top-bar #rankings-btn{
 color:var(--text-muted)!important;
 }
-#top-bar #account-btn:hover:not(:disabled),#top-bar #bell-btn:hover,#top-bar #mission-btn:hover,#top-bar #rankings-btn:hover{
+#top-bar #account-btn:hover:not(:disabled),#top-bar #bell-btn:hover,#top-bar #rankings-btn:hover{
 background:rgba(68,208,191,.10)!important;border-color:rgba(68,208,191,.55)!important;color:var(--text-accent)!important;
 }
 #top-bar #bell-btn.has-unread{
 color:var(--warn)!important;border-color:rgba(255,211,106,.45)!important;
 }
-#top-bar #mission-btn.has-objective{
-color:var(--success)!important;border-color:rgba(110,240,170,.45)!important;
-}
-#top-bar #account-btn:active:not(:disabled),#top-bar #bell-btn:active,#top-bar #mission-btn:active,#top-bar #rankings-btn:active{
+#top-bar #account-btn:active:not(:disabled),#top-bar #bell-btn:active,#top-bar #rankings-btn:active{
 transform:none !important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)!important;
 }
 .leaderboard-table .leaderboard-player-name{
@@ -3380,8 +3241,7 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
 /* Flat drawer header controls, aligned with top-bar actions */
 #notif-header #notif-mark-read,
 #notif-header #notif-close,
-#leaderboard-header #leaderboard-close,
-#mission-header #mission-close{
+#leaderboard-header #leaderboard-close{
   background:rgba(5,12,18,.34)!important;
   border:1px solid rgba(68,208,191,.30)!important;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)!important;
@@ -3399,8 +3259,7 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   letter-spacing:.08em!important;
 }
 #notif-header #notif-close,
-#leaderboard-header #leaderboard-close,
-#mission-header #mission-close{
+#leaderboard-header #leaderboard-close{
   width:28px!important;
   min-width:28px!important;
   height:28px!important;
@@ -3409,16 +3268,14 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
 }
 #notif-header #notif-mark-read:hover:not(:disabled),
 #notif-header #notif-close:hover:not(:disabled),
-#leaderboard-header #leaderboard-close:hover:not(:disabled),
-#mission-header #mission-close:hover:not(:disabled){
+#leaderboard-header #leaderboard-close:hover:not(:disabled){
   background:rgba(68,208,191,.10)!important;
   border-color:rgba(68,208,191,.55)!important;
   color:var(--text-accent)!important;
 }
 #notif-header #notif-mark-read:active:not(:disabled),
 #notif-header #notif-close:active:not(:disabled),
-#leaderboard-header #leaderboard-close:active:not(:disabled),
-#mission-header #mission-close:active:not(:disabled){
+#leaderboard-header #leaderboard-close:active:not(:disabled){
   transform:none!important;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)!important;
 }
@@ -3588,7 +3445,7 @@ font-size:11px;
 .entity-name{
 font-size:16px !important;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3,#mission-header h3{
+.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
 font-size:9px !important;
 }
 }
@@ -3713,13 +3570,13 @@ grid-template-columns:1fr !important;
 html,body,button,input,select,textarea{
 font-family:var(--font-ui) !important;text-rendering:optimizeLegibility;
 }
-.value,.item-qty,.bio-health-count,.inventory-inline-transfer-value,.action-cost,#bell-count,#mission-dot{
+.value,.item-qty,.bio-health-count,.inventory-inline-transfer-value,.action-cost,#bell-count{
 font-family:var(--font-ui) !important;font-variant-numeric:tabular-nums;
 }
 .btn,button,.title,.tab-bar button,.account-dropdown button,.card-title,.secondary-title,.chip,.label,.form-group label{
 letter-spacing:.055em !important;
 }
-.mission-inline-copy,.card-sub,.empty-muted,.text-muted,.alert,.dm-message-text,.profile-meta{
+.card-sub,.empty-muted,.text-muted,.alert,.dm-message-text,.profile-meta{
 letter-spacing:.01em;
 }
 
@@ -3732,6 +3589,7 @@ body.onboarding-focus-active .onboarding-focus-context button:not(.onboarding-fo
 opacity:.58 !important;filter:grayscale(.35) brightness(.78) !important;
 }
 body.onboarding-focus-active #top-bar button,
+body.onboarding-focus-active #tab-bar button,
 body.onboarding-focus-active #notif-drawer button,
 body.onboarding-focus-active .profile-screen button{
 opacity:1 !important;filter:none !important;
@@ -3751,9 +3609,6 @@ cursor:not-allowed;
 }
 body.onboarding-focus-active .onboarding-focus-context{
 position:relative;z-index:20;
-}
-body.onboarding-focus-active #map-canvas.onboarding-focus-target{
-outline-offset:-10px;box-shadow:inset 0 0 0 3px rgba(214,154,45,.72),inset 0 0 34px rgba(214,154,45,.24) !important;
 }
 body.onboarding-focus-active .map-onboarding-target.onboarding-focus-target{
 position:absolute !important;z-index:calc(var(--z-sticky) - 1);min-height:38px !important;border-radius:50% !important;outline:0 !important;box-shadow:none !important;text-shadow:none !important;letter-spacing:0 !important;animation:none !important;
