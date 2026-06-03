@@ -17,6 +17,7 @@ from game.biology import (
 from game.combat import resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
+    COLONIZE_RED_BALL_COST,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_HP_PER_STABILITY,
@@ -28,6 +29,7 @@ from models import ItemCatalog, Planet, Player, Ship
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
+    pay_ship_balls,
     planet_item_qty,
     relocate_instances,
     ship_item_qty,
@@ -403,6 +405,12 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
     ).first()
     if existing_node is not None:
         raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
+
+    if not debug and not pay_ship_balls(db, ship, COLONIZE_RED_BALL_COST, color="red"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Not enough red balls in hold (need {COLONIZE_RED_BALL_COST})",
+        )
 
     initialize_colonized_planet(planet, ship.owner_id, name, int(time.time()))
     planet.tutorial_owner_id = None

@@ -19,9 +19,15 @@ MAX_MODULE_EXCEPTIONAL_BALLS = 90_000  # absolute cap when attempting exceptiona
 SHIP_UPGRADE_BASE_COST = 10_000
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
+COLONIZE_RED_BALL_COST = 3_600   # red balls to colonize a planet = one hour of base production (1/s)
 # --- Ball production/storage (base rate + planet stability) ---
 BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
 BALL_CAPACITY_PER_STABILITY = 100_000
+
+# New players start with a red-ball head start equal to 58 minutes of base production
+# (1/s), so they wait only ~2 minutes to reach COLONIZE_RED_BALL_COST (60 minutes)
+# for their first colonization.
+STARTER_RED_BALL_BONUS = 58 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_480
 
 # --- Ship energy ---
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus

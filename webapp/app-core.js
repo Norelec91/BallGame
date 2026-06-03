@@ -43,7 +43,7 @@ const S = {
 const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
 const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
 const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
-const FIRST_OBJECTIVE_LOAD_TARGET = 20;  // balls to load on the scripted first voyage
+const FIRST_OBJECTIVE_LOAD_TARGET = 3600;  // matches COLONIZE_RED_BALL_COST: load the harvest needed to claim the colony
 const FIRST_OBJECTIVE_BIO_CHAIN = [
   { type: 'grass', attr: 'grass', label: 'Grass' },
   { type: 'plant', attr: 'plants', label: 'Plant' },
@@ -64,6 +64,7 @@ const PLAYER_COLORS = ['#1c4fd8','#d81c1c','#1ca832','#d8b41c','#0a7a96','#8c1cd
 const GAME = {
   TERRAFORM_ENERGY_COST: 10,
   BIO_ENERGY_COST: 100,
+  COLONIZE_RED_BALL_COST: 3_600,
   CRAFT_RED_PER_BONUS: 3_600,
   CRAFT_YELLOW_PER_BONUS: 5_000,
   CRAFT_ORANGE_PER_BONUS: 7_000,
@@ -413,7 +414,7 @@ function shipDestName(ship) {
 
 function shipDestLabel(ship) {
   const name = shipDestName(ship);
-  return name ? esc(name) : 'Selected destination';
+  return name ? esc(name) : 'Unclaimed planet';
 }
 function ownerName(entity) {
   if (!entity?.owner_id) return null;
@@ -848,15 +849,15 @@ function refreshOnboardingChrome() {
 }
 
 // Hard-gate during the scripted first 10 minutes: hide Forge and My Planets until
-// the 3-beat onboarding completes. Space Map stays hidden until the active step
+// the 4-beat onboarding completes. Space Map stays hidden until the active step
 // needs it, because onboarding now guides the player by highlighting real controls.
 function onboardingStep() {
   const o = S.missionObjective;
-  return (o && typeof o.step === 'string' && o.step.endsWith('/3')) ? o.step : null;
+  return (o && typeof o.step === 'string' && o.step.endsWith('/4')) ? o.step : null;
 }
 
 function isOnboardingObjective(objective = S.missionObjective) {
-  return !!(objective && typeof objective.step === 'string' && objective.step.endsWith('/3'));
+  return !!(objective && typeof objective.step === 'string' && objective.step.endsWith('/4'));
 }
 
 function applyOnboardingGate() {
@@ -874,7 +875,7 @@ function applyOnboardingGate() {
   const bar = el('tab-bar');
   if (!bar) return;
   const actionKind = String(S.missionObjective?.action || '').split(':')[0];
-  const allowMap = step === '3/3' || actionKind === 'map';
+  const allowMap = step === '4/4' || actionKind === 'map';
   bar.querySelectorAll('button[data-route]').forEach(btn => {
     const route = btn.dataset.route;
     let hide = false;
@@ -899,7 +900,7 @@ function isOnboardingRouteBlocked(route) {
   if (route === 'forge' || route === 'myplanets') return true;
   if (route === 'map') {
     const actionKind = String(S.missionObjective?.action || '').split(':')[0];
-    return !(step === '3/3' || actionKind === 'map');
+    return !(step === '4/4' || actionKind === 'map');
   }
   return false;
 }
@@ -915,13 +916,13 @@ function onboardingSafeRoute() {
   return 'planet';
 }
 
-// Fire the first-voyage celebration exactly once, on the 3/3 -> done transition.
-// firstObjectiveState only returns null after the ship arrives at the scripted
-// destination, so a cleared objective that was just at '3/3' is an unambiguous win.
+// Fire the first-voyage celebration exactly once, on the 4/4 -> done transition.
+// firstObjectiveState only returns null after the player claims the colony (owned
+// count leaves 1), so a cleared objective that was just at '4/4' is an unambiguous win.
 function maybeCelebrateOnboardingComplete() {
   const step = onboardingStep();
   if (step) { S.lastOnboardingStep = step; return; }
-  if (S.lastOnboardingStep === '3/3' && S.player) {
+  if (S.lastOnboardingStep === '4/4' && S.player) {
     const key = `onboardingComplete:${S.player.id}`;
     if (!localStorage.getItem(key)) {
       localStorage.setItem(key, '1');
@@ -1123,13 +1124,16 @@ function onboardingPlanetTarget(kind, arg1, arg2) {
     if (row.classList.contains('is-transfer-open')) {
       const targetQty = onboardingLoadRowTargetQty(row);
       const currentQty = getInventoryInlineTransferQty(row);
-      if (targetQty && currentQty < targetQty) return row.querySelector('[data-transfer-qty-step="1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
-      if (targetQty && currentQty > targetQty) return row.querySelector('[data-transfer-qty-step="-1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
+      // Target is a minimum: guide to MAX (one tap fills the hold) rather than stepping
+      // +1; once at least the target is queued, point at Confirm.
+      if (targetQty && currentQty < targetQty) return row.querySelector('[data-transfer-qty-max]') || row.querySelector('[data-transfer-qty-step="1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
       return row.querySelector('[data-transfer-confirm]') || row;
     }
     if (row.classList.contains('is-expanded')) return row;
     return row;
   }
+
+  if (kind === 'colonize') return el('colonize-btn');
 
   return null;
 }
@@ -1272,9 +1276,9 @@ function ballEtaToAfford(cost, have, ratePerSec) {
   return `~${Math.ceil(secs / 86400)}d`;
 }
 
-// Scripted first 10 minutes: one clear win across three beats —
-// (1) make Homeworld produce more, (2) load balls, (3) reach the private colony target.
-// No forge, modules, combat, or second colony; those come after the finale.
+// Scripted onboarding: one clear win across four beats — (1) make Homeworld produce
+// more, (2) load balls, (3) reach the private colony target, (4) claim it.
+// No forge, modules, combat, or further colonies; those come after the finale.
 function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], shipItems = []) {
   if (!p?.is_capital || ownedPlanetCount !== 1) return null;
 
@@ -1293,6 +1297,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     { label: 'Homeworld production raised', done: (p.stability || 0) >= 1 },
     { label: `${FIRST_OBJECTIVE_LOAD_TARGET} balls loaded aboard`, done: shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET },
     { label: `Reached ${voyageDestination?.name || 'a nearby world'}`, done: arrivedAtVoyageDestination },
+    { label: 'New colony claimed', done: false },
   ];
 
   // Beat 1 — Make Homeworld produce more (reach Stability 1, which doubles output).
@@ -1302,7 +1307,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
       const value = p[attr];
       const direction = value < 9 ? 'increase' : 'decrease';
       return {
-        step: '1/3',
+        step: '1/4',
         title: `Warm up ${attr}`,
         body: `Nudge ${attr} into the ${fmtNumber(9)}-${fmtNumber(89)} band so Homeworld reaches Level ${fmtNumber(1)} and can support life. Current ${attr}: ${fmtNumber(value)}/${fmtNumber(100)}.`,
         action: `terraform:${attr}:${direction}`,
@@ -1312,7 +1317,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     }
     if (!shipHere) {
       return {
-        step: '1/3',
+        step: '1/4',
         title: 'Bring the ship home',
         body: 'Adding life draws on your ship’s energy, so the ship must be in orbit of Homeworld.',
         action: 'map',
@@ -1322,7 +1327,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     }
     if (shipEnergy < 100) {
       return {
-        step: '1/3',
+        step: '1/4',
         title: 'Charge ship energy',
         body: `Adding life uses ${fmtNumber(100)} ship energy. Current energy: ${fmtNumber(shipEnergy)}. Keep the ship in orbit while the generator charges.`,
         action: 'ship',
@@ -1332,7 +1337,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     }
     const missingBio = FIRST_OBJECTIVE_BIO_CHAIN.find(step => (p[step.attr] || 0) < 1);
     return {
-      step: '1/3',
+      step: '1/4',
       title: `Add ${missingBio?.label || 'the last species'}`,
       body: 'Complete Homeworld’s biosphere. The final species lifts stability and doubles how fast Homeworld produces balls.',
       action: `bio:${missingBio?.type || 'carnivore'}`,
@@ -1345,7 +1350,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   if (shipBalls < FIRST_OBJECTIVE_LOAD_TARGET) {
     if (!shipHere) {
       return {
-        step: '2/3',
+        step: '2/4',
         title: 'Bring the ship home',
         body: `${colorLabel} balls are produced on Homeworld. Your ship must be in orbit before it can load cargo.`,
         action: 'map',
@@ -1354,7 +1359,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
       };
     }
     return {
-      step: '2/3',
+      step: '2/4',
       title: `Load ${FIRST_OBJECTIVE_LOAD_TARGET} ${colorLabel} Balls`,
       body: planetBalls > 0
         ? `Move ${colorLabel.toLowerCase()} balls from Homeworld into the ship hold — the harvest to carry on your first voyage.`
@@ -1365,16 +1370,28 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     };
   }
 
-  // Beat 3 — Set course for the server-created colony target; completes only on arrival.
-  if (arrivedAtVoyageDestination) return null;
+  // Beat 3 — Travel to the server-created colony target.
+  if (!arrivedAtVoyageDestination) {
+    return {
+      step: '3/4',
+      title: `Reach ${voyageDestination?.name || 'a nearby world'}`,
+      body: voyageDestination?.name
+        ? `Open the Space Map, select ${voyageDestination.name}, tap Move Here, then wait for arrival.`
+        : 'Open the Space Map, select the colony target, tap Move Here, then wait for arrival.',
+      action: voyageNodeId ? `map:${voyageNodeId}` : 'map',
+      cta: 'Open map',
+      checks,
+    };
+  }
+
+  // Beat 4 — Claim the colony for the player; completes when it becomes owned
+  // (ownedPlanetCount then leaves 1 and this whole function returns null).
   return {
-    step: '3/3',
-    title: `Reach ${voyageDestination?.name || 'a nearby world'}`,
-    body: voyageDestination
-      ? `Open the Space Map, select ${voyageDestination.name}, tap Move Here, then wait for arrival.`
-      : 'Open the Space Map, select the colony target, tap Move Here, then wait for arrival.',
-    action: voyageNodeId ? `map:${voyageNodeId}` : 'map',
-    cta: 'Open map',
+    step: '4/4',
+    title: 'Claim the planet',
+    body: 'You’ve arrived. Name your new colony and colonize it to make this world yours.',
+    action: 'colonize',
+    cta: 'Colonize',
     checks,
   };
 }

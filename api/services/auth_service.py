@@ -12,12 +12,13 @@ import jwt
 from fastapi import HTTPException, status
 
 from game.biology import clamp_bio_to_level
-from game.constants import CAPITAL_BALL_COLOR
-from game.economy import battery_capacity
+from game.constants import CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
+from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import ensure_planets_available, pick_unassigned_planet
 from game.planets import calculate_level, init_planet_timestamps
 from models import Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
+from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
 from api.services.player_service import get_player_by_username
 from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
@@ -129,6 +130,10 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     planet.grass = planet.plants = planet.trees = planet.herbivores = 1
     planet.carnivores = 0
     clamp_bio_to_level(planet, planet.level)
+
+    # Starter red-ball head start (58 minutes of base production) so the first
+    # colonization (COLONIZE_RED_BALL_COST = 60 minutes) is ~2 minutes of waiting away.
+    store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.stability or 0))
 
     modules = {
         "weapon_id": get_or_create_base_item(db, "Basic Weapon", "weapon"),

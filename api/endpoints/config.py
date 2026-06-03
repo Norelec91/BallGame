@@ -17,6 +17,7 @@ router = APIRouter(prefix="/config", tags=["config"])
 SERVED_CONSTANTS = (
     "TERRAFORM_ENERGY_COST",
     "BIO_ENERGY_COST",
+    "COLONIZE_RED_BALL_COST",
     "CRAFT_RED_PER_BONUS",
     "CRAFT_YELLOW_PER_BONUS",
     "CRAFT_ORANGE_PER_BONUS",

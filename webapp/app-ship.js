@@ -254,7 +254,7 @@ async function applyShipActionUpdate() {
 function renderShipCommand(s, holdUsed, orbitPlanet) {
   const traveling = shipVisuallyTraveling(s);
   const etaSecs = traveling ? shipEtaSecs(s) : 0;
-  const destLabel = shipDestName(s) || 'Selected destination';
+  const destLabel = shipDestName(s) || 'Unclaimed planet';
   return `
     <div class="row">
       <span class="entity-name ship-title-inline"><span class="ship-title-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span></span>
@@ -272,7 +272,7 @@ function renderPrimarySystems(s, shipBalls = 0, prodRate = 1) {
   const holdUsed = S.shipHoldUsed ?? 0;
   // upgrade_cost is server-computed (null at max level); no button when maxed.
   const upgradeBtn = s.upgrade_cost != null
-    ? `<button class="btn btn-ghost btn-full" id="ship-upgrade"${shipBalls < s.upgrade_cost ? ' data-needs-load="1"' : ''}>${rtsIcon('load')} Upgrade ${_costOrLoad(s.upgrade_cost, shipBalls)}</button>`
+    ? `<button class="btn btn-ghost btn-full" id="ship-upgrade"${shipBalls < s.upgrade_cost ? ' data-needs-load="1"' : ''}>${rtsIcon('upgrade')} Upgrade ${_costOrLoad(s.upgrade_cost, shipBalls)}</button>`
     : '';
   return `
     ${renderShipVitals(s, holdUsed, shipBalls, prodRate)}

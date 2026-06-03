@@ -463,7 +463,7 @@ function renderPlanetInventoryCard(p, items = [], shipHere = false) {
     <button type="button" class="vitals-step vitals-hold-card planet-hold-card is-${tone}" id="planet-hold-card" aria-haspopup="dialog" aria-label="Manage deposit">
       <div class="hold-card-shell">
         <div class="hold-card-main">
-          <div class="bio-health-top"><span>${rtsIcon('load')} Deposit</span></div>
+          <div class="bio-health-top"><span>${rtsIcon('unload')} Deposit</span></div>
           <div class="bio-health-count${summary.total > capacity ? ' hold-over' : ''}">${fmtNumber(summary.total)} / ${fmtNumber(capacity)} units</div>
           <div class="bio-health-meter"><span style="width:${pct}%"></span></div>
         </div>
@@ -904,6 +904,16 @@ function renderBiosphereHealth(p) {
     </div>`;
 }
 
+// Colonize is a cargo-paid action like ship upgrade/repair: show the red-ball cost in
+// parentheses, or "(LOAD <deficit>)" when the hold can't cover it. Mirrors app-ship _costOrLoad.
+function _colonizeCostLabel(cost, haveRed) {
+  if ((haveRed ?? 0) >= cost) {
+    return `<span class="action-cost">(${fmtNumber(cost)} ${ballColorSwatch('red', 'cost-ball')})</span>`;
+  }
+  const deficit = cost - (haveRed ?? 0);
+  return `<span class="action-cost cost-load">(LOAD ${fmtNumber(deficit)} ${ballColorSwatch('red', 'cost-ball')})</span>`;
+}
+
 function buildPlanetMgmt(p, isOwner, shipItems = []) {
   const box = el('planet-mgmt');
   if (!box) return;
@@ -911,6 +921,8 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
 
   if (isOwner) {
   } else if (!p.owner_id) {
+    const cost = GAME.COLONIZE_RED_BALL_COST;
+    const haveRed = ballQty(shipItems, 'red');
     html += `
       <div class="section">
         <div class="card-title secondary-title">COLONIZE</div>
@@ -918,7 +930,7 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
           <label>Planet name</label>
           <input type="text" id="colonize-name">
         </div>
-        <button class="btn btn-primary btn-full" id="colonize-btn">Colonize</button>
+        <button class="btn btn-primary btn-full" id="colonize-btn">Colonize ${_colonizeCostLabel(cost, haveRed)}</button>
       </div>`;
   }
 

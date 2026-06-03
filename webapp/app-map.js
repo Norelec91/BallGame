@@ -167,11 +167,17 @@ register('map', async () => {
       _map.shipArrivalRefreshing = true;
       const previousShip = S.ship;
       refreshShipHop(previousShip)
-        .then(() => {
+        .then(async () => {
           drawMap();
           updateMapInfo(_map.selected);
           refreshMapSensors().catch(() => {});
-          refreshMissionObjective().catch(() => {});
+          const obj = await refreshMissionObjective().catch(() => null);
+          // Onboarding claim beat: open the just-reached colony's planet screen so the
+          // Colonize control is in view for the guide to highlight.
+          if (obj && String(obj.action || '') === 'colonize') {
+            const colony = S.planets.find(p => !p.owner_id && shipAtNode(S.ship, p.node_id));
+            if (colony) navigate('planet', { planet: colony });
+          }
         })
         .finally(() => { _map.shipArrivalRefreshing = false; });
     }
