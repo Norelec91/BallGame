@@ -531,11 +531,6 @@ min-height:34px;margin-top:2px;
 #map-panel .mission-inline-card{
 margin:8px 10px;padding:10px;
 }
-@media(min-width:720px){
-.mission-inline-checklist{
-grid-template-columns:repeat(3,minmax(0,1fr));
-}
-}
 .mission-empty{
 text-align:center;padding:28px 12px;color:var(--text-muted);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;
 }
@@ -2690,7 +2685,7 @@ color:rgba(255,211,106,.62);
   min-height:17px !important;
   font-size:10px !important;
   line-height:1.15 !important;
-  justify-content:flex-start !important;
+  justify-content:space-between !important;
   gap:5px !important;
 }
 #ship-modules .module-name span{
@@ -2904,11 +2899,6 @@ color:rgba(255,211,106,.62);
 .forge-slot-choice.is-active .forge-slot-choice-name,
 .forge-slot-choice.is-active .forge-slot-choice-hint{
   color:var(--text-accent);
-}
-@media (min-width:720px){
-  .forge-slot-picker{
-    grid-template-columns:repeat(4,minmax(0,1fr));
-  }
 }
 
 
@@ -3459,84 +3449,30 @@ transform:none !important;filter:brightness(1.12);
   line-height:1.2 !important;
 }
 
-/* Desktop hosts render the app directly in a mobile-sized responsive shell. */
-html.force-mobile-shell{
---mobile-shell-width:min(390px,calc(100vw - 24px));--mobile-shell-height:min(844px,calc(100vh - 24px));--app-vw:var(--mobile-shell-width);--app-vh:var(--mobile-shell-height);
+/* The game is mobile-only. Desktop hosts get a full-screen block instead. */
+#desktop-block{
+display:none;
 }
-html.force-mobile-shell body{
-background:#02070a;
+html.desktop-blocked #app{
+display:none;
 }
-html.force-mobile-shell #app{
-top:50%;right:auto;bottom:auto;left:50%;width:var(--mobile-shell-width);height:var(--mobile-shell-height);border:0;outline:1px solid rgba(68,208,191,.38);box-shadow:0 24px 70px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.035),0 0 30px rgba(68,208,191,.10);overflow:hidden;transform:translate(-50%,-50%);
+html.desktop-blocked #desktop-block{
+display:flex;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;padding:24px;background:var(--bg);background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,var(--tint-accent-scanline)3px,var(--tint-accent-scanline)4px);
 }
-html.force-mobile-shell #top-alert{
-top:calc(12px + var(--header-height));right:auto;left:50%;width:var(--mobile-shell-width);transform:translateX(-50%);
+#desktop-block .desktop-block-inner{
+display:flex;flex-direction:column;align-items:center;gap:14px;max-width:360px;text-align:center;
 }
-@media(min-height:868px){
-html.force-mobile-shell #top-alert{
-top:calc(50vh - 374px);
+#desktop-block .ball-swatch{
+flex:0 0 auto;width:40px;height:40px;
 }
+#desktop-block h1{
+margin:0;color:var(--text-bright);font-size:20px;letter-spacing:.08em;text-transform:uppercase;
 }
-html.force-mobile-shell #myplanets-drawer,
-html.force-mobile-shell #leaderboard-drawer,
-html.force-mobile-shell #notif-drawer,
-html.force-mobile-shell #mission-drawer,
-html.force-mobile-shell #transfer-modal,
-html.force-mobile-shell #dm-modal,
-html.force-mobile-shell #ship-hold-modal,
-html.force-mobile-shell #planet-hold-modal,
-html.force-mobile-shell .rts-modal{
-top:50%;right:auto;bottom:auto;left:50%;width:var(--mobile-shell-width);height:var(--mobile-shell-height);overflow:hidden;transform:translate(-50%,-50%);
-}
-html.force-mobile-shell #transfer-box,
-html.force-mobile-shell #dm-box,
-html.force-mobile-shell #ship-hold-box,
-html.force-mobile-shell #planet-hold-box,
-html.force-mobile-shell .rts-modal-box{
-max-width:calc(var(--mobile-shell-width) - 16px);max-height:calc(var(--mobile-shell-height) - 16px);
-}
-html.force-mobile-shell .mission-inline-checklist{
-grid-template-columns:1fr;
-}
-html.force-mobile-shell .forge-slot-picker{
-grid-template-columns:repeat(2,minmax(0,1fr));
-}
-html.force-mobile-shell #transfer-modal,
-html.force-mobile-shell #dm-modal,
-html.force-mobile-shell #ship-hold-modal,
-html.force-mobile-shell #planet-hold-modal,
-html.force-mobile-shell .rts-modal{
-padding:8px;
-}
-html.force-mobile-shell #dm-history,
-html.force-mobile-shell #ship-hold-items,
-html.force-mobile-shell #planet-hold-items,
-html.force-mobile-shell .rts-modal-body{
-min-height:clamp(220px,calc(var(--app-vh) * .48),320px);max-height:min(calc(var(--app-vh) * .58),420px);
-}
-@media(max-width:520px),(hover:none),(pointer:coarse){
-html.force-mobile-shell{
---mobile-shell-width:100vw;--mobile-shell-height:100vh;--app-vw:100vw;--app-vh:100vh;
-}
-html.force-mobile-shell #app,
-html.force-mobile-shell #top-alert,
-html.force-mobile-shell #myplanets-drawer,
-html.force-mobile-shell #leaderboard-drawer,
-html.force-mobile-shell #notif-drawer,
-html.force-mobile-shell #mission-drawer,
-html.force-mobile-shell #transfer-modal,
-html.force-mobile-shell #dm-modal,
-html.force-mobile-shell #ship-hold-modal,
-html.force-mobile-shell #planet-hold-modal,
-html.force-mobile-shell .rts-modal{
-top:0;left:0;width:100vw;height:100vh;border:0;outline:0;box-shadow:none;transform:none;
-}
-html.force-mobile-shell #top-alert{
-top:var(--header-height);right:0;height:auto;
-}
+#desktop-block p{
+margin:0;color:var(--text-accent);font-size:12px;line-height:1.7;letter-spacing:.04em;
 }
 
-/* Container query mirrors for desktop mobile shell ------------------------- */
+/* Container queries for narrow app viewports ------------------------------- */
 @container app (max-width:390px){
 .section{
 margin-left:8px;margin-right:8px;padding:12px;

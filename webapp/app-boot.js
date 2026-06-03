@@ -169,6 +169,8 @@ main().addEventListener('click', (e) => {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 (async function boot() {
+  // Mobile-only: skip game init entirely on blocked desktop hosts.
+  if (document.documentElement.classList.contains('desktop-blocked')) return;
   await loadGameConfig();
   if (S.token && S.player) {
     await afterLogin();

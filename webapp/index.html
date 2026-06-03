@@ -84,23 +84,30 @@
 
 <script>
 (function () {
-  function shouldUseMobileShell() {
+  // The game is mobile-only. Block desktop hosts instead of rendering the app.
+  function isDesktopHost() {
     var hasTouch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches;
     var desktopPointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
     var largeViewport = matchMedia('(min-width: 700px)').matches;
     return desktopPointer && (!hasTouch || largeViewport);
   }
   function applyDeviceGate() {
-    var forcedMobile = shouldUseMobileShell();
-    window.BALL_FORCE_MOBILE_SHELL = forcedMobile;
-    document.documentElement.classList.toggle('force-mobile-shell', forcedMobile);
+    document.documentElement.classList.toggle('desktop-blocked', isDesktopHost());
   }
-  window.BALL_SHOULD_FORCE_MOBILE_SHELL = shouldUseMobileShell;
   applyDeviceGate();
   addEventListener('resize', applyDeviceGate, { passive: true });
   addEventListener('orientationchange', applyDeviceGate, { passive: true });
 })();
 </script>
+
+<!-- Desktop block: the game is mobile-only -->
+<div id="desktop-block">
+  <div class="desktop-block-inner">
+    <span class="ball-swatch ball-red" aria-hidden="true"></span>
+    <h1>Ball Game</h1>
+    <p>This game is available on mobile only.<br>Open it from your smartphone to play.</p>
+  </div>
+</div>
 
 <div id="app">
   <header id="top-bar">
