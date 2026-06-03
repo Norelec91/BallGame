@@ -257,7 +257,7 @@ function renderShipCommand(s, holdUsed, orbitPlanet) {
   const destLabel = shipDestName(s) || 'Selected destination';
   return `
     <div class="row">
-      <span class="entity-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span>
+      <span class="entity-name ship-title-inline"><span class="ship-title-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span></span>
       <span class="chip chip-accent level-chip">Level ${fmtNumber(s.level)}</span>
     </div>
     ${row('Owner', S.player.username)}

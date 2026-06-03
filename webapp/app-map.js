@@ -906,7 +906,7 @@ function updateMapInfo(item) {
         </span>
         <span class="chip chip-accent">Level ${fmtNumber(planet.level)}</span>
       </div>
-      ${row('Owner', planet.owner_id ? `<button class="btn btn-ghost owner-profile-btn" data-profile-id="${planet.owner_id}" data-profile-name="${esc(planet.owner?.username || ownerLabel(planet))}">${ownerLabel(planet)}</button>` : ownerLabel(planet))}
+      ${row('Owner', planet.owner_id ? `<button class="btn btn-ghost owner-profile-btn planet-owner-name-link${isOwner ? ' text-self' : ''}" data-profile-id="${planet.owner_id}" data-profile-name="${esc(planet.owner?.username || ownerLabel(planet))}">${ownerLabel(planet)}</button>` : ownerLabel(planet))}
       ${planet.ball_color ? row('Produces', ballColorEmoji(planet.ball_color)) : ''}
     `;
     const ownerBtn = info.querySelector('[data-profile-id]');
