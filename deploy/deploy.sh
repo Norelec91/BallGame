@@ -8,8 +8,10 @@
 #   - repo cloned at $APP_DIR, owned by the SSH/deploy user
 #   - a virtualenv at $APP_DIR/.venv
 #   - a systemd service named $SERVICE
-#   - the deploy user may restart the service via passwordless sudo, e.g. in sudoers:
-#       ballgame ALL=(root) NOPASSWD: /bin/systemctl restart ballgame, /bin/systemctl is-active ballgame
+#   - the deploy user may restart the service via passwordless sudo, e.g. in sudoers
+#     (use the path from `command -v systemctl`, usually /usr/bin/systemctl):
+#       ballgame ALL=(root) NOPASSWD: /usr/bin/systemctl restart ballgame
+#     (is-active below is read-only and needs no sudo)
 set -euo pipefail
 
 APP_DIR="/opt/ballgame"
@@ -32,7 +34,7 @@ sudo systemctl restart "$SERVICE"
 
 echo "==> Verifying service is active"
 sleep 2
-if sudo systemctl is-active --quiet "$SERVICE"; then
+if systemctl is-active --quiet "$SERVICE"; then
   echo "Deploy OK ($(git rev-parse --short HEAD))"
 else
   echo "ERROR: $SERVICE is not active after restart" >&2
