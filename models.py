@@ -40,18 +40,25 @@ class Player(Base):
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
     combat_unlocked   = Column(Boolean,    default=False, nullable=False, server_default="false")
+    onboarding_version = Column(Integer,   default=1,     nullable=False, server_default="1")
+    onboarding_home_complete = Column(Boolean, default=False, nullable=False, server_default="false")
+    onboarding_cargo_complete = Column(Boolean, default=False, nullable=False, server_default="false")
+    onboarding_voyage_complete = Column(Boolean, default=False, nullable=False, server_default="false")
+    onboarding_colony_complete = Column(Boolean, default=False, nullable=False, server_default="false")
+    onboarding_completed_at = Column(BigInteger, nullable=True)
 
 
 class SpaceNode(Base):
     __tablename__ = "space_nodes"
 
-    id     = Column(BigInteger, primary_key=True, autoincrement=True)
-    type   = Column(String(32),  nullable=False)   # "planet" | "asteroid" | "station"
-    x      = Column(BigInteger,  nullable=False)
-    y      = Column(BigInteger,  nullable=False)
-    z      = Column(BigInteger,  nullable=False)
-    name   = Column(String(128), nullable=False)
-    planet = relationship("Planet", back_populates="node", uselist=False)
+    id      = Column(BigInteger, primary_key=True, autoincrement=True)
+    type    = Column(String(32),  nullable=False)   # "planet" | "station"
+    name    = Column(String(128), nullable=False)
+    # The galaxy is a pure graph (no geometry): `cluster` groups nodes so the graph
+    # wiring can keep intra-cluster edges cheap and inter-cluster bridges expensive.
+    # It is not a coordinate; the map layout is computed from the edges on the client.
+    cluster = Column(Integer,     nullable=True)
+    planet  = relationship("Planet", back_populates="node", uselist=False)
 
 
 class NodeConnection(Base):
@@ -68,7 +75,7 @@ class Planet(Base):
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
     node_id           = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_planet_node", ondelete="CASCADE"), unique=True, nullable=False)
     owner_id          = Column(BigInteger, ForeignKey("players.id", name="fk_planets_owner", ondelete="SET NULL"), nullable=True)
-    tutorial_owner_id = Column(BigInteger, ForeignKey("players.id", name="fk_planets_tutorial_owner", ondelete="CASCADE"), nullable=True)
+    tutorial_owner_id = Column(BigInteger, ForeignKey("players.id", name="fk_planets_tutorial_owner", ondelete="CASCADE"), nullable=True, index=True)
     start_atmosphere  = Column(Integer,    default=0)
     start_temperature = Column(Integer,    default=0)
     atmosphere        = Column(Integer,    default=0)

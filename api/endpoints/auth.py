@@ -1,5 +1,5 @@
 """Auth endpoints: register, login, and profile update."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from typing import Optional
 
@@ -13,14 +13,16 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class RegisterRequest(BaseModel):
-    email: str
     username: str
     password: str
+    confirm_password: Optional[str] = None
     planet_name: str
+    email: Optional[str] = None
 
 
 class LoginRequest(BaseModel):
-    email: str
+    username: Optional[str] = None
+    email: Optional[str] = None
     password: str
 
 
@@ -31,14 +33,21 @@ class AuthResponse(BaseModel):
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
 def register(body: RegisterRequest, db=Depends(get_db)):
-    player, token = register_player(db, body.email, body.username, body.password, body.planet_name)
+    if body.confirm_password is not None and body.confirm_password != body.password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passwords do not match")
+    player, token = register_player(db, body.username, body.password, body.planet_name, email=body.email)
     return AuthResponse(token=token, player=PlayerResponse.model_validate(player))
 
 
 @router.post("/login", response_model=AuthResponse)
 def login(body: LoginRequest, db=Depends(get_db)):
-    player, token = login_player(db, body.email, body.password)
+    player, token = login_player(db, body.username or body.email, body.password)
     return AuthResponse(token=token, player=PlayerResponse.model_validate(player))
+
+
+@router.get("/me", response_model=PlayerResponse)
+def me(player=Depends(get_current_player_dep)):
+    return PlayerResponse.model_validate(player)
 
 
 class ProfileUpdateRequest(BaseModel):

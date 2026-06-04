@@ -1,16 +1,13 @@
-"""Graph utilities: neighbor lookup, edge weight, Dijkstra pathfinding, and
-procedural edge generation for new nodes."""
+"""Graph utilities: neighbor lookup, edge weight, and Dijkstra pathfinding.
+
+The galaxy is a pure graph (no coordinates); edges and their weights are created by
+game/galaxy_generation.py at generation time, not derived from geometry here."""
 
 import heapq
-import math
+from collections import defaultdict
 from typing import Optional
 
-from .constants import GRAPH_CONNECTIONS_PER_NODE
 from models import NodeConnection, SpaceNode
-
-
-def _dist(a: SpaceNode, b: SpaceNode) -> int:
-    return math.isqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2)
 
 
 def neighbors(db, node_id: int) -> list[SpaceNode]:
@@ -42,6 +39,15 @@ def dijkstra_path(db, from_id: int, to_id: int) -> Optional[list[int]]:
     if from_id == to_id:
         return [from_id]
 
+    # Load the whole edge set once and run Dijkstra in memory; querying neighbors per
+    # popped node turns one pathfind into O(V) round-trips, which is slow on a large graph.
+    adj: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for a, b, w in db.query(
+        NodeConnection.node_a_id, NodeConnection.node_b_id, NodeConnection.weight
+    ).all():
+        adj[a].append((b, w))
+        adj[b].append((a, w))
+
     dist: dict[int, int] = {from_id: 0}
     prev: dict[int, int] = {}
     heap = [(0, from_id)]
@@ -58,35 +64,11 @@ def dijkstra_path(db, from_id: int, to_id: int) -> Optional[list[int]]:
                 node = prev[node]
             path.append(from_id)
             return list(reversed(path))
-        for edge in db.query(NodeConnection).filter(
-            (NodeConnection.node_a_id == u) | (NodeConnection.node_b_id == u)
-        ).all():
-            v = edge.node_b_id if edge.node_a_id == u else edge.node_a_id
-            nd = d + edge.weight
+        for v, w in adj[u]:
+            nd = d + w
             if nd < dist.get(v, float("inf")):
                 dist[v] = nd
                 prev[v] = u
                 heapq.heappush(heap, (nd, v))
 
     return None
-
-
-def connect_node(db, new_node: SpaceNode, k: int = GRAPH_CONNECTIONS_PER_NODE) -> None:
-    """Connect new_node to the k closest existing nodes by 3D distance.
-
-    Edges are stored with node_a_id < node_b_id (undirected invariant).
-    """
-    rows = (
-        db.query(SpaceNode.id, SpaceNode.x, SpaceNode.y, SpaceNode.z)
-        .filter(SpaceNode.id != new_node.id)
-        .all()
-    )
-    if not rows:
-        return
-
-    def dist_to(r) -> int:
-        return math.isqrt((new_node.x - r.x) ** 2 + (new_node.y - r.y) ** 2 + (new_node.z - r.z) ** 2)
-
-    for n in heapq.nsmallest(k, rows, key=dist_to):
-        a, b = (new_node.id, n.id) if new_node.id < n.id else (n.id, new_node.id)
-        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, dist_to(n))))

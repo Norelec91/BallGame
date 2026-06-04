@@ -18,8 +18,8 @@ register('login', () => {
       </div>
       <div id="form-login">
         <div class="form-group">
-          <label>Email</label>
-          <input type="email" id="login-email" autocomplete="email">
+          <label>Username</label>
+          <input type="text" id="login-username" autocomplete="username">
         </div>
         <div class="form-group">
           <label>Password</label>
@@ -28,10 +28,6 @@ register('login', () => {
         <button class="btn btn-primary btn-full" id="do-login">Login</button>
       </div>
       <div id="form-register" style="display:none">
-        <div class="form-group">
-          <label>Email</label>
-          <input type="email" id="reg-email" autocomplete="email">
-        </div>
         <div class="form-group">
           <label>Username</label>
           <input type="text" id="reg-username" autocomplete="username">
@@ -63,12 +59,12 @@ register('login', () => {
   el('tab-reg-btn').onclick = () => showLoginTab('register');
 
   const doLogin = async () => {
-    const email = el('login-email').value.trim();
+    const username = el('login-username').value.trim();
     const password = el('login-password').value;
-    if (!email || !password) return;
+    if (!username || !password) return;
     try {
       el('do-login').disabled = true;
-      const r = await api('POST', '/auth/login', { email, password });
+      const r = await api('POST', '/auth/login', { username, password });
       saveAuth(r.player, r.token);
       await afterLogin();
     } catch (e) {
@@ -78,24 +74,23 @@ register('login', () => {
     }
   };
   el('do-login').onclick = doLogin;
-  ['login-email', 'login-password'].forEach(id =>
+  ['login-username', 'login-password'].forEach(id =>
     el(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); })
   );
 
   const doRegister = async () => {
-    const email = el('reg-email').value.trim();
     const username = el('reg-username').value.trim();
     const password = el('reg-password').value;
-    const passwordConfirm = el('reg-password-confirm').value;
+    const confirm_password = el('reg-password-confirm').value;
     const planet_name = el('reg-planet-name').value.trim();
-    if (!email || !username || !password || !passwordConfirm || !planet_name) return;
-    if (password !== passwordConfirm) {
+    if (!username || !password || !confirm_password || !planet_name) return;
+    if (password !== confirm_password) {
       el('login-alert').innerHTML = alert_('err', 'Passwords do not match');
       return;
     }
     try {
       el('do-register').disabled = true;
-      const r = await api('POST', '/auth/register', { email, username, password, planet_name });
+      const r = await api('POST', '/auth/register', { username, password, confirm_password, planet_name });
       saveAuth(r.player, r.token);
       await afterLogin({ showCapital: true });
     } catch (e) {
@@ -105,7 +100,7 @@ register('login', () => {
     }
   };
   el('do-register').onclick = doRegister;
-  ['reg-email', 'reg-username', 'reg-password', 'reg-password-confirm', 'reg-planet-name'].forEach(id =>
+  ['reg-username', 'reg-password', 'reg-password-confirm', 'reg-planet-name'].forEach(id =>
     el(id).addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); })
   );
 });

@@ -3,7 +3,7 @@ from typing import Optional, List
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
-from models import Planet, Ship, SpaceNode
+from models import NodeConnection, Planet, Ship, SpaceNode
 from api.services import crud
 from game.economy import effective_cloaking, detection_tier
 
@@ -29,7 +29,7 @@ def get_planets_by_owner(db: Session, owner_id: int) -> List[Planet]:
     return _planet_query(db).filter(Planet.owner_id == owner_id).all()
 
 
-def get_all_planets(db: Session, skip: int = 0, limit: int = 100) -> List[Planet]:
+def get_all_planets(db: Session, skip: int = 0, limit: int = 10000) -> List[Planet]:
     return _planet_query(db).offset(skip).limit(limit).all()
 
 
@@ -81,7 +81,7 @@ def visible_planets_query(db: Session, player) -> object:
     ))
 
 
-def get_visible_planets(db: Session, player, skip: int = 0, limit: int = 100) -> List[Planet]:
+def get_visible_planets(db: Session, player, skip: int = 0, limit: int = 10000) -> List[Planet]:
     return visible_planets_query(db, player).offset(skip).limit(limit).all()
 
 
@@ -139,6 +139,37 @@ def visible_nodes(db: Session, player) -> List[SpaceNode]:
 
 def can_player_see_node(db: Session, node_id: int, player) -> bool:
     return int(node_id) in visible_node_ids(db, player)
+
+
+def map_edges(db: Session, player) -> list:
+    """Edges to render on the map. Normal players get the full graph topology, so the drawn
+    map is always a single connected component even though hidden tutorial colonies sit on
+    connecting paths (those colonies stay non-interactive via the planet list, which is what
+    actually enforces privacy — the map skeleton is not sensitive). Onboarding players keep
+    their restricted view: only edges fully inside their deliberately small node set."""
+    q = db.query(NodeConnection.node_a_id, NodeConnection.node_b_id, NodeConnection.weight)
+    restricted = restricted_tutorial_node_ids(db, player)
+    if restricted is not None:
+        if not restricted:
+            return []
+        q = q.filter(NodeConnection.node_a_id.in_(restricted), NodeConnection.node_b_id.in_(restricted))
+    return q.all()
+
+
+def map_node_ids(db: Session, player) -> set[int]:
+    """Nodes to render. Normal players see the full node topology (so every edge is anchored
+    and the map stays connected); onboarding players keep their restricted set."""
+    restricted = restricted_tutorial_node_ids(db, player)
+    if restricted is not None:
+        return set(restricted)
+    return {row[0] for row in db.query(SpaceNode.id).all()}
+
+
+def map_nodes(db: Session, player) -> List[SpaceNode]:
+    ids = map_node_ids(db, player)
+    if not ids:
+        return []
+    return db.query(SpaceNode).filter(SpaceNode.id.in_(ids)).all()
 
 
 def create_planet(db: Session, planet_data: dict) -> Planet:

@@ -7,6 +7,7 @@ import {
   wireInventoryItemMenus,
   getShipOrbitPlanet, navigate, onSSEEvent, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
+  refreshMissionObjective,
   fmtNumber,
 } from './app-core.js';
 
@@ -38,6 +39,7 @@ function _costOrLoad(n, have, color = 'red') {
 // ── Screen: Ship ──────────────────────────────────────────────────────────────
 
 let _vitalsTimer = null;
+let _energyWaitRefreshQueued = false;
 
 function _stopVitalsTimer() {
   if (_vitalsTimer) { clearInterval(_vitalsTimer); _vitalsTimer = null; }
@@ -68,6 +70,16 @@ function startVitalsTimer(s) {
       const energyMeterEl  = el('vitals-energy-meter');
       if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))} / ${fmtNumber(energyMax)}`;
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
+      if (S.ship?.id === s.id) S.ship.energy = Math.round(energy);
+      if (S.missionObjective?.action === 'ship') {
+        const requiredEnergy = Number(S.missionObjective.energyWait?.requiredEnergy || 0);
+        if (requiredEnergy > 0 && energy >= requiredEnergy && !_energyWaitRefreshQueued) {
+          _energyWaitRefreshQueued = true;
+          refreshMissionObjective()
+            .catch(e => console.warn('refreshMissionObjective:', e))
+            .finally(() => { _energyWaitRefreshQueued = false; });
+        }
+      }
     }
 
   }, 2000);

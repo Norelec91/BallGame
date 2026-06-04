@@ -1,5 +1,27 @@
-GALAXY_SIZE = 1_000
-GRAPH_CONNECTIONS_PER_NODE = 3
+# Outgoing links each new node makes to peers in its cluster. Higher = more redundant
+# (more alternate paths within a cluster). Inter-cluster bridges stay single regardless.
+GRAPH_CONNECTIONS_PER_NODE = 2
+
+# --- Galaxy graph (no geometry) ---
+# The galaxy is a pure graph of nodes + weighted edges; there are no coordinates.
+# Nodes carry a `cluster` group id used only to wire edges: links inside a cluster are
+# cheap (fast travel), bridges between clusters are expensive (slow travel). The visual
+# map layout is computed from the edges on the client.
+# Neutral clusters are unbounded: the galaxy grows new clusters on demand. Each cluster
+# has a deterministic soft capacity averaging ~32 planets, with a wide spread so cluster
+# sizes vary a lot; a cluster is filled before a new one opens. Cluster ids are a single
+# growing space (the lowest ids are the fixed Doronzo Empire block).
+CLUSTER_CAPACITY_RANGE = (8, 56)
+# At TRAVEL_SECS_PER_UNIT=30 and engine speed 1:
+# intra-cluster hops take 10m, nearby neutral-cluster bridges take 30m.
+INTRA_CLUSTER_WEIGHT_RANGE = (20, 20)
+INTER_CLUSTER_WEIGHT_RANGE = (60, 60)
+
+# The Doronzo Empire is a fixed contiguous block of clusters at the heart of the galaxy,
+# all seeded at startup (the neutral galaxy grows around it). Each holds DORONZO_CLUSTER_SIZE
+# maxed planets, wired like any other cluster.
+DORONZO_CLUSTER_IDS = (0, 1, 2, 3, 4)
+DORONZO_CLUSTER_SIZE = 32
 
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6

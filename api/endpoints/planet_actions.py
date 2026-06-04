@@ -79,9 +79,6 @@ class ColonizeResponse(BaseModel):
     name: str
     level: int
     node_id: int
-    node_x: int
-    node_y: int
-    node_z: int
 
 
 class BuyBioResponse(BaseModel):

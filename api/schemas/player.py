@@ -16,6 +16,12 @@ class PlayerBase(BaseModel):
     debug_mode: bool = False
     ascension: int = 0
     combat_unlocked: bool = False
+    onboarding_version: int = 1
+    onboarding_home_complete: bool = False
+    onboarding_cargo_complete: bool = False
+    onboarding_voyage_complete: bool = False
+    onboarding_colony_complete: bool = False
+    onboarding_completed_at: Optional[int] = None
 
 
 class PlayerCreate(PlayerBase):

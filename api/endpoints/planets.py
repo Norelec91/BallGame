@@ -18,15 +18,17 @@ from api.services.planet_service import (
     get_visible_planets_by_owner,
     count_visible_planets,
     visible_node_ids,
+    map_edges,
     create_planet,
     update_planet,
     delete_planet,
     planet_detected_ships,
 )
+from api.services.mining_service import apply_planet_mining
 from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
 from game.graph import neighbors
-from sqlalchemy.orm import Session, aliased
-from models import Item, Ship, SpaceNode, NodeConnection
+from sqlalchemy.orm import Session
+from models import Item, Ship
 
 router = APIRouter(prefix="/planets", tags=["planets"])
 
@@ -34,7 +36,7 @@ router = APIRouter(prefix="/planets", tags=["planets"])
 @router.get("/", response_model=PlanetListResponse)
 def list_planets(
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, le=10000),
+    limit: int = Query(10000, le=10000),
     owner_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
@@ -51,25 +53,11 @@ def list_planets(
 
 @router.get("/connections")
 def graph_connections(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
-    """Visible graph edges as pairs of coordinates for map rendering."""
+    """Graph edges (node id pairs + weight) for client-side map layout: any edge with at
+    least one visible endpoint, so hidden tutorial colonies don't fragment the drawn map."""
     ensure_tutorial_colony_planet(db, current_player)
-    node_ids = visible_node_ids(db, current_player)
-    if not node_ids:
-        return {"edges": []}
-    NodeA = aliased(SpaceNode)
-    NodeB = aliased(SpaceNode)
-    rows = (
-        db.query(NodeConnection.node_a_id, NodeConnection.node_b_id, NodeA.x, NodeA.y, NodeA.z, NodeB.x, NodeB.y, NodeB.z, NodeConnection.weight)
-        .select_from(NodeConnection)
-        .join(NodeA, NodeConnection.node_a_id == NodeA.id)
-        .join(NodeB, NodeConnection.node_b_id == NodeB.id)
-        .filter(
-            NodeConnection.node_a_id.in_(node_ids),
-            NodeConnection.node_b_id.in_(node_ids),
-        )
-        .all()
-    )
-    return {"edges": [{"a_id": r[0], "b_id": r[1], "ax": r[2], "ay": r[3], "az": r[4], "bx": r[5], "by": r[6], "bz": r[7], "weight": r[8]} for r in rows]}
+    rows = map_edges(db, current_player)
+    return {"edges": [{"a_id": r[0], "b_id": r[1], "weight": r[2]} for r in rows]}
 
 
 @router.get("/by-name/{name}", response_model=PlanetResponse)
@@ -125,6 +113,7 @@ def planet_inventory(
     planet = or_404(get_planet_by_id(db, planet_id), "Planet not found")
     if planet.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your planet")
+    apply_planet_mining(db, planet)
     return inventory_response(db, Item.planet_id, planet_id)
 
 
@@ -153,4 +142,4 @@ def read_planet_neighbors(planet_id: int, db: Session = Depends(get_db), current
     planet = or_404(get_visible_planet_by_id(db, planet_id, current_player), "Planet not found")
     visible_ids = visible_node_ids(db, current_player)
     nodes = [n for n in neighbors(db, planet.node_id) if n.id in visible_ids]
-    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name, "x": n.x, "y": n.y, "z": n.z} for n in nodes]}
+    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name, "cluster": n.cluster} for n in nodes]}

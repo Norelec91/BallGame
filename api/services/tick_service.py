@@ -32,10 +32,6 @@ from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_decay, apply_ship_energy
 from models import Planet, Ship, SpaceNode
-from repositories.inventory import (
-    planet_balls,
-    store_balls_to_planet,
-)
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
 from api.notification_messages import (
@@ -45,6 +41,8 @@ from api.notification_messages import (
     ship_entered_orbit,
     ship_stranded,
 )
+from api.services.mining_service import apply_planet_mining
+from api.services.onboarding_service import mark_onboarding_voyage_if_arrived
 
 logger = logging.getLogger(__name__)
 _NO_TICK_LOCK = object()
@@ -165,7 +163,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
             ship.next_hop_node_id = None
             dest_node = db.get(SpaceNode, ship.destination_node_id)
             if owner and dest_node:
-                dest_label = dest_node.name if dest_node.name else f"({dest_node.x}, {dest_node.y}, {dest_node.z})"
+                dest_label = dest_node.name if dest_node.name else f"node #{dest_node.id}"
                 add_notification(db, owner.id, ship_arrived_at_planet(ship.name, dest_label))
             break
         else:
@@ -189,6 +187,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 break
 
     arriving_cloaking = effective_cloaking(db, ship)
+    mark_onboarding_voyage_if_arrived(db, ship)
     ship_payload = _ship_payload(ship)
     for watcher in db.query(Ship).all():
         if (
@@ -224,36 +223,14 @@ def _tick_mining(now: int):
             planet_id = planet.id
             try:
                 node_name = planet.node.name
-                if planet.owner_id is None:
-                    planet.last_mine_check = now
+                result = apply_planet_mining(db, planet, now)
+                if result.gained <= 0:
                     continue
-                rate = ball_production_rate(planet.stability)
-                if rate <= 0:
-                    planet.last_mine_check = now
-                    continue
-                if not planet.last_mine_check:
-                    planet.last_mine_check = now
-                    continue
-                gained = int((now - planet.last_mine_check) * rate)
-                if gained <= 0:
-                    continue
-                cap = ball_capacity(planet.stability)
-                current_balls = planet_balls(db, planet)
-                storable = max(0, cap - current_balls)
-                if storable == 0:
-                    planet.last_mine_check = now
-                    continue
-                gained = min(gained, storable)
-                was_full = current_balls >= cap
-                store_balls_to_planet(db, planet, gained, cap)
-                new_balls = planet_balls(db, planet)
-                became_full = new_balls >= cap
-                planet.last_mine_check += int(gained / rate)
-                if not was_full and became_full:
+                if result.became_full:
                     add_notification(db, planet.owner_id, deposit_full_notice(node_name))
                 try:
                     from api.sse_bus import publish
-                    publish(planet.owner_id, "planet", {"id": planet.id, "balls": new_balls})
+                    publish(planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
                 except Exception:
                     pass
             except Exception:

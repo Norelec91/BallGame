@@ -19,6 +19,8 @@ const S = {
   notifOpen: false,
   missionObjective: null,
   missionTargetPlanet: null,
+  pendingOnboardingModalObjective: null,
+  onboardingModalGestureArmed: false,
   firstVoyageTargetNodeId: null,
   lastOnboardingStep: null,
   notifications: [],
@@ -44,6 +46,15 @@ const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
 const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
 const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
 const FIRST_OBJECTIVE_LOAD_TARGET = 3600;  // matches COLONIZE_RED_BALL_COST: load the harvest needed to claim the colony
+const FIRST_OBJECTIVE_CLIMATE_TARGET_LEVEL = 1;
+const FIRST_OBJECTIVE_BIO_TARGET_LEVEL = 1;
+const FIRST_OBJECTIVE_CLIMATE_RANGES = {
+  1: { min: 9, max: 89 },
+  2: { min: 19, max: 79 },
+  3: { min: 29, max: 69 },
+  4: { min: 39, max: 59 },
+  5: { min: 49, max: 51 },
+};
 const FIRST_OBJECTIVE_BIO_CHAIN = [
   { type: 'grass', attr: 'grass', label: 'Grass' },
   { type: 'plant', attr: 'plants', label: 'Plant' },
@@ -407,7 +418,6 @@ function startEtaTimer(arrivalEpoch) {
   }, 1000);
 }
 
-function coords(x, y, z) { return `(${x}, ${y}, ${z})`; }
 function shipDestName(ship) {
   if (!ship) return '';
   return ship.destination_node?.name || ship.dest_node?.name || ship.destination?.name || ship.dest_name || '';
@@ -564,6 +574,20 @@ function saveAuth(player, token) {
   localStorage.setItem('auth_token', token);
   localStorage.setItem('player', JSON.stringify(player));
   updateAccountMenu();
+}
+
+function updateStoredPlayer(data) {
+  if (!S.player || !data || S.player.id !== data.id) return;
+  Object.assign(S.player, data);
+  localStorage.setItem('player', JSON.stringify(S.player));
+  updateAccountMenu();
+}
+
+async function refreshCurrentPlayer() {
+  if (!S.token || !S.player?.id) return null;
+  const player = await api('GET', '/auth/me');
+  saveAuth(player, S.token);
+  return player;
 }
 
 function logout() {
@@ -756,8 +780,13 @@ function startSSE() {
   // Named event: player profile updated (debug_mode etc.)
   src.addEventListener('player', (e) => {
     const data = JSON.parse(e.data);
-    if (S.player?.id === data.id) Object.assign(S.player, data);
+    const wasOnboardingComplete = onboardingIsComplete();
+    if (S.player?.id === data.id) updateStoredPlayer(data);
     (_sseHandlers['player'] || []).forEach(fn => fn(data));
+    const onboardingChanged = Object.keys(data || {}).some(k => k.startsWith('onboarding_'));
+    if ((!wasOnboardingComplete && onboardingIsComplete()) || (onboardingChanged && S.missionObjective)) {
+      refreshMissionObjective().catch(() => {});
+    }
   });
   // Named event: new planets added to galaxy
   src.addEventListener('galaxy_updated', () => {
@@ -847,6 +876,20 @@ function openNotifDrawer() {
 function refreshOnboardingChrome() {
   applyOnboardingGate();
   renderMissionObjectiveBar();
+}
+
+function onboardingIsComplete() {
+  return !!(S.player?.onboarding_completed_at || S.player?.onboarding_colony_complete);
+}
+
+function onboardingFlags() {
+  return {
+    complete: onboardingIsComplete(),
+    home: !!S.player?.onboarding_home_complete,
+    cargo: !!S.player?.onboarding_cargo_complete,
+    voyage: !!S.player?.onboarding_voyage_complete,
+    colony: !!S.player?.onboarding_colony_complete,
+  };
 }
 
 // Hard-gate during the scripted first 10 minutes: hide Forge and My Planets until
@@ -1048,6 +1091,8 @@ function isOnboardingControlAllowed(control) {
     // Surfaces opened from the top bar stay fully interactive during onboarding.
     // Rankings is gated separately (hidden/disabled) in applyOnboardingGate.
     || control?.closest('#notif-drawer')
+    || control?.closest('#planet-hold-modal,#ship-hold-modal,#transfer-modal')
+    || control?.closest('#onboarding-climate-modal,#onboarding-bio-modal,#onboarding-harvest-modal,#onboarding-complete-modal')
     || control?.closest('.profile-screen')
     || control?.classList.contains('onboarding-focus-target')
     || control?.closest('.onboarding-focus-target')
@@ -1062,7 +1107,7 @@ function applyOnboardingControlLocks() {
 
 function onboardingOpenModalCloseTarget() {
   return document.querySelector(
-    '#planet-hold-modal.open #planet-hold-close, #ship-hold-modal.open #ship-hold-close, #transfer-modal.open #transfer-cancel'
+    '#planet-hold-modal.open #planet-hold-close, #ship-hold-modal.open #ship-hold-close, #transfer-modal.open #transfer-cancel, #onboarding-harvest-modal.open #onboarding-harvest-close, #onboarding-climate-modal.open #onboarding-climate-close, #onboarding-bio-modal.open #onboarding-bio-close'
   );
 }
 
@@ -1115,6 +1160,43 @@ function markOnboardingFocusTarget(target, context = null) {
   return true;
 }
 
+let _lastOnboardingAutoScrollKey = '';
+function onboardingTargetIsComfortablyVisible(target) {
+  if (!target) return true;
+  const scrollParent = target.closest('.rts-modal-body') || el('main');
+  const parentRect = scrollParent?.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  if (!parentRect || rect.width <= 0 || rect.height <= 0) return true;
+  const margin = Math.min(72, Math.max(24, parentRect.height * 0.14));
+  return rect.top >= parentRect.top + margin && rect.bottom <= parentRect.bottom - margin;
+}
+
+function maybeAutoScrollOnboardingTarget(target, objective, kind, route) {
+  if (!target || !objective) return;
+  if (target.closest('#tab-bar,#top-bar,#notif-drawer,#map-screen')) return;
+
+  const targetKey = target.id
+    || target.dataset.bioAdd
+    || target.dataset.terraform
+    || target.dataset.itemId
+    || target.dataset.route
+    || target.textContent?.trim().slice(0, 32)
+    || target.tagName;
+  const key = `${S.player?.id || ''}:${S.route}:${route}:${objective.step || ''}:${objective.action || ''}:${targetKey}`;
+  if (_lastOnboardingAutoScrollKey === key) return;
+  if (onboardingTargetIsComfortablyVisible(target)) return;
+
+  _lastOnboardingAutoScrollKey = key;
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  requestAnimationFrame(() => {
+    target.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'center',
+      inline: 'nearest',
+    });
+  });
+}
+
 function onboardingPlanetTarget(kind, arg1, arg2) {
   if (kind === 'terraform') {
     const value = arg2 === 'increase' ? '1' : '0';
@@ -1151,6 +1233,10 @@ function onboardingPlanetTarget(kind, arg1, arg2) {
     return row;
   }
 
+  if (kind === 'wait-harvest') {
+    return el('planet-hold-card') || el('planet-production-val')?.closest('.row') || el('planet-command');
+  }
+
   if (kind === 'colonize') return el('colonize-btn');
 
   return null;
@@ -1160,14 +1246,14 @@ function onboardingMapTarget() {
   const nodeId = onboardingMapNodeId();
   const selectedNodeId = el('map-panel')?.dataset.selectedNodeId || '';
   const moveBtn = el('map-actions')?.querySelector('[data-map-action="move"]');
-  if (moveBtn && (!nodeId || selectedNodeId === String(nodeId))) return moveBtn;
+  // Highlight the Move button only when the objective's target node is the selected one,
+  // so selecting another planet (e.g. the capital) never lights up its Move button.
+  if (moveBtn && nodeId && selectedNodeId === String(nodeId)) return moveBtn;
   const planetTarget = el('map-onboarding-target');
   if (planetTarget && !planetTarget.hidden) return planetTarget;
-  // Intentionally no #map-canvas fallback: don't frame the whole map. Guidance comes
-  // from the target planet marker / Move button, not from highlighting the map box.
-  return moveBtn
-    || el('map-panel')?.querySelector('.map-context-btn')
-    || null;
+  // No specific target selected: guide via the planet marker only, never an arbitrary
+  // Move button, and never the whole map frame.
+  return null;
 }
 
 function applyOnboardingFocus(objective = S.missionObjective) {
@@ -1198,6 +1284,7 @@ function applyOnboardingFocus(objective = S.missionObjective) {
   document.body.dataset.onboardingFocus = kind || 'action';
   markOnboardingFocusTarget(target);
   applyOnboardingControlLocks();
+  maybeAutoScrollOnboardingTarget(target, objective, kind, route);
 }
 
 let _missionObjectiveRenderScheduled = false;
@@ -1297,8 +1384,49 @@ function ballEtaToAfford(cost, have, ratePerSec) {
 // Scripted onboarding: one clear win across four beats — (1) make Homeworld produce
 // more, (2) load balls, (3) reach the private colony target, (4) claim it.
 // No forge, modules, combat, or further colonies; those come after the finale.
-function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], shipItems = []) {
-  if (!p?.is_capital || ownedPlanetCount !== 1) return null;
+function climateAttributeLabel(attribute) {
+  return attribute === 'temperature' ? 'Temperature' : 'Atmosphere';
+}
+
+function firstObjectiveClimateAdjustment(p, targetLevel = FIRST_OBJECTIVE_CLIMATE_TARGET_LEVEL) {
+  const range = FIRST_OBJECTIVE_CLIMATE_RANGES[targetLevel] || FIRST_OBJECTIVE_CLIMATE_RANGES[1];
+  for (const attribute of ['atmosphere', 'temperature']) {
+    const value = Number(p?.[attribute] || 0);
+    if (value < range.min) {
+      return { attribute, direction: 'increase', value, range, targetLevel, label: climateAttributeLabel(attribute) };
+    }
+    if (value > range.max) {
+      return { attribute, direction: 'decrease', value, range, targetLevel, label: climateAttributeLabel(attribute) };
+    }
+  }
+  return null;
+}
+
+function firstObjectiveBioBody(step) {
+  if ((step?.targetCount || 1) > 1) {
+    return `Add another ${step.label}. This raises the food chain toward Stability ${fmtNumber(step.targetCount)}.`;
+  }
+  const bodies = {
+    grass: 'Start the biosphere with Grass. It is the base layer that lets larger life take hold on Homeworld.',
+    plant: 'Add Plant next. Plants thicken the biosphere and prepare the planet for trees.',
+    tree: 'Add Tree next. Trees complete the plant base that herbivores need.',
+    herbivore: 'Add Herbivore once grass, plants, and trees are present. This creates the prey layer that carnivores need.',
+    carnivore: "Add Carnivore to complete Homeworld's first full food chain. Stability rises and production doubles.",
+  };
+  return bodies[step?.type] || 'Build Homeworld through the full biosphere chain. Each layer prepares the next.';
+}
+
+function firstObjectiveMissingBioStep(p, targetLevel = FIRST_OBJECTIVE_BIO_TARGET_LEVEL) {
+  for (let tier = 1; tier <= targetLevel; tier += 1) {
+    for (const step of FIRST_OBJECTIVE_BIO_CHAIN) {
+      if ((p?.[step.attr] || 0) < tier) return { ...step, targetCount: tier };
+    }
+  }
+  return null;
+}
+
+function firstObjectiveState(p, shipHere, planetItems = [], shipItems = []) {
+  if (!p?.is_capital) return null;
 
   const color = p.ball_color || 'red';
   const colorLabel = ballColorName(color);
@@ -1310,29 +1438,22 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   const arrivedAtVoyageDestination = voyageNodeId
     ? shipAtNode(S.ship, voyageNodeId)
     : (!shipHere && shipVisuallyArrived(S.ship));
+  const flags = onboardingFlags();
+  if (flags.complete) return null;
+  const homeDone = flags.home || (Number(p.stability || 0) >= FIRST_OBJECTIVE_BIO_TARGET_LEVEL);
+  const cargoDone = flags.cargo || shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET;
+  const voyageDone = flags.voyage || arrivedAtVoyageDestination;
+  const colonyDone = flags.colony || flags.complete;
 
   const checks = [
-    { label: 'Homeworld production raised', done: (p.stability || 0) >= 1 },
-    { label: `${FIRST_OBJECTIVE_LOAD_TARGET} balls loaded aboard`, done: shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET },
-    { label: `Reached ${voyageDestination?.name || 'a nearby world'}`, done: arrivedAtVoyageDestination },
-    { label: 'New colony claimed', done: false },
+    { label: 'Homeworld biosphere raised', done: homeDone },
+    { label: `${FIRST_OBJECTIVE_LOAD_TARGET} balls loaded aboard`, done: cargoDone },
+    { label: `Reached ${voyageDestination?.name || 'a nearby world'}`, done: voyageDone },
+    { label: 'New colony claimed', done: colonyDone },
   ];
 
-  // Beat 1 — Make Homeworld produce more (reach Stability 1, which doubles output).
-  if ((p.stability || 0) < 1) {
-    if ((p.level || 0) < 1) {
-      const attr = (p.atmosphere < 9 || p.atmosphere > 89) ? 'atmosphere' : 'temperature';
-      const value = p[attr];
-      const direction = value < 9 ? 'increase' : 'decrease';
-      return {
-        step: '1/4',
-        title: `Warm up ${attr}`,
-        body: `Nudge ${attr} into the ${fmtNumber(9)}-${fmtNumber(89)} band so Homeworld reaches Level ${fmtNumber(1)} and can support life. Current ${attr}: ${fmtNumber(value)}/${fmtNumber(100)}.`,
-        action: `terraform:${attr}:${direction}`,
-        cta: `Adjust ${attr}`,
-        checks,
-      };
-    }
+  // Beat 1 — Tune Homeworld's climate, then complete the biosphere to raise output.
+  if (!homeDone) {
     if (!shipHere) {
       return {
         step: '1/4',
@@ -1343,42 +1464,97 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
         checks,
       };
     }
-    if (shipEnergy < 100) {
+    const climateAdjustment = firstObjectiveClimateAdjustment(p);
+    if (climateAdjustment) {
+      if (shipEnergy < GAME.TERRAFORM_ENERGY_COST) {
+        return {
+          step: '1/4',
+          title: 'Charge ship energy',
+          body: `Terraforming uses ${fmtNumber(GAME.TERRAFORM_ENERGY_COST)} ship energy per adjustment. Current energy: ${fmtNumber(shipEnergy)}. Keep the ship in orbit while the generator charges; once it is ready, the Planet tab will be highlighted again.`,
+          action: 'ship',
+          cta: 'Open ship',
+          checks,
+          energyWait: {
+            requiredEnergy: GAME.TERRAFORM_ENERGY_COST,
+            returnRoute: 'planet',
+          },
+        };
+      }
+      return {
+        step: '1/4',
+        title: `${climateAdjustment.direction === 'increase' ? 'Raise' : 'Adjust'} ${climateAdjustment.label}`,
+        body: `Tune Homeworld's climate into the Level ${fmtNumber(climateAdjustment.targetLevel)} band before adding the first biosphere chain. ${climateAdjustment.label} target: ${fmtNumber(climateAdjustment.range.min)}-${fmtNumber(climateAdjustment.range.max)}. Current ${climateAdjustment.label}: ${fmtNumber(climateAdjustment.value)}/${fmtNumber(100)}.`,
+        action: `terraform:${climateAdjustment.attribute}:${climateAdjustment.direction}`,
+        cta: `${climateAdjustment.direction === 'increase' ? 'Raise' : 'Adjust'} ${climateAdjustment.label}`,
+        checks,
+        climate: climateAdjustment,
+      };
+    }
+    const missingBio = firstObjectiveMissingBioStep(p);
+    if (shipEnergy < GAME.BIO_ENERGY_COST) {
       return {
         step: '1/4',
         title: 'Charge ship energy',
-        body: `Adding life uses ${fmtNumber(100)} ship energy. Current energy: ${fmtNumber(shipEnergy)}. Keep the ship in orbit while the generator charges.`,
+        body: `Adding life uses ${fmtNumber(GAME.BIO_ENERGY_COST)} ship energy. Current energy: ${fmtNumber(shipEnergy)}. Keep the ship in orbit while the generator charges; once it is ready, the Planet tab will be highlighted again.`,
         action: 'ship',
         cta: 'Open ship',
         checks,
+        energyWait: {
+          requiredEnergy: GAME.BIO_ENERGY_COST,
+          returnRoute: 'planet',
+        },
       };
     }
-    const missingBio = FIRST_OBJECTIVE_BIO_CHAIN.find(step => (p[step.attr] || 0) < 1);
     return {
       step: '1/4',
-      title: `Add ${missingBio?.label || 'the last species'}`,
-      body: 'Complete Homeworld’s biosphere. The final species lifts stability and doubles how fast Homeworld produces balls.',
+      title: `Add ${missingBio?.label || 'life'} ${fmtNumber(missingBio?.targetCount || 1)}`,
+      body: firstObjectiveBioBody(missingBio),
       action: `bio:${missingBio?.type || 'carnivore'}`,
       cta: `Add ${missingBio?.label || 'life'}`,
       checks,
+      bio: missingBio,
     };
   }
 
   // Beat 2 — Load the harvest into the ship.
-  if (shipBalls < FIRST_OBJECTIVE_LOAD_TARGET) {
+  if (!cargoDone) {
+    const cargoNeed = Math.max(0, FIRST_OBJECTIVE_LOAD_TARGET - shipBalls);
+    const productionRate = Number(p.production_rate ?? 0);
     if (!shipHere) {
       return {
         step: '2/4',
         title: 'Bring the ship home',
         body: `${colorLabel} balls are produced on Homeworld. Your ship must be in orbit before it can load cargo.`,
-        action: 'map',
+        action: p?.node_id ? `map:${p.node_id}` : 'map',
         cta: 'Open map',
         checks,
       };
     }
+    if (cargoNeed > 0 && planetBalls < cargoNeed) {
+      const deficit = cargoNeed - planetBalls;
+      const etaText = ballEtaToAfford(cargoNeed, planetBalls, productionRate);
+      return {
+        step: '2/4',
+        title: 'Let the harvest build up',
+        body: 'Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough for colonization.',
+        action: 'wait-harvest',
+        cta: etaText ? `Ready in ${etaText}` : 'Hold position',
+        checks,
+        harvest: {
+          color,
+          colorLabel,
+          planetBalls,
+          shipBalls,
+          cargoNeed,
+          deficit,
+          etaText,
+          productionRate,
+        },
+      };
+    }
     return {
       step: '2/4',
-      title: `Load ${FIRST_OBJECTIVE_LOAD_TARGET} ${colorLabel} Balls`,
+      title: `Load ${fmtNumber(cargoNeed || FIRST_OBJECTIVE_LOAD_TARGET)} ${colorLabel} Balls`,
       body: planetBalls > 0
         ? `Move ${colorLabel.toLowerCase()} balls from Homeworld into the ship hold — the harvest to carry on your first voyage.`
         : `Homeworld is producing now. Wait for the next tick, then load ${colorLabel.toLowerCase()} balls from Planet Inventory.`,
@@ -1389,7 +1565,7 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
   }
 
   // Beat 3 — Travel to the server-created colony target.
-  if (!arrivedAtVoyageDestination) {
+  if (!voyageDone) {
     return {
       step: '3/4',
       title: `Reach ${voyageDestination?.name || 'a nearby world'}`,
@@ -1402,8 +1578,18 @@ function firstObjectiveState(p, ownedPlanetCount, shipHere, planetItems = [], sh
     };
   }
 
-  // Beat 4 — Claim the colony for the player; completes when it becomes owned
-  // (ownedPlanetCount then leaves 1 and this whole function returns null).
+  if (!arrivedAtVoyageDestination) {
+    return {
+      step: '4/4',
+      title: `Return to ${voyageDestination?.name || 'the colony'}`,
+      body: 'The first voyage is complete. Return to the colony target so the ship can claim it.',
+      action: voyageNodeId ? `map:${voyageNodeId}` : 'map',
+      cta: 'Open map',
+      checks,
+    };
+  }
+
+  // Beat 4 — Claim the colony for the player; completes when the backend marks it complete.
   return {
     step: '4/4',
     title: 'Claim the planet',
@@ -1421,6 +1607,13 @@ async function refreshMissionObjective() {
     refreshOnboardingChrome();
     return null;
   }
+  if (onboardingIsComplete()) {
+    S.missionObjective = null;
+    S.missionTargetPlanet = null;
+    maybeCelebrateOnboardingComplete();
+    refreshOnboardingChrome();
+    return null;
+  }
 
   const data = await api('GET', '/planets/');
   S.planets = data.planets || [];
@@ -1432,25 +1625,20 @@ async function refreshMissionObjective() {
     return null;
   }
 
-  if (owned.length === 1) {
-    const base = owned.find(p => p.is_capital) || owned[0];
-    const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
-    const shipHere = shipAtPlanet(S.ship, planet);
-    const [planetItems, shipItems] = await Promise.all([
-      getPlanetInventory(planet.id),
-      S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
-    ]);
-    S.missionTargetPlanet = planet;
-    S.missionObjective = firstObjectiveState(planet, owned.length, shipHere, planetItems, shipItems);
-  } else {
-    // Post-tutorial there is no standalone objective anymore.
-    S.missionTargetPlanet = owned.find(p => p.is_capital) || owned[0];
-    S.missionObjective = null;
-  }
+  const base = owned.find(p => p.is_capital) || owned[0];
+  const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
+  const shipHere = shipAtPlanet(S.ship, planet);
+  const [planetItems, shipItems] = await Promise.all([
+    getPlanetInventory(planet.id),
+    S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
+  ]);
+  S.missionTargetPlanet = planet;
+  S.missionObjective = firstObjectiveState(planet, shipHere, planetItems, shipItems);
 
   maybePlayOnboardingIntro();
   maybeCelebrateOnboardingComplete();
   refreshOnboardingChrome();
+  queueOnboardingModalAfterGesture(S.missionObjective);
   return S.missionObjective;
 }
 
@@ -1505,6 +1693,7 @@ async function confirmTransfer() {
 
 async function afterLogin({ showCapital = false } = {}) {
   _installBackHandler();
+  await refreshCurrentPlayer().catch(e => console.warn('refreshCurrentPlayer:', e));
   updateAccountMenu();
   await loadShip();
   const capital = await getShipOrbitPlanet(S.ship);
@@ -1513,7 +1702,7 @@ async function afterLogin({ showCapital = false } = {}) {
   startSSE();
   registerPush();
   // During scripted onboarding the Space Map is gated (applyOnboardingGate hides
-  // it until beat 3/3), so a reload must land on the capital, not the map.
+  // it until the voyage beat), so a reload should land on the current orbit screen.
   const onboarding = !!onboardingStep();
   if ((showCapital || onboarding) && capital) {
     S.currentPlanet = capital;
@@ -1541,10 +1730,15 @@ async function loadShip() {
 
 async function getShipOrbitPlanet(ship) {
   if (!ship || !shipVisuallyArrived(ship)) return null;
-  const samePosition = p => p && p.x === ship.x && p.y === ship.y && p.z === ship.z;
-  if (samePosition(S.currentPlanet)) return S.currentPlanet;
+  // Identify the orbited planet by node id, not by x/y/z: coordinates are synthetic
+  // (mirrored from the client layout) and absent server-side, so position matching would
+  // treat every planet as co-located and pick the first one in the list.
+  const nodeId = ship.current_node_id;
+  if (nodeId == null) return null;
+  const atNode = p => p && p.node_id === nodeId;
+  if (atNode(S.currentPlanet)) return S.currentPlanet;
 
-  const known = S.planets.find(samePosition);
+  const known = S.planets.find(atNode);
   if (known) {
     try {
       const fresh = await api('GET', `/planets/${known.id}`);
@@ -1560,7 +1754,7 @@ async function getShipOrbitPlanet(ship) {
   try {
     const data = await api('GET', '/planets/');
     S.planets = data.planets || [];
-    const planet = S.planets.find(samePosition);
+    const planet = S.planets.find(atNode);
     if (!planet) return null;
     const fresh = await api('GET', `/planets/${planet.id}`).catch(() => planet);
     S.currentPlanet = fresh;
@@ -1612,7 +1806,7 @@ function renderInventoryInlineTransfer({ source, max, targetQty = 0 }) {
   const desiredQty = Math.max(0, Number(targetQty || 0));
   const defaultQty = Math.max(1, Math.min(5, Number(max || 1)));
   const initialQty = desiredQty ? 1 : defaultQty;
-  const qtyLabel = desiredQty ? `Take ${fmtNumber(desiredQty)}` : 'Quantity:';
+  const qtyLabel = 'Quantity:';
   return `
     <div class="inventory-inline-transfer" aria-label="${directionLabel} quantity">
       <div class="inventory-inline-transfer-row">
@@ -1649,6 +1843,58 @@ function inventoryTransferMax(item, source) {
   const qty = Math.max(0, Number(item?.quantity || 0));
   const destinationSpace = inventoryDestinationSpace(source);
   return Math.floor(Math.max(0, Math.min(qty, destinationSpace ?? qty)));
+}
+
+function sumInventoryQty(items = [], itemId = null) {
+  return (items || [])
+    .filter(item => itemId == null || Number(item.item_id) === Number(itemId))
+    .reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+}
+
+async function refreshInventoryTransferMax(row) {
+  if (!row) return 0;
+  const itemId = parseInt(row.dataset.itemId, 10);
+  const source = row.dataset.itemSource;
+  const planetId = parseInt(row.dataset.planetId, 10);
+  let sourceQty = 0;
+  let destinationSpace = null;
+
+  if (source === 'planet') {
+    if (!planetId || !S.ship?.id) return 0;
+    const [planetItems, shipItems] = await Promise.all([
+      getPlanetInventory(planetId),
+      getShipInventory(S.ship.id),
+    ]);
+    S.planetInventoryItems = planetItems;
+    S.planetInventorySummary = { total: sumInventoryQty(planetItems) };
+    S.shipHoldUsed = sumInventoryQty(shipItems);
+    S.shipHoldTransferReady = true;
+    sourceQty = sumInventoryQty(planetItems, itemId);
+    destinationSpace = Math.max(0, Number(S.ship?.hold ?? 0) - Number(S.shipHoldUsed ?? 0));
+  } else if (source === 'ship') {
+    if (!planetId || !S.ship?.id) return 0;
+    const [shipItems, planetItems] = await Promise.all([
+      getShipInventory(S.ship.id),
+      getPlanetInventory(planetId),
+    ]);
+    S.shipHoldUsed = sumInventoryQty(shipItems);
+    S.planetInventoryItems = planetItems;
+    S.planetInventorySummary = { total: sumInventoryQty(planetItems) };
+    S.planetInventoryTransferReady = true;
+    sourceQty = sumInventoryQty(shipItems, itemId);
+    destinationSpace = inventoryDestinationSpace(source);
+  } else {
+    return parseInt(row.dataset.max, 10) || 0;
+  }
+
+  const nextMax = Math.floor(Math.max(0, Math.min(sourceQty, destinationSpace ?? sourceQty)));
+  row.dataset.max = String(nextMax);
+  row.dataset.stackQty = String(sourceQty);
+  row.dataset.canTransfer = nextMax > 0 ? '1' : '0';
+  const qtyEl = row.querySelector('.item-qty');
+  if (qtyEl) qtyEl.textContent = fmtNumber(sourceQty);
+  setInventoryInlineTransferQty(row, Math.min(getInventoryInlineTransferQty(row), nextMax || 1));
+  return nextMax;
 }
 
 function inventoryTransferBlockedReason(source) {
@@ -1752,7 +1998,8 @@ function toggleInventoryItemMenu(row) {
 
 function getInventoryInlineTransferQty(row) {
   const valueEl = row?.querySelector('[data-transfer-qty-value]');
-  const maxQty = parseInt(row?.dataset.max, 10) || 1;
+  const maxQty = parseInt(row?.dataset.max, 10) || 0;
+  if (maxQty <= 0) return 0;
   const rawQty = parseInt(valueEl?.dataset.qty || '1', 10) || 1;
   return Math.max(1, Math.min(maxQty, rawQty));
 }
@@ -1760,8 +2007,8 @@ function getInventoryInlineTransferQty(row) {
 function setInventoryInlineTransferQty(row, qty) {
   const valueEl = row?.querySelector('[data-transfer-qty-value]');
   if (!valueEl) return;
-  const maxQty = parseInt(row.dataset.max, 10) || 1;
-  const nextQty = Math.max(1, Math.min(maxQty, qty || 1));
+  const maxQty = parseInt(row.dataset.max, 10) || 0;
+  const nextQty = maxQty > 0 ? Math.max(1, Math.min(maxQty, qty || 1)) : 0;
   valueEl.dataset.qty = String(nextQty);
   valueEl.textContent = fmtNumber(nextQty);
   if (isOnboardingLoadBallsRow(row)) scheduleMissionObjectiveRender();
@@ -1826,7 +2073,6 @@ async function confirmInventoryInlineTransfer(row) {
   if (!row || row.dataset.canTransfer !== '1' || row.classList.contains('is-transfer-busy')) return;
   const itemId = parseInt(row.dataset.itemId, 10);
   const planetId = parseInt(row.dataset.planetId, 10);
-  const qty = getInventoryInlineTransferQty(row);
   const direction = row.dataset.transferDirection;
   const path = direction === 'load'
     ? `/planets/${planetId}/load-item`
@@ -1834,8 +2080,16 @@ async function confirmInventoryInlineTransfer(row) {
 
   row.classList.add('is-transfer-busy');
   try {
+    const freshMax = await refreshInventoryTransferMax(row);
+    if (freshMax <= 0) {
+      row.classList.remove('is-transfer-open', 'is-transfer-busy');
+      showTopAlert('err', 'Nothing available to transfer.');
+      if (S.onTransferComplete) await S.onTransferComplete();
+      return;
+    }
+    const qty = getInventoryInlineTransferQty(row);
     await api('POST', path, { ship_id: S.ship.id, item_id: itemId, quantity: qty });
-    row.classList.remove('is-transfer-open');
+    row.classList.remove('is-transfer-open', 'is-transfer-busy');
     if (S.onTransferComplete) await S.onTransferComplete();
   } catch (e) {
     row.classList.remove('is-transfer-busy');
@@ -1908,10 +2162,18 @@ function wireInventoryItemMenus(container, handlers = {}) {
     });
     const maxBtn = row.querySelector('[data-transfer-qty-max]');
     if (maxBtn) {
-      maxBtn.onclick = e => {
+      maxBtn.onclick = async e => {
         e.preventDefault();
         e.stopPropagation();
-        setInventoryInlineTransferQty(row, parseInt(row.dataset.max, 10) || 1);
+        maxBtn.disabled = true;
+        try {
+          const maxQty = await refreshInventoryTransferMax(row);
+          setInventoryInlineTransferQty(row, maxQty);
+        } catch (err) {
+          showTopAlert('err', errorMessage(err, 'Unable to refresh max quantity.'));
+        } finally {
+          maxBtn.disabled = false;
+        }
       };
     }
     const confirmBtn = row.querySelector('[data-transfer-confirm]');
@@ -2179,23 +2441,310 @@ function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcome
   modal.classList.add('open');
 }
 
+function ensureOnboardingClimateModal() {
+  let modal = el('onboarding-climate-modal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'onboarding-climate-modal';
+  modal.className = 'rts-modal attack-preview-modal';
+  modal.setAttribute('aria-hidden', 'true');
+  modal.innerHTML = `
+    <div class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="onboarding-climate-title">
+      <div class="rts-modal-header">
+        <div id="onboarding-climate-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">TUNE THE CLIMATE</span>
+        </div>
+        <button class="btn btn-ghost btn-icon rts-modal-close onboarding-climate-close-control" id="onboarding-climate-close" type="button" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
+      <div class="rts-modal-body">
+        <div class="attack-preview-panel" id="onboarding-climate-body"></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openOnboardingClimateModal(climate = {}) {
+  const modal = ensureOnboardingClimateModal();
+  const body = el('onboarding-climate-body');
+  const titleEl = el('onboarding-climate-title')?.querySelector('.rts-modal-title-text');
+  const closeBtn = el('onboarding-climate-close');
+  if (!modal || !body || !closeBtn) return;
+
+  const label = climate.label || climateAttributeLabel(climate.attribute);
+  const directionLabel = climate.direction === 'decrease' ? 'Lower' : 'Raise';
+  const targetLevel = Number(climate.targetLevel || 1);
+  const range = climate.range || FIRST_OBJECTIVE_CLIMATE_RANGES[targetLevel] || FIRST_OBJECTIVE_CLIMATE_RANGES[1];
+  const value = Number(climate.value ?? S.missionTargetPlanet?.[climate.attribute] ?? 0);
+  if (titleEl) titleEl.textContent = `TUNE ${String(label || 'CLIMATE').toUpperCase()}`;
+
+  const reason = targetLevel > 1
+    ? 'A stronger climate band raises the planet level, opening room for the next biosphere tier.'
+    : 'Life needs a stable climate band before the first biosphere layer can survive.';
+  body.innerHTML = `
+    <p class="mission-copy">Atmosphere and Temperature set the planet level. ${esc(reason)}</p>
+    <div class="attack-preview-stat"><span>Control</span><strong>${esc(label)}</strong></div>
+    <div class="attack-preview-stat"><span>Current</span><strong>${fmtNumber(value)} / ${fmtNumber(100)}</strong></div>
+    <div class="attack-preview-stat"><span>Target band</span><strong>Level ${fmtNumber(targetLevel)}: ${fmtNumber(range.min)}-${fmtNumber(range.max)}</strong></div>
+    <div class="attack-preview-stat"><span>Next action</span><strong>${esc(directionLabel)} ${esc(label)}</strong></div>
+    <button class="btn btn-primary btn-full" id="onboarding-climate-confirm" type="button">Show control</button>
+  `;
+
+  const closeBtns = [
+    closeBtn,
+    el('onboarding-climate-confirm'),
+  ].filter(Boolean);
+  const close = () => {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onKey);
+    closeBtns.forEach(btn => { btn.onclick = null; });
+    modal.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape' || e.key === 'Enter') close();
+  };
+
+  closeBtns.forEach(btn => { btn.onclick = close; });
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.setAttribute('aria-hidden', 'false');
+  modal.classList.add('open');
+}
+
+function maybeShowOnboardingClimateModal(objective = S.missionObjective) {
+  if (!S.player || !objective || !isOnboardingObjective(objective)) return;
+  const [kind, attribute] = String(objective.action || '').split(':');
+  if (kind !== 'terraform' || !attribute) return;
+  const climate = objective.climate || {};
+  const key = `onboardingClimateModal:${S.player.id}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  openOnboardingClimateModal({
+    ...climate,
+    attribute,
+    label: climate.label || climateAttributeLabel(attribute),
+  });
+}
+
+function ensureOnboardingBioModal() {
+  let modal = el('onboarding-bio-modal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'onboarding-bio-modal';
+  modal.className = 'rts-modal attack-preview-modal';
+  modal.setAttribute('aria-hidden', 'true');
+  modal.innerHTML = `
+    <div class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="onboarding-bio-title">
+      <div class="rts-modal-header">
+        <div id="onboarding-bio-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">BUILD THE BIOSPHERE</span>
+        </div>
+        <button class="btn btn-ghost btn-icon rts-modal-close onboarding-bio-close-control" id="onboarding-bio-close" type="button" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
+      <div class="rts-modal-body">
+        <div class="attack-preview-panel" id="onboarding-bio-body"></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openOnboardingBioModal(bio = {}) {
+  const modal = ensureOnboardingBioModal();
+  const body = el('onboarding-bio-body');
+  const closeBtn = el('onboarding-bio-close');
+  if (!modal || !body || !closeBtn) return;
+
+  const nextType = bio.type || String(S.missionObjective?.action || '').split(':')[1] || 'grass';
+  const nextStep = FIRST_OBJECTIVE_BIO_CHAIN.find(step => step.type === nextType) || FIRST_OBJECTIVE_BIO_CHAIN[0];
+  const nextTier = Number(bio.targetCount || 1);
+  const chainText = FIRST_OBJECTIVE_BIO_CHAIN.map(step => step.label).join(' > ');
+  body.innerHTML = `
+    <p class="mission-copy">Homeworld grows in layers. Add each life form in order to complete the first food chain. The full chain raises Stability, and Stability increases Red Ball production.</p>
+    <div class="attack-preview-stat"><span>Chain</span><strong>${esc(chainText)}</strong></div>
+    <div class="attack-preview-stat"><span>Next</span><strong>Add ${esc(nextStep.label)} ${fmtNumber(nextTier)}</strong></div>
+    <div class="attack-preview-stat"><span>Payoff</span><strong>Stability up, production up</strong></div>
+    <button class="btn btn-primary btn-full" id="onboarding-bio-confirm" type="button">Show biology</button>
+  `;
+
+  const closeBtns = [
+    closeBtn,
+    el('onboarding-bio-confirm'),
+  ].filter(Boolean);
+  const close = () => {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onKey);
+    closeBtns.forEach(btn => { btn.onclick = null; });
+    modal.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape' || e.key === 'Enter') close();
+  };
+
+  closeBtns.forEach(btn => { btn.onclick = close; });
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.setAttribute('aria-hidden', 'false');
+  modal.classList.add('open');
+}
+
+function maybeShowOnboardingBioModal(objective = S.missionObjective) {
+  if (!S.player || !objective || !isOnboardingObjective(objective)) return;
+  const [kind] = String(objective.action || '').split(':');
+  if (kind !== 'bio') return;
+  const key = `onboardingBioModal:${S.player.id}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  openOnboardingBioModal(objective.bio || {});
+}
+
+function ensureOnboardingHarvestModal() {
+  let modal = el('onboarding-harvest-modal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'onboarding-harvest-modal';
+  modal.className = 'rts-modal attack-preview-modal';
+  modal.setAttribute('aria-hidden', 'true');
+  modal.innerHTML = `
+    <div class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="onboarding-harvest-title">
+      <div class="rts-modal-header">
+        <div id="onboarding-harvest-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">LET THE HARVEST BUILD UP</span>
+        </div>
+        <button class="btn btn-ghost btn-icon rts-modal-close onboarding-harvest-close-control" id="onboarding-harvest-close" type="button" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
+      <div class="rts-modal-body">
+        <div class="attack-preview-panel" id="onboarding-harvest-body"></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openOnboardingHarvestModal(harvest = {}) {
+  const modal = ensureOnboardingHarvestModal();
+  const body = el('onboarding-harvest-body');
+  const closeBtn = el('onboarding-harvest-close');
+  if (!modal || !body || !closeBtn) return;
+
+  const colorLabel = harvest.colorLabel || 'Red';
+  const planetBalls = Number(harvest.planetBalls || 0);
+  const shipBalls = Number(harvest.shipBalls || 0);
+  const cargoNeed = Number(harvest.cargoNeed || FIRST_OBJECTIVE_LOAD_TARGET);
+  const deficit = Number(harvest.deficit || Math.max(0, cargoNeed - planetBalls));
+  const etaText = harvest.etaText || 'soon';
+  body.innerHTML = `
+    <p class="mission-copy">Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough for colonization.</p>
+    <div class="attack-preview-stat"><span>Deposit</span><strong>${fmtNumber(planetBalls)} / ${fmtNumber(cargoNeed)} ${esc(colorLabel)} Balls</strong></div>
+    ${shipBalls > 0 ? `<div class="attack-preview-stat"><span>Aboard</span><strong>${fmtNumber(shipBalls)} / ${fmtNumber(FIRST_OBJECTIVE_LOAD_TARGET)}</strong></div>` : ''}
+    <div class="attack-preview-stat"><span>Need</span><strong>${fmtNumber(deficit)} more</strong></div>
+    <div class="attack-preview-stat"><span>ETA</span><strong>${esc(etaText)}</strong></div>
+    <button class="btn btn-primary btn-full" id="onboarding-harvest-confirm" type="button">Hold position</button>
+  `;
+
+  const closeBtns = [
+    closeBtn,
+    el('onboarding-harvest-confirm'),
+  ].filter(Boolean);
+  const close = () => {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onKey);
+    closeBtns.forEach(btn => { btn.onclick = null; });
+    modal.onclick = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape' || e.key === 'Enter') close();
+  };
+
+  closeBtns.forEach(btn => { btn.onclick = close; });
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.setAttribute('aria-hidden', 'false');
+  modal.classList.add('open');
+}
+
+function maybeShowOnboardingHarvestModal(objective = S.missionObjective) {
+  if (!S.player || !objective || !isOnboardingObjective(objective)) return;
+  const [kind] = String(objective.action || '').split(':');
+  if (kind !== 'wait-harvest') return;
+  const key = `onboardingHarvestModal:${S.player.id}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  openOnboardingHarvestModal(objective.harvest || {});
+}
+
+function showQueuedOnboardingModal() {
+  const objective = S.pendingOnboardingModalObjective || S.missionObjective;
+  S.pendingOnboardingModalObjective = null;
+  S.onboardingModalGestureArmed = false;
+  if (!objective || !isOnboardingObjective(objective)) return;
+  maybeShowOnboardingClimateModal(objective);
+  maybeShowOnboardingBioModal(objective);
+  maybeShowOnboardingHarvestModal(objective);
+}
+
+function queueOnboardingModalAfterGesture(objective = S.missionObjective) {
+  if (!S.player || !objective || !isOnboardingObjective(objective)) return;
+  const [kind] = String(objective.action || '').split(':');
+  const key = kind === 'terraform'
+    ? `onboardingClimateModal:${S.player.id}`
+    : kind === 'bio'
+      ? `onboardingBioModal:${S.player.id}`
+      : kind === 'wait-harvest'
+        ? `onboardingHarvestModal:${S.player.id}`
+        : null;
+  if (!key || localStorage.getItem(key)) return;
+
+  S.pendingOnboardingModalObjective = objective;
+  if (S.onboardingModalGestureArmed) return;
+  S.onboardingModalGestureArmed = true;
+
+  const onGesture = () => {
+    document.removeEventListener('pointerdown', onGesture, true);
+    document.removeEventListener('touchstart', onGesture, true);
+    document.removeEventListener('keydown', onGesture, true);
+    setTimeout(showQueuedOnboardingModal, 0);
+  };
+  document.addEventListener('pointerdown', onGesture, { once: true, capture: true });
+  document.addEventListener('touchstart', onGesture, { once: true, capture: true });
+  document.addEventListener('keydown', onGesture, { once: true, capture: true });
+}
+
 // First-voyage finale: a one-time emotional payoff when the scripted onboarding
 // completes. Static content lives in index.html (#onboarding-complete-modal).
 function openOnboardingCompleteModal() {
   playUiSound('mission');
   const modal = el('onboarding-complete-modal');
   if (!modal) return;
-  const closeBtn = el('onboarding-complete-close');
+  const closeBtns = [
+    ...modal.querySelectorAll('.onboarding-complete-close-control'),
+    el('onboarding-complete-close'),
+  ].filter(Boolean);
   const close = () => {
     modal.classList.remove('open');
     document.removeEventListener('keydown', onKey);
-    if (closeBtn) closeBtn.onclick = null;
+    closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
   };
   const onKey = e => {
     if (e.key === 'Escape' || e.key === 'Enter') close();
   };
-  if (closeBtn) closeBtn.onclick = close;
+  closeBtns.forEach(btn => { btn.onclick = close; });
   modal.onclick = e => {
     if (e.target === modal) close();
   };
@@ -2241,8 +2790,26 @@ async function getDetectedShips(shipId) {
   return safeFetch(`/ships/${shipId}/detected-ships`, 'ships');
 }
 
+// The galaxy has no coordinates: a ship's position is the layout position of its
+// current node, and its destination the layout position of its destination node
+// (S.nodeCoords is the map layout, keyed by node id). Distinct nodes get distinct
+// float positions, so the coordinate-equality checks reduce to node identity.
+function _applyNodePosition(ship) {
+  const nc = S.nodeCoords;
+  if (!nc) return;
+  const cur = nc[ship.current_node_id];
+  if (cur) { ship.x = cur.x; ship.y = cur.y; ship.z = cur.z ?? 0; }
+  if (ship.destination_node_id == null) {
+    ship.dest_x = ship.x; ship.dest_y = ship.y; ship.dest_z = ship.z;
+  } else {
+    const dst = nc[ship.destination_node_id];
+    if (dst) { ship.dest_x = dst.x; ship.dest_y = dst.y; ship.dest_z = dst.z ?? 0; }
+  }
+}
+
 function syncShipTravelAnimation(ship) {
   if (!ship) return null;
+  _applyNodePosition(ship);
   const now = serverNowEpoch();
   if (ship.arrival_epoch_seconds === 0) {
     if (S.travelAnim?.shipId === ship.id) S.travelAnim = null;
@@ -2257,11 +2824,11 @@ export {
   S, api, errorMessage, serverNowEpoch, shipEtaSecs, fmtNumber, formatLoot, ts, eta, clamp01, sleep,
   refreshShipArrival, refreshShipHop, shipAtDestination, shipVisuallyArrived,
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
-  activeTravelAnim, travelAnimComplete, startEtaTimer, coords, shipDestLabel, shipDestName,
+  activeTravelAnim, travelAnimComplete, startEtaTimer, shipDestLabel, shipDestName,
   ownerName, ownerLabel, row, etaRow, capitalBadge,
   withBtn, withScreen, playerColor, el, main,
   esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
-  saveAuth, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
+  saveAuth, refreshCurrentPlayer, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
   sortPlanets, register, navigate, navigateBack,
   openNotifDrawer, closeNotifDrawer, markAllRead,
   refreshMissionObjective,

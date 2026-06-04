@@ -1,0 +1,55 @@
+"""On-demand planet mining accrual."""
+import time
+from dataclasses import dataclass
+
+from game.economy import ball_capacity, ball_production_rate
+from repositories.inventory import planet_balls, store_balls_to_planet
+
+
+@dataclass
+class PlanetMiningResult:
+    old_balls: int
+    new_balls: int
+    gained: int
+    became_full: bool
+
+
+def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResult:
+    """Materialize time-based native ball production for one planet."""
+    now = int(time.time()) if now is None else now
+    current_balls = planet_balls(db, planet)
+
+    if planet.owner_id is None:
+        planet.last_mine_check = now
+        return PlanetMiningResult(current_balls, current_balls, 0, False)
+
+    rate = ball_production_rate(planet.stability)
+    if rate <= 0:
+        planet.last_mine_check = now
+        return PlanetMiningResult(current_balls, current_balls, 0, False)
+
+    if not planet.last_mine_check:
+        planet.last_mine_check = now
+        return PlanetMiningResult(current_balls, current_balls, 0, False)
+
+    gained = int((now - planet.last_mine_check) * rate)
+    if gained <= 0:
+        return PlanetMiningResult(current_balls, current_balls, 0, False)
+
+    cap = ball_capacity(planet.stability)
+    storable = max(0, cap - current_balls)
+    if storable == 0:
+        planet.last_mine_check = now
+        return PlanetMiningResult(current_balls, current_balls, 0, False)
+
+    gained = min(gained, storable)
+    was_full = current_balls >= cap
+    store_balls_to_planet(db, planet, gained, cap)
+    new_balls = planet_balls(db, planet)
+    planet.last_mine_check += int(gained / rate)
+    return PlanetMiningResult(
+        old_balls=current_balls,
+        new_balls=new_balls,
+        gained=gained,
+        became_full=(not was_full and new_balls >= cap),
+    )

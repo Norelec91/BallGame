@@ -33,14 +33,14 @@ async def lifespan(app: FastAPI):
     from api.scheduler import start_scheduler
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
-    from game.galaxy_generation import ensure_planets_available, ensure_asteroids_available
+    from game.galaxy_generation import ensure_doronzo_empire, ensure_planets_available
 
     set_loop(asyncio.get_running_loop())
     create_tables()
     logger.info("Database tables ready")
     reset_timestamps()
     ensure_planets_available(min_unassigned=10)
-    ensure_asteroids_available(target=5)
+    ensure_doronzo_empire()
     logger.info("Galaxy ready")
     if os.path.isdir(_webapp_dir):
         from api.services.client_constants_check import check_client_constants

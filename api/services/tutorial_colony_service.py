@@ -1,47 +1,17 @@
 """Private tutorial colony provisioning."""
 import math
-import random
 import time
 from typing import Optional
 
-from fastapi import HTTPException, status
-
 from game.constants import (
-    BALL_COLORS,
-    BALL_COLOR_WEIGHTS,
-    GALAXY_SIZE,
+    DORONZO_CLUSTER_IDS,
     TRAVEL_SECS_PER_UNIT,
 )
-from game.planets import calculate_level
 from models import Event, ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 from repositories.items import get_or_create_base_item
+from api.services.onboarding_service import release_private_tutorial_colonies
 
 TUTORIAL_COLONY_TRAVEL_SECONDS = 10 * 60
-
-
-def _tutorial_colony_position(db, home_node: SpaceNode, distance: int) -> tuple[int, int, int]:
-    occupied = {(n.x, n.y, n.z) for n in db.query(SpaceNode.x, SpaceNode.y, SpaceNode.z).all()}
-    directions = (
-        (1, 0, 0), (-1, 0, 0),
-        (0, 1, 0), (0, -1, 0),
-        (0, 0, 1), (0, 0, -1),
-    )
-    base_distance = max(1, int(distance))
-    for offset in range(base_distance, base_distance + 100):
-        for dx, dy, dz in directions:
-            x = home_node.x + dx * offset
-            y = home_node.y + dy * offset
-            z = home_node.z + dz * offset
-            if 0 <= x <= GALAXY_SIZE and 0 <= y <= GALAXY_SIZE and 0 <= z <= GALAXY_SIZE and (x, y, z) not in occupied:
-                return x, y, z
-
-    for offset in range(1, GALAXY_SIZE + 1):
-        x = (home_node.x + offset) % (GALAXY_SIZE + 1)
-        y = home_node.y
-        z = home_node.z
-        if (x, y, z) not in occupied:
-            return x, y, z
-    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Galaxy full")
 
 
 def _first_owned_planet(db, player_id: int) -> Optional[Planet]:
@@ -84,54 +54,88 @@ def _first_move_recorded(db, player_id: int) -> bool:
     ).first() is not None
 
 
-def _create_tutorial_colony_planet(db, player: Player, capital: Planet, engine_module, now: int) -> Planet:
+def _tutorial_travel_weight(engine_module) -> int:
     speed = max(1, int(engine_module.bonus or 1))
-    travel_weight = max(1, math.ceil(TUTORIAL_COLONY_TRAVEL_SECONDS * speed / TRAVEL_SECS_PER_UNIT))
-    x, y, z = _tutorial_colony_position(db, capital.node, travel_weight)
+    return max(1, math.ceil(TUTORIAL_COLONY_TRAVEL_SECONDS * speed / TRAVEL_SECS_PER_UNIT))
 
-    node = SpaceNode(type="planet", x=x, y=y, z=z, name="")
-    db.add(node)
-    db.flush()
 
-    atm = random.choice([0, 100])
-    temp = random.choice([0, 100])
-    planet = Planet(
-        node_id=node.id,
-        owner_id=None,
-        tutorial_owner_id=player.id,
-        start_atmosphere=atm,
-        start_temperature=temp,
-        atmosphere=atm,
-        temperature=temp,
-        level=calculate_level(atm, temp),
-        stability=0,
-        grass=0,
-        plants=0,
-        trees=0,
-        herbivores=0,
-        carnivores=0,
-        last_mine_check=0,
-        last_decay_check=now,
-        grass_names=[],
-        plant_names=[],
-        tree_names=[],
-        herbivore_names=[],
-        carnivore_names=[],
-        hue=random.randint(0, 359),
-        hue2=random.randint(0, 359),
-        hue3=random.randint(0, 359),
-        ball_color=random.choices(BALL_COLORS, weights=BALL_COLOR_WEIGHTS, k=1)[0],
+def _ensure_tutorial_connection(db, capital: Planet, colony: Planet, travel_weight: int) -> None:
+    if capital.node_id == colony.node_id:
+        return
+    a, b = sorted((capital.node_id, colony.node_id))
+    connection = (
+        db.query(NodeConnection)
+        .filter(NodeConnection.node_a_id == a, NodeConnection.node_b_id == b)
+        .with_for_update()
+        .first()
     )
-    db.add(planet)
+    if connection is None:
+        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=travel_weight))
+    else:
+        connection.weight = travel_weight
+
+
+def _reserve_tutorial_colony_planet(
+    db,
+    player: Player,
+    capital: Planet,
+    colony: Planet,
+    engine_module,
+    now: int,
+) -> Optional[Planet]:
+    if colony.owner_id is not None or colony.tutorial_owner_id is not None:
+        return None
+    if colony.node is None or capital.node is None:
+        return None
+    if colony.node_id == capital.node_id:
+        return None
+    if colony.node.cluster != capital.node.cluster:
+        return None
+    if colony.node.cluster is None or colony.node.cluster < 0 or colony.node.cluster in DORONZO_CLUSTER_IDS:
+        return None
+
+    colony.owner_id = None
+    colony.tutorial_owner_id = player.id
+    colony.is_capital = False
+    colony.node.name = ""
+    colony.last_decay_check = now
+    _ensure_tutorial_connection(db, capital, colony, _tutorial_travel_weight(engine_module))
     db.flush()
+    try:
+        from api.sse_bus import broadcast
+        broadcast("galaxy_updated", {})
+    except Exception:
+        pass
+    return colony
 
-    a, b = sorted((capital.node_id, node.id))
-    db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=travel_weight))
-    return planet
+
+def _public_unassigned_planet_in_cluster(db, capital: Planet) -> Optional[Planet]:
+    return (
+        db.query(Planet)
+        .join(SpaceNode, Planet.node_id == SpaceNode.id)
+        .filter(
+            Planet.owner_id.is_(None),
+            Planet.tutorial_owner_id.is_(None),
+            Planet.node_id != capital.node_id,
+            SpaceNode.cluster == capital.node.cluster,
+            SpaceNode.cluster >= 0,
+            SpaceNode.cluster.notin_(DORONZO_CLUSTER_IDS),
+        )
+        .with_for_update(skip_locked=True)
+        .first()
+    )
 
 
-def ensure_tutorial_colony_planet(db, player: Player, *, capital: Planet = None, engine_module=None, now: int = None) -> Optional[Planet]:
-    """Ensure a one-planet beginner has a private colony target ten minutes away."""
+def ensure_tutorial_colony_planet(
+    db,
+    player: Player,
+    *,
+    capital: Planet = None,
+    engine_module=None,
+    now: int = None,
+    reserved_colony: Planet = None,
+) -> Optional[Planet]:
+    """Reserve an existing same-cluster planet as the private tutorial target."""
     locked_player = (
         db.query(Player)
         .filter(Player.id == player.id)
@@ -139,6 +143,9 @@ def ensure_tutorial_colony_planet(db, player: Player, *, capital: Planet = None,
         .one_or_none()
     )
     if locked_player is None:
+        return None
+    if locked_player.onboarding_completed_at is not None or locked_player.onboarding_colony_complete:
+        release_private_tutorial_colonies(db, locked_player.id)
         return None
 
     existing = _active_tutorial_colony(db, locked_player.id)
@@ -152,4 +159,11 @@ def ensure_tutorial_colony_planet(db, player: Player, *, capital: Planet = None,
         return None
 
     module = _engine_module_for_tutorial(db, locked_player.id, fallback=engine_module)
-    return _create_tutorial_colony_planet(db, locked_player, home, module, now or int(time.time()))
+    now = now or int(time.time())
+    if reserved_colony is not None:
+        return _reserve_tutorial_colony_planet(db, locked_player, home, reserved_colony, module, now)
+
+    public_colony = _public_unassigned_planet_in_cluster(db, home)
+    if public_colony is None:
+        return None
+    return _reserve_tutorial_colony_planet(db, locked_player, home, public_colony, module, now)

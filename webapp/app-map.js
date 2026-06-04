@@ -4,6 +4,7 @@ import {
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
+  syncShipTravelAnimation,
   getDetectedShips, STANCE_LABELS,
   openAttackPreviewModal, openAttackResultModal,
   refreshMissionObjective,
@@ -48,7 +49,10 @@ function mapOnboardingPlanet() {
 function selectMapItem(item) {
   _map.selected = item || null;
   updateMapInfo(_map.selected);
-  if (item && _map.proj) centerOn(item.x, item.y, item.z ?? 0);
+  // Center from the layout (keyed by node id), not from the item's mirrored x/y which
+  // may be missing on a stale object — a NaN camera offset would blank the map.
+  const c = item && _map.proj ? _map.nodeCoords[item.node_id ?? item.id] : null;
+  if (c) centerOn(c.x, c.y);
   drawMap();
 }
 
@@ -128,9 +132,6 @@ register('map', async () => {
   _map.palette = mapPalette();
   drawMap();
   const onboardingPlanet = mapOnboardingPlanet();
-  const focusPlanet = onboardingPlanet || S.currentPlanet || (S.ship && S.planets.find(p =>
-    p.x === S.ship.x && p.y === S.ship.y && p.z === S.ship.z
-  ));
   if (_map.proj) {
     if (onboardingPlanet) {
       // Tutorial map shows only the capital and the colony; the default zoom would
@@ -138,10 +139,9 @@ register('map', async () => {
       // Frame both together with margin so it reads as a short hop from home.
       fitTutorialMapView();
     } else {
-      const focusX = focusPlanet ? focusPlanet.x : _map.proj.minX + _map.proj.rangeX / 2;
-      const focusY = focusPlanet ? focusPlanet.y : _map.proj.minY + _map.proj.rangeY / 2;
-      const focusZ = focusPlanet ? focusPlanet.z ?? 0 : _map.proj.minZ + _map.proj.rangeZ / 2;
-      centerOn(focusX, focusY, focusZ);
+      // Fit the whole galaxy into view. (Reading positions from the layout, not from a
+      // possibly-stale focus planet, avoids a NaN camera offset that blanks the map.)
+      fitMapView();
     }
     S.mapOffset.x = _map.targetOffset.x;
     S.mapOffset.y = _map.targetOffset.y;
@@ -542,6 +542,68 @@ function initDmModal() {
   if (modal) modal.onclick = e => { if (e.target === modal) closeDmModal(); };
 }
 
+// The galaxy is a pure graph with no coordinates. The map geometry is a deterministic
+// 2D layout derived only from each node's `cluster` id (exposed by /nodes): cluster
+// centers are spread over a golden-angle spiral, and a cluster's nodes are laid out on
+// their own evenly-spaced sunflower spiral. It is a pure function of ids + clusters —
+// O(n), stable across sessions, and 2D (no vertical axis; clusters read as round blobs).
+
+const _GOLDEN_ANGLE = 2.399963229728653;   // spreads points evenly in 2D (phyllotaxis)
+const _CLUSTER_GAP = 900;                   // spacing of cluster centers
+
+// Deterministic hash -> [0,1), so cluster shapes are stable across sessions without being
+// stored. Pure function of an integer (cluster/node id).
+function _hash01(n) {
+  let h = Math.imul((n >>> 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Place a set of clusters as a phyllotaxis disk around (ax, ay). Within each cluster the
+// members sit on a sunflower (Vogel) spiral — even spacing, no clumping — but the disk is
+// warped into an irregular lobed blob (per-cluster lobe count / phase / depth) and each node
+// is nudged a little, so clusters read as organic shapes instead of perfect circles. All of
+// it is a deterministic function of cluster/node id, so the layout is stable across sessions.
+function _placeClusters(out, byCluster, cids, ax, ay, gap) {
+  cids.forEach((cid, i) => {
+    const ang = i * _GOLDEN_ANGLE;
+    const rad = gap * Math.sqrt(i + 0.5);
+    const cx = ax + Math.cos(ang) * rad, cy = ay + Math.sin(ang) * rad;
+    const members = byCluster.get(cid).slice().sort((a, b) => a - b);
+    const m = members.length;
+    const spread = 60 + Math.sqrt(m) * 65;
+    // Per-cluster outline: a few lobes with their own phase and depth give each cluster a
+    // distinct irregular silhouette.
+    const lobes = 2 + Math.floor(_hash01(cid * 2 + 1) * 4);   // 2..5 lobes
+    const lobePhase = _hash01(cid * 2 + 7) * Math.PI * 2;
+    const lobeAmp = 0.22 + _hash01(cid * 2 + 13) * 0.30;      // 0.22..0.52 outline depth
+    members.forEach((id, j) => {
+      const a = j * _GOLDEN_ANGLE + (_hash01(id * 2 + 1) - 0.5) * 0.6;  // angular jitter
+      const base = spread * Math.sqrt((j + 0.5) / m);
+      const wobble = 1 + lobeAmp * Math.sin(lobes * a + lobePhase);     // lobed outline
+      const jitter = 1 + (_hash01(id * 2 + 5) - 0.5) * 0.28;           // per-node radius jitter
+      const r = base * wobble * jitter;
+      out[id] = { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, z: 0 };
+    });
+  });
+}
+
+function computeGraphLayout(nodeIds, clusters) {
+  const out = {};
+  if (!nodeIds.length) return out;
+  const byCluster = new Map();
+  for (const id of nodeIds) {
+    const c = clusters[id] ?? 0;
+    let arr = byCluster.get(c); if (!arr) { arr = []; byCluster.set(c, arr); }
+    arr.push(id);
+  }
+  // All clusters share one phyllotaxis disk, ordered by id. The fixed Doronzo clusters
+  // hold the lowest ids, so they form a contiguous block at the centre of the map.
+  const cids = [...byCluster.keys()].sort((a, b) => a - b);
+  _placeClusters(out, byCluster, cids, 0, 0, _CLUSTER_GAP);
+  return out;
+}
+
 async function reloadMapData() {
   const [planetsData, edgesData, nodesData] = await Promise.all([
     api('GET', '/planets/?limit=5000'),
@@ -549,27 +611,37 @@ async function reloadMapData() {
     api('GET', '/nodes/'),
   ]);
   S.planets = planetsData.planets || [];
+  const allNodes = nodesData.nodes || [];
   const planetNodeIds = new Set(S.planets.map(p => p.node_id));
-  S.otherNodes = (nodesData.nodes || []).filter(n => !planetNodeIds.has(n.id));
+  S.otherNodes = allNodes.filter(n => !planetNodeIds.has(n.id));
   S.edges = edgesData.edges || [];
-  _map.nodeCoords = {};
-  for (const n of (nodesData.nodes || [])) {
-    _map.nodeCoords[n.id] = { x: n.x, y: n.y, z: n.z ?? 0 };
-  }
+
+  const nodeIds = allNodes.length ? allNodes.map(n => n.id) : S.planets.map(p => p.node_id);
+  const clusters = {};
+  for (const n of allNodes) clusters[n.id] = n.cluster;
+  const layout = computeGraphLayout(nodeIds, clusters);
+  _map.nodeCoords = layout;
+  S.nodeCoords = layout;
+
+  // Mirror layout positions onto planet/node objects so the rest of the renderer and
+  // the ship/orbit checks keep working in layout space (distinct nodes get distinct
+  // float positions, so coordinate equality is effectively node identity).
+  for (const p of S.planets) { const c = layout[p.node_id]; if (c) { p.x = c.x; p.y = c.y; p.z = 0; } }
+  for (const n of S.otherNodes) { const c = layout[n.id]; if (c) { n.x = c.x; n.y = c.y; n.z = 0; } }
+
   _map.nodeOwnerMap = {};
   for (const p of S.planets) {
     if (p.node_id && p.owner_id) _map.nodeOwnerMap[p.node_id] = p.owner_id;
   }
-  const allNodes = nodesData.nodes || S.planets;
-  if (allNodes.length) {
-    const xs = allNodes.map(n => n.x);
-    const ys = allNodes.map(n => n.y);
-    const zs = allNodes.map(n => n.z ?? 0);
+
+  const pts = Object.values(layout);
+  if (pts.length) {
+    const xs = pts.map(v => v.x), ys = pts.map(v => v.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs);
     const minY = Math.min(...ys), maxY = Math.max(...ys);
-    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ, rangeZ: maxZ - minZ || 1 };
+    _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ: 0, rangeZ: 1 };
   }
+  if (S.ship) syncShipTravelAnimation(S.ship);
   if (S.route === 'map') drawMap();
 }
 
@@ -597,33 +669,37 @@ const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1.2 : 0.7;
 const MAP_MAX_SCALE = 10;
 const MAP_LABEL_MIN_SCALE = 1.6;
 
-function projectCanvas(gx, gy, gz = 0) {
-  const { minX, rangeX, minY, rangeY, minZ, rangeZ, W, H, pad } = _map.proj;
-  const zFrac = rangeZ > 0 ? (gz - minZ) / rangeZ : 0;
-  const inner = W - pad * 2;
-  const bx = pad + ((gx - minX) / rangeX) * inner - zFrac * inner * 0.25;
-  const by = pad + ((gy - minY) / rangeY) * (H - pad * 2) - zFrac * (H - pad * 2) * 0.15;
+// Uniform 2D projection: one game-units-to-pixels factor for both axes, so the graph
+// keeps its true shape (a round cluster stays round instead of being stretched to the
+// canvas aspect ratio). mapScale/mapOffset then handle zoom and pan.
+function _projFactor() {
+  const { rangeX, rangeY, W, pad } = _map.proj;
+  const span = Math.max(rangeX, rangeY) || 1;
+  return { u: (W - pad * 2) / span, pad };
+}
+
+function projectCanvas(gx, gy) {
+  const { minX, minY } = _map.proj;
+  const { u, pad } = _projFactor();
+  const bx = pad + (gx - minX) * u;
+  const by = pad + (gy - minY) * u;
   return [bx * S.mapScale + S.mapOffset.x, by * S.mapScale + S.mapOffset.y];
 }
 
-function centerOn(gameX, gameY, gameZ = 0) {
-  const { minX, rangeX, minY, rangeY, minZ, rangeZ, W, H, pad } = _map.proj;
+function centerOn(gameX, gameY) {
+  const { minX, minY, W, H } = _map.proj;
+  const { u, pad } = _projFactor();
   const panelEl = el('map-panel');
   const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
-  const zFrac = rangeZ > 0 ? (gameZ - minZ) / rangeZ : 0;
-  const inner = W - pad * 2;
-  _map.targetOffset.x = W / 2 - (pad + ((gameX - minX) / rangeX) * inner - zFrac * inner * 0.25) * S.mapScale;
-  _map.targetOffset.y = (H - panelH) / 2 - (pad + ((gameY - minY) / rangeY) * (H - pad * 2) - zFrac * (H - pad * 2) * 0.15) * S.mapScale;
+  _map.targetOffset.x = W / 2 - (pad + (gameX - minX) * u) * S.mapScale;
+  _map.targetOffset.y = (H - panelH) / 2 - (pad + (gameY - minY) * u) * S.mapScale;
 }
 
 // Pre-scale (mapScale-independent) canvas position of a game coordinate.
-function mapBasePoint(gx, gy, gz = 0) {
-  const { minX, rangeX, minY, rangeY, minZ, rangeZ, W, H, pad } = _map.proj;
-  const zFrac = rangeZ > 0 ? (gz - minZ) / rangeZ : 0;
-  const inner = W - pad * 2;
-  const bx = pad + ((gx - minX) / rangeX) * inner - zFrac * inner * 0.25;
-  const by = pad + ((gy - minY) / rangeY) * (H - pad * 2) - zFrac * (H - pad * 2) * 0.15;
-  return { bx, by };
+function mapBasePoint(gx, gy) {
+  const { minX, minY } = _map.proj;
+  const { u, pad } = _projFactor();
+  return { bx: pad + (gx - minX) * u, by: pad + (gy - minY) * u };
 }
 
 // Tutorial framing: pick a zoom that fits the visible nodes (capital + colony) with
@@ -643,6 +719,26 @@ function fitTutorialMapView() {
   let scale = Math.min(dx > 1 ? availW / dx : Infinity, dy > 1 ? availH / dy : Infinity);
   if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
   S.mapScale = Math.min(scale, MAP_INITIAL_SCALE);
+  centerOn(minX + rangeX / 2, minY + rangeY / 2, minZ + rangeZ / 2);
+}
+
+// Fit the whole galaxy into the viewport and center on it. Used on map open so the
+// graph is always fully visible regardless of how large the layout's coordinate range
+// is (the layout has no fixed bounds), then the player can zoom/pan from there.
+function fitMapView() {
+  if (!_map.proj || !_map.bounds) return;
+  const { minX, rangeX, minY, rangeY, minZ = 0, rangeZ = 1 } = _map.bounds;
+  const a = mapBasePoint(minX, minY, minZ);
+  const b = mapBasePoint(minX + rangeX, minY + rangeY, minZ + rangeZ);
+  const dx = Math.abs(a.bx - b.bx) || 1;
+  const dy = Math.abs(a.by - b.by) || 1;
+  const panelEl = el('map-panel');
+  const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
+  const availW = _map.proj.W * 0.9;
+  const availH = Math.max(80, _map.proj.H - panelH) * 0.9;
+  let scale = Math.min(availW / dx, availH / dy);
+  if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
+  S.mapScale = Math.max(MAP_MIN_SCALE, Math.min(scale, MAP_MAX_SCALE));
   centerOn(minX + rangeX / 2, minY + rangeY / 2, minZ + rangeZ / 2);
 }
 
@@ -706,13 +802,16 @@ function drawMap() {
 
   const nodeCoords = _map.nodeCoords;
 
-  // Graph edges
-  if (S.edges.length) {
+  // Graph edges — hidden in the overview to keep clusters readable; they appear once the
+  // player zooms in past the label threshold, where individual links are useful.
+  if (S.edges.length && S.mapScale >= MAP_LABEL_MIN_SCALE) {
     ctx.save();
     ctx.lineWidth = 1;
     for (const e of S.edges) {
-      const [ax, ay] = projectCanvas(e.ax, e.ay, e.az ?? 0);
-      const [bx, by] = projectCanvas(e.bx, e.by, e.bz ?? 0);
+      const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
+      if (!a || !b) continue;
+      const [ax, ay] = projectCanvas(a.x, a.y);
+      const [bx, by] = projectCanvas(b.x, b.y);
       const ownerA = _map.nodeOwnerMap?.[e.a_id];
       const ownerB = _map.nodeOwnerMap?.[e.b_id];
       ctx.strokeStyle = (ownerA && ownerA === ownerB)
@@ -746,7 +845,9 @@ function drawMap() {
   };
 
   S.planets.forEach(p => {
-    const [px, py] = projectCanvas(p.x, p.y, p.z ?? 0);
+    const nc = _map.nodeCoords[p.node_id];
+    if (!nc) return;
+    const [px, py] = projectCanvas(nc.x, nc.y);
     const isSelected = selectedNodeId === p.node_id;
     const isShipHere = shipAtNode(S.ship, p.node_id);
     const isOwned = p.owner_id === S.player?.id;
@@ -782,21 +883,17 @@ function drawMap() {
     drawMapLabel(px, py, r, p.name, isSelected, showLabel);
   });
 
-  // Non-planet nodes (asteroids, stations)
+  // Non-planet nodes (stations)
   for (const n of (S.otherNodes || [])) {
-    const [px, py] = projectCanvas(n.x, n.y, n.z ?? 0);
+    const nc = _map.nodeCoords[n.id];
+    if (!nc) continue;
+    const [px, py] = projectCanvas(nc.x, nc.y);
     const isSelected = selectedNodeId === n.id;
     const isShipHere = shipAtNode(S.ship, n.id);
     const isOnPath = pathNodeSet.has(n.id);
     const s = isSelected ? 7 : (S.mapScale < 1.2 ? 3 : 5);
     ctx.save();
-    if (n.type === 'asteroid') {
-      ctx.beginPath();
-      ctx.moveTo(px, py - s); ctx.lineTo(px + s, py);
-      ctx.lineTo(px, py + s); ctx.lineTo(px - s, py);
-      ctx.closePath();
-      ctx.fillStyle = isSelected ? pal.accent : (isOnPath ? hexAlpha(pal.accent, 0.7) : hexAlpha(pal.textMuted, 0.55));
-    } else if (n.type === 'station') {
+    if (n.type === 'station') {
       ctx.beginPath();
       ctx.rect(px - s, py - s, s * 2, s * 2);
       ctx.fillStyle = isSelected ? pal.accent : (isOnPath ? hexAlpha(pal.accent, 0.7) : hexAlpha(pal.warn, 0.65));
@@ -987,9 +1084,7 @@ function updateMapInfo(item) {
 
   const isShipHere = shipAtNode(S.ship, nodeId);
   const isShipDestination = S.ship && !shipVisuallyArrived(S.ship) &&
-    Number(S.ship.dest_x) === Number(item.x) &&
-    Number(S.ship.dest_y) === Number(item.y) &&
-    Number(S.ship.dest_z ?? 0) === Number(item.z ?? 0);
+    S.ship.destination_node_id === nodeId;
   const addMoveBtn = () => {
     if (S.ship && !isShipHere && !isShipDestination) {
       addBtn('btn-primary', `${rtsIcon('ship')} Move Here`, () => moveShipTo(item), {
@@ -1028,7 +1123,7 @@ function updateMapInfo(item) {
       else addMoveBtn();
     }
   } else {
-    const typeIcon = item.type === 'asteroid' ? rtsIcon('asteroid') : item.type === 'station' ? rtsIcon('station') : rtsIcon('space');
+    const typeIcon = item.type === 'station' ? rtsIcon('station') : rtsIcon('space');
     info.innerHTML = `
       <div class="row"><span class="label">${typeIcon} ${esc(item.name)}</span><span class="chip">${item.type}</span></div>
     `;

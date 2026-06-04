@@ -8,6 +8,7 @@ import {
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
   refreshMissionObjective,
+  refreshCurrentPlayer,
   ballQty, BALL_COLORS, playUiSound, GAME,
   fmtNumber,
 } from './app-core.js';
@@ -1068,6 +1069,7 @@ async function doColonize(p) {
   if (!name || !S.ship) return;
   try {
     await api('POST', `/planets/${p.id}/colonize`, { ship_id: S.ship.id, name });
+    await refreshCurrentPlayer().catch(() => {});
     await loadShip();
     await refreshMissionObjective().catch(() => {});
     await refreshAndNavigateToPlanet(p.id);
@@ -1106,6 +1108,7 @@ async function doTerraform(p, attribute, increase) {
       });
     }
 
+    if (S.ship?.id) await loadShip();
     await refreshMissionObjective().catch(() => {});
   } catch (e) {
     showTopAlert('err', errorMessage(e));
@@ -1169,7 +1172,7 @@ registerCombatScreen('attack-ship', {
 function renderEmptySpace(planet) {
   const traveling = shipVisuallyTraveling(S.ship);
   const etaSecs = traveling ? shipEtaSecs(S.ship) : 0;
-  const orbitPlanet = S.ship && !traveling ? S.planets.find(p => p.x === S.ship.x && p.y === S.ship.y && p.z === S.ship.z) : null;
+  const orbitPlanet = S.ship && !traveling ? S.planets.find(p => p.node_id === S.ship.current_node_id) : null;
 
   main().innerHTML = `
     <div class="section">

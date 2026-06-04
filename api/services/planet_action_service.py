@@ -26,6 +26,7 @@ from game.constants import (
 from game.economy import effective_attack, effective_defense, ship_powered
 from game.planets import calculate_level, initialize_colonized_planet
 from models import ItemCatalog, Planet, Player, Ship
+from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
@@ -49,6 +50,11 @@ from api.services.combat_helpers import (
     forfeit_protection,
     require_ready_to_fight,
     require_target_attackable,
+)
+from api.services.onboarding_service import (
+    mark_onboarding_cargo_if_ready,
+    mark_onboarding_home_if_ready,
+    mark_onboarding_step_complete,
 )
 
 
@@ -184,6 +190,7 @@ def terraform(
             pass
 
     record_event(db, ship.owner_id, "first_terraform")
+    mark_onboarding_home_if_ready(db, ship, planet)
 
     return TerraformResult(
         attribute=attribute,
@@ -205,6 +212,9 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
     item = db.get(ItemCatalog, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
+
+    if to_ship:
+        apply_planet_mining(db, planet)
 
     source_qty = planet_item_qty(db, planet, item) if to_ship else ship_item_qty(db, ship, item)
     source_name = "Planet" if to_ship else "Ship"
@@ -252,6 +262,7 @@ def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> Lo
     """Move items from planet to ship hold."""
     result = _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
     record_event(db, ship.owner_id, "first_cargo_load")
+    mark_onboarding_cargo_if_ready(db, ship)
     return result
 
 
@@ -368,9 +379,6 @@ class ColonizeResult:
     name: str
     level: int
     node_id: int
-    node_x: int
-    node_y: int
-    node_z: int
 
 
 @dataclass
@@ -435,14 +443,13 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
     except Exception:
         pass
 
+    mark_onboarding_step_complete(db, ship.owner_id, "colony")
+
     return ColonizeResult(
         planet_id=planet.id,
         name=node.name,
         level=planet.level,
         node_id=node.id,
-        node_x=node.x,
-        node_y=node.y,
-        node_z=node.z,
     )
 
 
@@ -513,6 +520,8 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
             publish(planet.owner_id, "planet", _planet_payload(planet))
         except Exception:
             pass
+
+    mark_onboarding_home_if_ready(db, ship, planet)
 
     return BuyBioResult(
         bio_type=bio_type,

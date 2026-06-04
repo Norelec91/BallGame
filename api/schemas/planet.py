@@ -13,10 +13,8 @@ from .player import PlayerResponse
 class SpaceNodeInfo(OrmBaseModel):
     id: int
     type: str
-    x: int
-    y: int
-    z: int
     name: str
+    cluster: Optional[int] = None
 
 
 class PlanetBase(BaseModel):
@@ -71,21 +69,6 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     node: SpaceNodeInfo
     owner_id: Optional[int] = None
     owner: Optional[PlayerResponse] = None
-
-    @computed_field
-    @property
-    def x(self) -> int:
-        return self.node.x
-
-    @computed_field
-    @property
-    def y(self) -> int:
-        return self.node.y
-
-    @computed_field
-    @property
-    def z(self) -> int:
-        return self.node.z
 
     @computed_field
     @property

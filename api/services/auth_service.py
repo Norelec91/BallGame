@@ -14,7 +14,11 @@ from fastapi import HTTPException, status
 from game.biology import clamp_bio_to_level
 from game.constants import CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
-from game.galaxy_generation import ensure_planets_available, pick_unassigned_planet
+from game.galaxy_generation import (
+    ensure_planets_available,
+    ensure_starter_planet_pair_available,
+    starter_planet_pair_candidates,
+)
 from game.planets import calculate_level, init_planet_timestamps
 from models import Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
@@ -38,6 +42,22 @@ def _normalize_email(email: str) -> str:
     if not EMAIL_RE.fullmatch(email):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid email")
     return email
+
+
+def _normalize_optional_email(email: Optional[str]) -> Optional[str]:
+    email = (email or "").strip()
+    if not email:
+        return None
+    return _normalize_email(email)
+
+
+def _normalize_username(username: Optional[str]) -> str:
+    username = (username or "").strip()
+    if not username:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
+    if len(username) > 64:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username must be 64 characters or fewer")
+    return username
 
 
 def _validate_password(password: str) -> str:
@@ -97,43 +117,44 @@ def _public_unassigned_planet_count(db) -> int:
     ).count()
 
 
-def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
-    """Assign a capital planet and a starter ship with base modules to a new player."""
-    planets_before = _public_unassigned_planet_count(db)
-    if not ensure_planets_available(db):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Galaxy full")
-    if _public_unassigned_planet_count(db) > planets_before:
-        try:
-            from api.sse_bus import broadcast
-            broadcast("galaxy_updated", {})
-        except Exception:
-            pass
-    planet = pick_unassigned_planet(db)
-    if planet is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No planets available")
-
-    now = int(time.time())
+def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: str, now: int) -> None:
     planet.owner_id = player.id
     planet.node.name = planet_name
     planet.is_capital = True
     planet.ball_color = CAPITAL_BALL_COLOR
     init_planet_timestamps(planet, now)
 
-    # Scripted-onboarding seed: drop the homeworld one action away from its first
-    # production gain. Climate sits in the Level-1 band (see game.planets.calculate_level)
-    # with start_* matched so it won't decay before the player acts, and four of the
-    # five biosphere layers are pre-filled. Adding the final carnivore lifts stability
-    # 0 -> 1 and doubles production — the first-10-minutes "win".
+    # Let onboarding teach the full biosphere chain from the ground up.
     planet.atmosphere = planet.start_atmosphere = 15
     planet.temperature = planet.start_temperature = 15
     planet.level = calculate_level(planet.atmosphere, planet.temperature)
-    planet.grass = planet.plants = planet.trees = planet.herbivores = 1
-    planet.carnivores = 0
+    planet.grass = planet.plants = planet.trees = planet.herbivores = planet.carnivores = 0
+    planet.grass_names = []
+    planet.plant_names = []
+    planet.tree_names = []
+    planet.herbivore_names = []
+    planet.carnivore_names = []
     clamp_bio_to_level(planet, planet.level)
 
     # Starter red-ball head start (58 minutes of base production) so the first
     # colonization (COLONIZE_RED_BALL_COST = 60 minutes) is ~2 minutes of waiting away.
     store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.stability or 0))
+
+
+def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
+    """Assign a capital planet and a starter ship with base modules to a new player."""
+    planets_before = _public_unassigned_planet_count(db)
+    # The galaxy is unbounded: these always succeed (they grow a new cluster if needed),
+    # so there is no "galaxy full" case — they run only for their side effects.
+    ensure_planets_available(db)
+    ensure_starter_planet_pair_available(db)
+    if _public_unassigned_planet_count(db) > planets_before:
+        try:
+            from api.sse_bus import broadcast
+            broadcast("galaxy_updated", {})
+        except Exception:
+            pass
+    now = int(time.time())
 
     modules = {
         "weapon_id": get_or_create_base_item(db, "Basic Weapon", "weapon"),
@@ -144,7 +165,27 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         "generator_id": get_or_create_base_item(db, "Basic Generator", "generator"),
         "battery_id": get_or_create_base_item(db, "Basic Battery", "battery"),
     }
-    ensure_tutorial_colony_planet(db, player, capital=planet, engine_module=modules["engine_id"], now=now)
+    planet = None
+    for capital, tutorial_colony in starter_planet_pair_candidates(db):
+        tutorial_reserved = ensure_tutorial_colony_planet(
+            db,
+            player,
+            capital=capital,
+            engine_module=modules["engine_id"],
+            now=now,
+            reserved_colony=tutorial_colony,
+        )
+        if tutorial_reserved is None:
+            continue
+        _prepare_starter_capital(db, player, capital, planet_name, now)
+        planet = capital
+        break
+
+    if planet is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not provision a starter planet",
+        )
     ship = Ship(
         owner_id=player.id,
         name=f"{player.username}'s Ship",
@@ -166,16 +207,22 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     db.add(ship)
 
 
-def register_player(db, email: str, username: str, password: str, planet_name: str) -> tuple[Player, str]:
-    email = _normalize_email(email)
-    username = (username or "").strip()
+def register_player(
+    db,
+    username: str,
+    password: str,
+    planet_name: str,
+    email: Optional[str] = None,
+) -> tuple[Player, str]:
+    email = _normalize_optional_email(email)
+    username = _normalize_username(username)
     password = _validate_password(password)
     planet_name = (planet_name or "").strip()
-    if not username:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
     if not planet_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name is required")
-    if db.query(Player).filter(Player.email == email).first() is not None:
+    if len(planet_name) > 128:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name must be 128 characters or fewer")
+    if email is not None and db.query(Player).filter(Player.email == email).first() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
     if get_player_by_username(db, username) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
@@ -196,11 +243,17 @@ def register_player(db, email: str, username: str, password: str, planet_name: s
     return player, token
 
 
-def login_player(db, email: str, password: str) -> tuple[Player, str]:
-    email = _normalize_email(email)
-    player = db.query(Player).filter(Player.email == email).first()
+def login_player(db, username: str, password: str) -> tuple[Player, str]:
+    username = (username or "").strip()
+    if not username:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
+    player = None
+    if EMAIL_RE.fullmatch(username.lower()):
+        player = db.query(Player).filter(Player.email == username.lower()).first()
+    if player is None and len(username) <= 64:
+        player = get_player_by_username(db, username)
     if not player or not _verify_password(password or "", player.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
     token = create_token(player.id)
     return player, token
 

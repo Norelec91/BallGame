@@ -3591,6 +3591,13 @@ opacity:.58 !important;filter:grayscale(.35) brightness(.78) !important;
 body.onboarding-focus-active #top-bar button,
 body.onboarding-focus-active #tab-bar button,
 body.onboarding-focus-active #notif-drawer button,
+body.onboarding-focus-active #planet-hold-modal button,
+body.onboarding-focus-active #ship-hold-modal button,
+body.onboarding-focus-active #transfer-modal button,
+body.onboarding-focus-active #onboarding-climate-modal button,
+body.onboarding-focus-active #onboarding-bio-modal button,
+body.onboarding-focus-active #onboarding-harvest-modal button,
+body.onboarding-focus-active #onboarding-complete-modal button,
 body.onboarding-focus-active .profile-screen button{
 opacity:1 !important;filter:none !important;
 }

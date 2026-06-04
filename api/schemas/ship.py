@@ -151,37 +151,6 @@ class ShipResponse(ShipBase, OrmBaseModel):
         """Defense rating: shields bonus + orange bonuses, 0 when unpowered."""
         return _effective_defense_value(self.shields, self._equipped_modules(), powered=self.powered)
 
-    @computed_field
-    @property
-    def x(self) -> Optional[int]:
-        return self.current_node.x if self.current_node else None
-
-    @computed_field
-    @property
-    def y(self) -> Optional[int]:
-        return self.current_node.y if self.current_node else None
-
-    @computed_field
-    @property
-    def z(self) -> Optional[int]:
-        return self.current_node.z if self.current_node else None
-
-    @computed_field
-    @property
-    def dest_x(self) -> Optional[int]:
-        return self.destination_node.x if self.destination_node else None
-
-    @computed_field
-    @property
-    def dest_y(self) -> Optional[int]:
-        return self.destination_node.y if self.destination_node else None
-
-    @computed_field
-    @property
-    def dest_z(self) -> Optional[int]:
-        return self.destination_node.z if self.destination_node else None
-
-
 class ShipListResponse(BaseModel):
     ships: List[ShipResponse]
     count: int
