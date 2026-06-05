@@ -1,7 +1,7 @@
 """Persistent onboarding state helpers."""
 import time
 
-from game.constants import COLONIZE_RED_BALL_COST
+from game.constants import CLAIM_RED_BALL_COST
 from models import Planet, Player, Ship
 from repositories.inventory import ship_item_qty
 from repositories.items import find_or_create_balls_item
@@ -12,7 +12,7 @@ _STEP_FIELDS = [
     ("home", "onboarding_home_complete"),
     ("cargo", "onboarding_cargo_complete"),
     ("voyage", "onboarding_voyage_complete"),
-    ("colony", "onboarding_colony_complete"),
+    ("claim", "onboarding_claim_complete"),
 ]
 _STEP_INDEX = {name: idx for idx, (name, _) in enumerate(_STEP_FIELDS)}
 _PAYLOAD_FIELDS = [
@@ -20,7 +20,7 @@ _PAYLOAD_FIELDS = [
     "onboarding_home_complete",
     "onboarding_cargo_complete",
     "onboarding_voyage_complete",
-    "onboarding_colony_complete",
+    "onboarding_claim_complete",
     "onboarding_completed_at",
 ]
 
@@ -90,10 +90,10 @@ def mark_onboarding_step_complete(db, player_id: int, step: str, *, publish: boo
             setattr(player, field, True)
             changed = True
 
-    if step == "colony" and player.onboarding_completed_at is None:
+    if step == "claim" and player.onboarding_completed_at is None:
         player.onboarding_completed_at = int(time.time())
         changed = True
-    if step == "colony":
+    if step == "claim":
         release_private_tutorial_colonies(db, player_id)
 
     if changed and publish:
@@ -109,7 +109,7 @@ def mark_onboarding_home_if_ready(db, ship: Ship, planet: Planet) -> Player | No
 
 def mark_onboarding_cargo_if_ready(db, ship: Ship, *, publish: bool = True) -> Player | None:
     red_balls = find_or_create_balls_item(db, "red")
-    if ship_item_qty(db, ship, red_balls) < COLONIZE_RED_BALL_COST:
+    if ship_item_qty(db, ship, red_balls) < CLAIM_RED_BALL_COST:
         return None
     return mark_onboarding_step_complete(db, ship.owner_id, "cargo", publish=publish)
 

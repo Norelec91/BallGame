@@ -72,8 +72,33 @@ def _run_startup_migrations(engine):
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_home_complete BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_cargo_complete BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_voyage_complete BOOLEAN NOT NULL DEFAULT FALSE",
-        "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_colony_complete BOOLEAN NOT NULL DEFAULT FALSE",
+        # Rename the legacy onboarding_colony_complete column to onboarding_claim_complete
+        # (the action is now "claim"). Guarded so it is idempotent: only renames when the
+        # old column still exists and the new one does not. create_all() makes the new
+        # column on fresh databases, so this no-ops there.
+        """
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.columns
+                     WHERE table_name='players' AND column_name='onboarding_colony_complete')
+             AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                     WHERE table_name='players' AND column_name='onboarding_claim_complete')
+          THEN
+            ALTER TABLE players RENAME COLUMN onboarding_colony_complete TO onboarding_claim_complete;
+          END IF;
+        END $$;
+        """,
+        "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_claim_complete BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_completed_at BIGINT NULL",
+        # Speed up the registration planet-assignment queries on existing databases:
+        # create_all() only indexes freshly created tables, so add these here too.
+        "CREATE INDEX IF NOT EXISTS ix_planets_owner_id ON planets (owner_id)",
+        "CREATE INDEX IF NOT EXISTS ix_planets_unassigned ON planets (node_id) "
+        "WHERE owner_id IS NULL AND tutorial_owner_id IS NULL",
+        # Clusters were removed from the game: the layout is a pure function of node id and the
+        # Doronzo Empire is identified by owner, so the grouping column is gone.
+        "DROP INDEX IF EXISTS ix_space_nodes_cluster",
+        "ALTER TABLE space_nodes DROP COLUMN IF EXISTS cluster",
     ]
     with engine.begin() as con:
         for sql in migrations:
@@ -84,7 +109,7 @@ def _run_startup_migrations(engine):
             FROM players p
             WHERE pl.owner_id IS NULL
               AND pl.tutorial_owner_id = p.id
-              AND (p.onboarding_completed_at IS NOT NULL OR p.onboarding_colony_complete = TRUE)
+              AND (p.onboarding_completed_at IS NOT NULL OR p.onboarding_claim_complete = TRUE)
         """))
 
 

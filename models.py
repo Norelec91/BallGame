@@ -1,5 +1,5 @@
 import json
-from sqlalchemy import Column, BigInteger, Integer, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint, Index
+from sqlalchemy import Column, BigInteger, Integer, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint, Index, text
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -44,7 +44,7 @@ class Player(Base):
     onboarding_home_complete = Column(Boolean, default=False, nullable=False, server_default="false")
     onboarding_cargo_complete = Column(Boolean, default=False, nullable=False, server_default="false")
     onboarding_voyage_complete = Column(Boolean, default=False, nullable=False, server_default="false")
-    onboarding_colony_complete = Column(Boolean, default=False, nullable=False, server_default="false")
+    onboarding_claim_complete = Column(Boolean, default=False, nullable=False, server_default="false")
     onboarding_completed_at = Column(BigInteger, nullable=True)
 
 
@@ -54,10 +54,8 @@ class SpaceNode(Base):
     id      = Column(BigInteger, primary_key=True, autoincrement=True)
     type    = Column(String(32),  nullable=False)   # "planet" | "station"
     name    = Column(String(128), nullable=False)
-    # The galaxy is a pure graph (no geometry): `cluster` groups nodes so the graph
-    # wiring can keep intra-cluster edges cheap and inter-cluster bridges expensive.
-    # It is not a coordinate; the map layout is computed from the edges on the client.
-    cluster = Column(Integer,     nullable=True)
+    # The galaxy is a pure graph (no geometry, no clusters): the map layout is a deterministic
+    # function of the node id (spiral-arm disk), computed on the client.
     planet  = relationship("Planet", back_populates="node", uselist=False)
 
 
@@ -71,10 +69,20 @@ class NodeConnection(Base):
 
 class Planet(Base):
     __tablename__ = "planets"
+    __table_args__ = (
+        # Registration repeatedly looks up the unclaimed neutral planets it can hand out
+        # (owner_id IS NULL AND tutorial_owner_id IS NULL); a partial index keeps that
+        # lookup cheap as the claimed-planet count grows.
+        Index(
+            "ix_planets_unassigned",
+            "node_id",
+            postgresql_where=text("owner_id IS NULL AND tutorial_owner_id IS NULL"),
+        ),
+    )
 
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
     node_id           = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_planet_node", ondelete="CASCADE"), unique=True, nullable=False)
-    owner_id          = Column(BigInteger, ForeignKey("players.id", name="fk_planets_owner", ondelete="SET NULL"), nullable=True)
+    owner_id          = Column(BigInteger, ForeignKey("players.id", name="fk_planets_owner", ondelete="SET NULL"), nullable=True, index=True)
     tutorial_owner_id = Column(BigInteger, ForeignKey("players.id", name="fk_planets_tutorial_owner", ondelete="CASCADE"), nullable=True, index=True)
     start_atmosphere  = Column(Integer,    default=0)
     start_temperature = Column(Integer,    default=0)

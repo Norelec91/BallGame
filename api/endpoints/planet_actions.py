@@ -9,7 +9,7 @@ from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, get_planet_or_404, get_ship_or_404
 from api.services.planet_action_service import (
     buy_bio,
-    colonize_planet,
+    claim_planet,
     conquer_planet,
     load_item,
     terraform,
@@ -36,7 +36,7 @@ class ConquerRequest(BaseModel):
     ship_id: int
 
 
-class ColonizeRequest(BaseModel):
+class ClaimRequest(BaseModel):
     ship_id: int
     name: str
 
@@ -74,7 +74,7 @@ class ConquerResponse(BaseModel):
 
 
 
-class ColonizeResponse(BaseModel):
+class ClaimResponse(BaseModel):
     planet_id: int
     name: str
     level: int
@@ -138,13 +138,13 @@ def do_conquer(planet_id: int, body: ConquerRequest, db=Depends(get_db), current
 
 
 
-@router.post("/{planet_id}/colonize", response_model=ColonizeResponse)
-def do_colonize(planet_id: int, body: ColonizeRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+@router.post("/{planet_id}/claim", response_model=ClaimResponse)
+def do_claim(planet_id: int, body: ClaimRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     planet = get_planet_or_404(planet_id, db)
     ship = get_ship_or_404(body.ship_id, db)
     _require_ship_owner(ship, current_player)
     debug = getattr(current_player, 'debug_mode', False)
-    result = colonize_planet(db, ship, planet, body.name, debug=debug)
+    result = claim_planet(db, ship, planet, body.name, debug=debug)
     return asdict(result)
 
 

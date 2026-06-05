@@ -3,8 +3,8 @@ def init_planet_timestamps(planet, now: int) -> None:
     planet.last_decay_check = now
 
 
-def initialize_colonized_planet(planet, player_id: int, name: str, now: int) -> None:
-    """Set a freshly colonized planet to its standard starting state."""
+def initialize_claimed_planet(planet, player_id: int, name: str, now: int) -> None:
+    """Set a freshly claimed planet to its standard starting state."""
     planet.owner_id = player_id
     planet.node.name = name
     init_planet_timestamps(planet, now)

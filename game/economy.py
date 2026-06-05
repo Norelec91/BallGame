@@ -1,3 +1,4 @@
+import math
 from typing import Optional
 
 from models import ItemCatalog
@@ -20,6 +21,8 @@ from .constants import (
     SHIP_REPAIR_COST_PER_HP,
     MODULE_ENERGY_PER_BONUS,
     ENGINE_ENERGY_PER_BONUS,
+    MODULE_GREEN_MULTIPLIER_PER_BONUS,
+    MODULE_ORANGE_OVERCLOCK_PER_BONUS,
 )
 
 
@@ -109,34 +112,68 @@ def apply_ship_upgrade(ship) -> None:
     ship.hp = max(1, round(ship.hp * ship.hull / old_hull))
 
 
-def _module_bonus(module) -> int:
-    """Primary bonus of an equipped module object, or 0 when the slot is empty."""
+def _module_base_bonus(module) -> int:
+    """Red/base bonus of an equipped module object, or 0 when the slot is empty."""
     return module.bonus if module else 0
 
 
+def _round_bonus(value: float) -> int:
+    """Round half-up so Python and the webapp preview agree on integer stats."""
+    return int(math.floor(value + 0.5))
+
+
+def module_effective_bonus(module) -> int:
+    """Effective module output after green amplification and orange overclock."""
+    base = _module_base_bonus(module)
+    if base <= 0:
+        return 0
+    green = getattr(module, "bonus_green", 0) or 0
+    orange = getattr(module, "bonus_orange", 0) or 0
+    green_mult = 1 + green * MODULE_GREEN_MULTIPLIER_PER_BONUS
+    orange_mult = 1 + orange * MODULE_ORANGE_OVERCLOCK_PER_BONUS
+    return max(base, _round_bonus(base * green_mult * orange_mult))
+
+
+def _module_overclock_energy_cost(module) -> int:
+    """Extra energy strain from orange overclock."""
+    if module is None:
+        return 0
+    orange = getattr(module, "bonus_orange", 0) or 0
+    return max(0, orange)
+
+
 def generator_production(generator, equipped_modules) -> int:
-    """Energy/second from the generator module plus yellow bonuses across all equipped modules.
+    """Energy/second from the generator module's effective output.
 
     Operates on module objects (ORM ItemCatalog or serialized ItemResponse), so the
     same formula serves the game tick, combat, and the API response payloads.
     """
-    base = _module_bonus(generator) * SHIP_GENERATOR_ENERGY_PER_BONUS
-    yellow = sum((getattr(m, "bonus_yellow", 0) or 0) for m in equipped_modules)
-    return base + yellow * SHIP_GENERATOR_ENERGY_PER_BONUS
+    return module_effective_bonus(generator) * SHIP_GENERATOR_ENERGY_PER_BONUS
 
 
 def battery_capacity(battery) -> int:
     """Maximum energy stored in the ship battery module."""
-    return _module_bonus(battery) * SHIP_BATTERY_CAPACITY_PER_BONUS
+    return module_effective_bonus(battery) * SHIP_BATTERY_CAPACITY_PER_BONUS
+
+
+def _module_energy_cost(module, energy_per_bonus: int) -> int:
+    """Energy draw for one module after yellow efficiency and overclock strain."""
+    if module is None:
+        return 0
+    base = energy_per_bonus * _module_base_bonus(module)
+    yellow = getattr(module, "bonus_yellow", 0) or 0
+    return max(0, base - yellow) + _module_overclock_energy_cost(module)
 
 
 def energy_consumption(sensors, cloaking, terraform, engine, *, moving: bool) -> int:
-    """Energy/second consumed by ship modules; the engine draws only while moving."""
-    total = MODULE_ENERGY_PER_BONUS * (
-        _module_bonus(sensors) + _module_bonus(cloaking) + _module_bonus(terraform)
+    """Energy/second consumed by ship modules; yellow bonuses reduce module draw."""
+    total = (
+        _module_energy_cost(sensors, MODULE_ENERGY_PER_BONUS)
+        + _module_energy_cost(cloaking, MODULE_ENERGY_PER_BONUS)
+        + _module_energy_cost(terraform, MODULE_ENERGY_PER_BONUS)
     )
     if moving:
-        total += ENGINE_ENERGY_PER_BONUS * _module_bonus(engine)
+        total += _module_energy_cost(engine, ENGINE_ENERGY_PER_BONUS)
     return total
 
 
@@ -152,33 +189,21 @@ def is_powered(energy, generator, equipped_modules, sensors, cloaking, terraform
 
 
 def effective_attack_value(weapon, equipped_modules, *, powered: bool) -> int:
-    """Attack rating: weapon bonus plus orange combat bonuses on every non-shield
-    module; 0 when unpowered. Pure form of `effective_attack`."""
+    """Attack rating: effective weapon output; 0 when unpowered."""
     if not powered:
         return 0
-    base = _module_bonus(weapon)
-    orange = sum(
-        (getattr(m, "bonus_orange", 0) or 0)
-        for m in equipped_modules if getattr(m, "ship_slot", None) != "shields"
-    )
-    return base + orange
+    return module_effective_bonus(weapon)
 
 
 def effective_defense_value(shields, equipped_modules, *, powered: bool) -> int:
-    """Defense rating: shields bonus plus orange combat bonuses on every non-weapon
-    module; 0 when unpowered. Pure form of `effective_defense`."""
+    """Defense rating: effective shield output; 0 when unpowered."""
     if not powered:
         return 0
-    base = _module_bonus(shields)
-    orange = sum(
-        (getattr(m, "bonus_orange", 0) or 0)
-        for m in equipped_modules if getattr(m, "ship_slot", None) != "weapon"
-    )
-    return base + orange
+    return module_effective_bonus(shields)
 
 
 def ship_generator_production(db, ship) -> int:
-    """Energy/second produced by the ship generator module plus yellow bonuses from all modules."""
+    """Energy/second produced by the ship generator module."""
     return generator_production(_module(db, ship.generator_id), _equipped_modules(db, ship))
 
 
@@ -194,7 +219,7 @@ def ship_is_moving(ship) -> bool:
 
 
 def ship_energy_consumption(db, ship, *, moving: bool) -> int:
-    """Energy/second consumed by ship modules. The engine consumes only while moving."""
+    """Energy/second consumed by ship modules after yellow discounts."""
     return energy_consumption(
         _module(db, ship.sensors_id),
         _module(db, ship.cloaking_id),
@@ -228,7 +253,7 @@ def effective_stat(db, slot_id: Optional[int], base: int) -> int:
     if slot_id is None:
         return base
     item = db.get(ItemCatalog, slot_id)
-    return (base + item.bonus) if item else base
+    return (base + module_effective_bonus(item)) if item else base
 
 
 _SLOT_ID_ATTRS = [
@@ -280,7 +305,7 @@ def effective_cloaking(db, ship) -> int:
 def engine_speed(db, ship) -> int:
     base = effective_stat(db, ship.engine_id, 0)
     if base == 0:
-        return 0  # no engine mounted → can't move regardless of blue bonuses
+        return 0
     blue = sum((m.bonus_blue or 0) for m in _equipped_modules(db, ship))
     return base + blue
 

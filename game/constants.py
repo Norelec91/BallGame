@@ -1,27 +1,36 @@
-# Outgoing links each new node makes to peers in its cluster. Higher = more redundant
-# (more alternate paths within a cluster). Inter-cluster bridges stay single regardless.
-GRAPH_CONNECTIONS_PER_NODE = 2
-
 # --- Galaxy graph (no geometry) ---
-# The galaxy is a pure graph of nodes + weighted edges; there are no coordinates.
-# Nodes carry a `cluster` group id used only to wire edges: links inside a cluster are
-# cheap (fast travel), bridges between clusters are expensive (slow travel). The visual
-# map layout is computed from the edges on the client.
-# Neutral clusters are unbounded: the galaxy grows new clusters on demand. Each cluster
-# has a deterministic soft capacity averaging ~32 planets, with a wide spread so cluster
-# sizes vary a lot; a cluster is filled before a new one opens. Cluster ids are a single
-# growing space (the lowest ids are the fixed Doronzo Empire block).
-CLUSTER_CAPACITY_RANGE = (8, 56)
-# At TRAVEL_SECS_PER_UNIT=30 and engine speed 1:
-# intra-cluster hops take 10m, nearby neutral-cluster bridges take 30m.
-INTRA_CLUSTER_WEIGHT_RANGE = (20, 20)
-INTER_CLUSTER_WEIGHT_RANGE = (60, 60)
+# The galaxy is a pure graph of nodes + weighted edges; there are no coordinates and no clusters.
+# Each node links to its nearest neighbors in space on the spiral-arm layout, so the graph grows
+# outward from the lowest ids. It is unbounded: new neutral planets are minted on demand.
 
-# The Doronzo Empire is a fixed contiguous block of clusters at the heart of the galaxy,
-# all seeded at startup (the neutral galaxy grows around it). Each holds DORONZO_CLUSTER_SIZE
-# maxed planets, wired like any other cluster.
-DORONZO_CLUSTER_IDS = (0, 1, 2, 3, 4)
-DORONZO_CLUSTER_SIZE = 32
+# The Doronzo Empire is a hostile NPC seeded at startup with DORONZO_PLANET_COUNT maxed planets;
+# they take the lowest node ids, forming the galactic core. Doronzo planets are identified by
+# their owner (the NPC), not by any grouping.
+DORONZO_PLANET_COUNT = 160   # maxed planets owned by the Doronzo Empire NPC
+
+# --- Galaxy map geometry (the layout IS the gameplay) ---
+# A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is
+# assigned to one of GALAXY_ARMS arms; its radius grows as SPACING*sqrt(id) (uniform disk fill)
+# and its angle is the arm's base angle plus GALAXY_SWIRL*sqrt(id), so the arms wind outward from
+# the center into a spiral galaxy with NO overlaps. The lowest ids land in the center, so the
+# Doronzo block is the galactic core. A cartesian jitter gives the arms thickness. Edges connect
+# each node to its nearest neighbors IN SPACE (not by id) and weigh by the drawn distance, so the
+# map a player sees matches the travel graph. These values are MIRRORED in webapp/app-map.js
+# (computeGraphLayout) and MUST stay in sync, or drawn distances stop matching wired edges.
+GALAXY_ARMS = 2              # number of spiral arms (2 = Milky-Way-like)
+GALAXY_SWIRL = 0.2           # how tightly arms wind: angle gains SWIRL*sqrt(id) (~1.5 turns at ~2k nodes)
+GALAXY_DISK_SPACING = 60.0   # radius coefficient: r = SPACING * sqrt(id)
+GALAXY_JITTER = 0.25         # arm thickness as a fraction of the RADIUS (arms widen outward); keep < ~0.5
+
+# Bridge wiring. Each node links to a random 1..MAX of its nearest neighbors in space (total
+# degree is unbounded: incoming links add up). The one-time tools/rewire_galaxy.py rebuilds all
+# edges the same way, plus a minimum spanning tree over the positions for guaranteed connectivity.
+BRIDGE_NEIGHBORS_MIN = 1     # min links a node makes to its spatial neighbors
+BRIDGE_NEIGHBORS_MAX = 4     # max links a node makes to its spatial neighbors
+# At TRAVEL_SECS_PER_UNIT=30, a nearest-neighbor hop (~GALAXY_DISK_SPACING*sqrt(pi)) is ~10 minutes.
+WEIGHT_PER_UNIT = 0.20       # NodeConnection weight per unit of layout distance
+WEIGHT_JITTER = 0.15         # +/- fraction of deterministic per-edge weight variance
+BRIDGE_MIN_WEIGHT = 20       # an edge is never cheaper than one nearest-neighbor hop
 
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
@@ -32,24 +41,26 @@ TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
 CRAFT_COST_PER_BONUS   = 4_000
 CRAFT_RED_PER_BONUS    = 3_600   # red balls for a level-1 module; geometric ×CRAFT_RED_FACTOR per level
 CRAFT_RED_FACTOR       = 1.5     # forge costs grow ×1.5 per module/colored-bonus level
-CRAFT_YELLOW_PER_BONUS = 5_400   # yellow balls for +1 energy bonus; geometric ×CRAFT_RED_FACTOR per level
-CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for +1 combat bonus; geometric ×CRAFT_RED_FACTOR per level
-CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for +1 speed bonus; geometric ×CRAFT_RED_FACTOR per level
-CRAFT_GREEN_PER_BONUS  = 18_225  # green balls for +1 HP-regen bonus; geometric ×CRAFT_RED_FACTOR per level
-MAX_MODULE_TOTAL_BALLS       = 60_000  # max total balls for a normal craft
+CRAFT_YELLOW_PER_BONUS = 5_400   # yellow balls for -1 base module energy cost; geometric xCRAFT_RED_FACTOR per level
+CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for overclock output/strain; geometric xCRAFT_RED_FACTOR per level
+CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for +1 movement speed; geometric xCRAFT_RED_FACTOR per level
+CRAFT_GREEN_PER_BONUS  = 18_225  # green balls for module output amplification; geometric xCRAFT_RED_FACTOR per level
+MAX_MODULE_TOTAL_BALLS       = 80_000  # max total balls for a normal craft
 EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempting high-ball craft
-MAX_MODULE_EXCEPTIONAL_BALLS = 90_000  # absolute cap when attempting exceptional
+MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exceptional
+MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
+MODULE_ORANGE_OVERCLOCK_PER_BONUS = 0.20
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
-COLONIZE_RED_BALL_COST = 3_600   # red balls to colonize a planet = one hour of base production (1/s)
+CLAIM_RED_BALL_COST = 3_600   # red balls to claim a planet = one hour of base production (1/s)
 # --- Ball production/storage (base rate + planet stability) ---
 BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
 BALL_CAPACITY_PER_STABILITY = 100_000
 
 # New players start with a red-ball head start equal to 58 minutes of base production
-# (1/s), so they wait only ~2 minutes to reach COLONIZE_RED_BALL_COST (60 minutes)
-# for their first colonization.
+# (1/s), so they wait only ~2 minutes to reach CLAIM_RED_BALL_COST (60 minutes)
+# for their first claim.
 STARTER_RED_BALL_BONUS = 58 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_480
 
 # --- Ship energy ---
@@ -79,14 +90,3 @@ TG_TEXT_LIMIT = 4_096
 BALL_COLORS = ["red", "yellow", "orange", "blue", "green", "purple"]
 BALL_COLOR_WEIGHTS = [0.35, 0.25, 0.18, 0.12, 0.07, 0.03]
 CAPITAL_BALL_COLOR = "red"
-
-SLOT_BALL_COLOR = {
-    "generator": "yellow",
-    "battery":   "yellow",
-    "weapon":    "orange",
-    "shields":   "orange",
-    "sensors":   "orange",
-    "cloaking":  "orange",
-    "engine":    "blue",
-    "terraform": "green",
-}

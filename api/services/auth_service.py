@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import os
+import random
 import re
 import secrets
 import time
@@ -17,15 +18,16 @@ from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
     ensure_planets_available,
     ensure_starter_planet_pair_available,
-    starter_planet_pair_candidates,
+    grow_and_pick_starter_pair,
+    pick_starter_planet_pair,
 )
 from game.planets import calculate_level, init_planet_timestamps
-from models import Planet, Player, Ship, SpaceNode
+from models import ItemCatalog, Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
 from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
 from api.services.player_service import get_player_by_username
-from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
+from api.services.tutorial_colony_service import reserve_new_player_tutorial_colony
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change_me_in_production")
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
@@ -110,11 +112,45 @@ def verify_token(token: str) -> int:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
 
-def _public_unassigned_planet_count(db) -> int:
-    return db.query(Planet).filter(
-        Planet.owner_id.is_(None),
-        Planet.tutorial_owner_id.is_(None),
-    ).count()
+# Base ship modules every new player starts with, keyed by ship slot. These are shared
+# global catalog rows, so after the very first registration they already exist.
+BASE_MODULES = {
+    "weapon": "Basic Weapon",
+    "shields": "Basic Shields",
+    "engine": "Basic Engine",
+    "sensors": "Basic Sensors",
+    "terraform": "Basic Terraformer",
+    "generator": "Basic Generator",
+    "battery": "Basic Battery",
+}
+
+STARTER_CLIMATE_EXTREMES = (0, 100)
+
+
+def _starter_climate_extreme(value: int | None) -> int:
+    """Keep normal generated planet climate, falling back to a standard extreme."""
+    return value if value in STARTER_CLIMATE_EXTREMES else random.choice(STARTER_CLIMATE_EXTREMES)
+
+
+def _broadcast_galaxy_updated() -> None:
+    """Best-effort SSE nudge so connected clients refresh the galaxy map."""
+    try:
+        from api.sse_bus import broadcast
+        broadcast("galaxy_updated", {})
+    except Exception:
+        pass
+
+
+def _load_base_modules(db) -> dict:
+    """Fetch the base ship modules in a single query, creating any that are missing."""
+    existing = {
+        item.name: item
+        for item in db.query(ItemCatalog).filter(ItemCatalog.name.in_(BASE_MODULES.values())).all()
+    }
+    modules = {}
+    for slot, name in BASE_MODULES.items():
+        modules[slot] = existing.get(name) or get_or_create_base_item(db, name, slot)
+    return modules
 
 
 def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: str, now: int) -> None:
@@ -124,9 +160,10 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
     planet.ball_color = CAPITAL_BALL_COLOR
     init_planet_timestamps(planet, now)
 
-    # Let onboarding teach the full biosphere chain from the ground up.
-    planet.atmosphere = planet.start_atmosphere = 15
-    planet.temperature = planet.start_temperature = 15
+    # Starter capitals follow normal planet generation: each climate axis begins
+    # at an extreme and onboarding teaches tuning inward from there.
+    planet.atmosphere = planet.start_atmosphere = _starter_climate_extreme(planet.atmosphere)
+    planet.temperature = planet.start_temperature = _starter_climate_extreme(planet.temperature)
     planet.level = calculate_level(planet.atmosphere, planet.temperature)
     planet.grass = planet.plants = planet.trees = planet.herbivores = planet.carnivores = 0
     planet.grass_names = []
@@ -137,55 +174,37 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
     clamp_bio_to_level(planet, planet.level)
 
     # Starter red-ball head start (58 minutes of base production) so the first
-    # colonization (COLONIZE_RED_BALL_COST = 60 minutes) is ~2 minutes of waiting away.
+    # claim (CLAIM_RED_BALL_COST = 60 minutes) is ~2 minutes of waiting away.
     store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.stability or 0))
 
 
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     """Assign a capital planet and a starter ship with base modules to a new player."""
-    planets_before = _public_unassigned_planet_count(db)
-    # The galaxy is unbounded: these always succeed (they grow a new cluster if needed),
-    # so there is no "galaxy full" case — they run only for their side effects.
-    ensure_planets_available(db)
-    ensure_starter_planet_pair_available(db)
-    if _public_unassigned_planet_count(db) > planets_before:
-        try:
-            from api.sse_bus import broadcast
-            broadcast("galaxy_updated", {})
-        except Exception:
-            pass
+    # The galaxy is unbounded: these always succeed (they mint fresh planets if needed),
+    # so there is no "galaxy full" case — they run only to keep a free starter pair ready.
+    grew = ensure_planets_available(db)
+    grew = ensure_starter_planet_pair_available(db) or grew
+    if grew:
+        _broadcast_galaxy_updated()
     now = int(time.time())
+    modules = _load_base_modules(db)
 
-    modules = {
-        "weapon_id": get_or_create_base_item(db, "Basic Weapon", "weapon"),
-        "shields_id": get_or_create_base_item(db, "Basic Shields", "shields"),
-        "engine_id": get_or_create_base_item(db, "Basic Engine", "engine"),
-        "sensors_id": get_or_create_base_item(db, "Basic Sensors", "sensors"),
-        "terraform_id": get_or_create_base_item(db, "Basic Terraformer", "terraform"),
-        "generator_id": get_or_create_base_item(db, "Basic Generator", "generator"),
-        "battery_id": get_or_create_base_item(db, "Basic Battery", "battery"),
-    }
-    planet = None
-    for capital, tutorial_colony in starter_planet_pair_candidates(db):
-        tutorial_reserved = ensure_tutorial_colony_planet(
-            db,
-            player,
-            capital=capital,
-            engine_module=modules["engine_id"],
-            now=now,
-            reserved_colony=tutorial_colony,
-        )
-        if tutorial_reserved is None:
-            continue
-        _prepare_starter_capital(db, player, capital, planet_name, now)
-        planet = capital
-        break
+    # Claim two free planets: one becomes the capital, the other the private tutorial colony.
+    # pick_* locks only those two rows; if a concurrent registration grabbed every free pair,
+    # grow a fresh one (created in this session, no contention).
+    pair = pick_starter_planet_pair(db)
+    if pair is None:
+        pair = grow_and_pick_starter_pair(db)
+        _broadcast_galaxy_updated()
+    capital, colony = pair
 
-    if planet is None:
+    if reserve_new_player_tutorial_colony(db, player, capital, colony, modules["engine"], now) is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not provision a starter planet",
         )
+    _prepare_starter_capital(db, player, capital, planet_name, now)
+
     ship = Ship(
         owner_id=player.id,
         name=f"{player.username}'s Ship",
@@ -193,15 +212,15 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         hold=10000,
         hull=1000,
         hp=1000,
-        current_node_id=planet.node_id,
-        weapon_id=modules["weapon_id"].id,
-        shields_id=modules["shields_id"].id,
-        engine_id=modules["engine_id"].id,
-        sensors_id=modules["sensors_id"].id,
-        terraform_id=modules["terraform_id"].id,
-        generator_id=modules["generator_id"].id,
-        battery_id=modules["battery_id"].id,
-        energy=battery_capacity(modules["battery_id"]),
+        current_node_id=capital.node_id,
+        weapon_id=modules["weapon"].id,
+        shields_id=modules["shields"].id,
+        engine_id=modules["engine"].id,
+        sensors_id=modules["sensors"].id,
+        terraform_id=modules["terraform"].id,
+        generator_id=modules["generator"].id,
+        battery_id=modules["battery"].id,
+        energy=battery_capacity(modules["battery"]),
         last_energy_check=now,
     )
     db.add(ship)

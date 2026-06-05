@@ -12,8 +12,6 @@ import {
 } from './app-core.js';
 
 
-const _SLOT_BALL_COLOR = { generator: 'yellow', battery: 'yellow', weapon: 'orange', shields: 'orange', sensors: 'orange', cloaking: 'orange', engine: 'blue', terraform: 'green' };
-
 function _fmt(n) { return fmtNumber(n); }
 function _cost(n, color = 'red') { return `<span class="action-cost">(${_fmt(n)} ${ballColorSwatch(color, 'cost-ball')})</span>`; }
 function _costEta(n, have, rate, color = 'red') {
@@ -160,19 +158,35 @@ async function refreshOrbitPlanetInventoryState() {
   }
 }
 
-function shipCombatDiagnostics(s) {
-  // Power state and effective attack/defense are computed by the server
-  // (game/economy.py) and shipped in the payload, so the UI cannot drift from
-  // what combat actually uses — notably the orange-bonus terms a client-side
-  // weapon.bonus/shields.bonus recompute would miss.
+function shipModuleDiagnostics(s) {
+  // Effective values are computed by the server (game/economy.py) and shipped in
+  // the payload, so the UI cannot drift from travel, power, scanning, or combat rules.
   return {
     powered: !!s.powered,
     effectiveAtk: s.effective_attack ?? 0,
     effectiveDef: s.effective_defense ?? 0,
+    engineSpeed: s.engine_speed ?? 0,
+    effectiveSensors: s.effective_sensors ?? 0,
+    effectiveCloaking: s.effective_cloaking ?? 0,
+    effectiveTerraform: s.effective_terraform ?? 0,
+    batteryCapacity: s.battery_capacity ?? 0,
     generatorProduction: s.generator_production ?? 0,
-    totalConsumption: s.energy_consumption_idle ?? 0,
+    idleConsumption: s.energy_consumption_idle ?? 0,
+    movingConsumption: s.energy_consumption_moving ?? 0,
   };
 }
+
+const MODULE_SLOT_ORDER = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
+const MODULE_SLOT_LABELS = {
+  generator: 'Generator',
+  battery: 'Battery',
+  engine: 'Engine',
+  terraform: 'Terraformer',
+  weapon: 'Weapon',
+  shields: 'Shields',
+  sensors: 'Sensors',
+  cloaking: 'Cloaking',
+};
 
 register('ship', async () => {
   await withScreen(async () => {
@@ -191,12 +205,10 @@ register('ship', async () => {
     const orbitPlanet = await getShipOrbitPlanet(s);
 
     const shipBalls = ballQty(holdItems, 'red');
-    const ballsByColor = { red: shipBalls, yellow: ballQty(holdItems, 'yellow'), orange: ballQty(holdItems, 'orange'), blue: ballQty(holdItems, 'blue'), green: ballQty(holdItems, 'green'), purple: ballQty(holdItems, 'purple') };
     const capital = S.planets.find(p => p.is_capital && p.owner_id === S.player?.id)
                  || S.planets.find(p => p.owner_id === S.player?.id);
     const prodRate = capital ? (Number(capital.stability || 0) + 1) : 1;
     S.shipBalls = shipBalls;
-    S.shipBallsByColor = ballsByColor;
     S.prodRate = prodRate;
     S.shipHoldUsed = holdUsed;
     S.shipHoldSummary = holdSummary;
@@ -209,7 +221,7 @@ register('ship', async () => {
 
       <div class="section" id="ship-modules">
         <div class="card-title secondary-title">INSTALLED MODULES</div>
-        ${renderShipModules(s, ballsByColor, prodRate)}
+        ${renderShipModules(s)}
       </div>
 
 
@@ -235,7 +247,8 @@ function applyShipSSEUpdate() {
     startVitalsTimer(s);
   }
   if (modulesEl) {
-    modulesEl.innerHTML = `<div class="card-title secondary-title">INSTALLED MODULES</div>${renderShipModules(s, S.shipBallsByColor ?? {}, S.prodRate ?? 1)}`;
+    closeModuleBonusModal();
+    modulesEl.innerHTML = `<div class="card-title secondary-title">INSTALLED MODULES</div>${renderShipModules(s)}`;
     wireModuleButtons(modulesEl);
   }
 }
@@ -314,30 +327,16 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
     </div>`;
 }
 
-function renderShipModules(s, ballsByColor = {}, prodRate = 1) {
-  const combat = shipCombatDiagnostics(s);
-  const combatSummary = `
-    <div class="combat-summary">
-      <div><span>Attack</span><strong>${combat.effectiveAtk}</strong></div>
-      <div><span>Defense</span><strong>${combat.effectiveDef}</strong></div>
-    </div>`;
-  const modules = [
-    ['Generator',  'generator', s.generator],
-    ['Battery',    'battery',   s.battery],
-    ['Engine',     'engine',    s.engine],
-    ['Terraformer','terraform', s.terraform],
-    ['Weapon',     'weapon',    s.weapon],
-    ['Shields',    'shields',   s.shields],
-    ['Sensors',    'sensors',   s.sensors],
-    ['Cloaking',   'cloaking',  s.cloaking],
-  ];
-  return combatSummary + `<div class="module-grid">${modules.map(([label, slot, item]) => moduleRow(label, slot, item, ballsByColor, prodRate, s, combat)).join('')}</div>`;
+function renderShipModules(s) {
+  const stats = shipModuleDiagnostics(s);
+  const modules = MODULE_SLOT_ORDER.map(slot => [MODULE_SLOT_LABELS[slot], slot, s[slot]]);
+  return `<div class="module-grid">${modules.map(([label, slot, item]) => moduleRow(label, slot, item, s, stats)).join('')}</div>`;
 }
 
 
-function moduleStatusChip(slot, item, s, combat) {
+function moduleStatusChip(slot, item, s, stats) {
   if (!item) return '';
-  const { powered } = combat;
+  const { powered } = stats;
 
   const active = slot === 'generator' || slot === 'battery' || powered;
   const label = active ? 'POWERED' : 'UNPOWERED';
@@ -355,11 +354,9 @@ function moduleDisplayName(item) {
 }
 
 
-function moduleRow(label, slot, item, ballsByColor = {}, prodRate = 1, s = null, combat = null) {
+function moduleRow(label, slot, item, s = null, stats = null) {
   const icon = moduleIcon(slot);
-  const powerChip = (s && combat) ? moduleStatusChip(slot, item, s, combat) : '';
-  const color = _SLOT_BALL_COLOR[slot] || 'red';
-  const have = ballsByColor[color] ?? 0;
+  const powerChip = (s && stats) ? moduleStatusChip(slot, item, s, stats) : '';
   if (!item) {
     return `<div class="module-card module-empty">
       <div class="module-head">
@@ -368,20 +365,125 @@ function moduleRow(label, slot, item, ballsByColor = {}, prodRate = 1, s = null,
       <div class="module-name"><span>Not installed</span></div>
     </div>`;
   }
-  const colorChips = [
-    ['yellow', item.bonus_yellow], ['orange', item.bonus_orange],
-    ['blue', item.bonus_blue], ['green', item.bonus_green],
-  ].filter(([, v]) => v > 0)
-   .map(([c, v]) => `<span class="chip module-color-bonus">${ballColorSwatch(c, 'cost-ball')}×${fmtNumber(v)}</span>`)
-   .join('');
   const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
-  return `<div class="module-card module-card-compact">
+  return `<div class="module-card module-card-compact" data-module-slot="${esc(slot)}" role="button" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
-      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}${colorChips}</span>
+      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}</span>
     </div>
     <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button></div>
   </div>`;
+}
+
+function modulePrimaryEffect(slot, stats) {
+  return {
+    generator: { label: 'Generation', value: `${fmtNumber(stats.generatorProduction)}/s` },
+    battery: { label: 'Capacity', value: fmtNumber(stats.batteryCapacity) },
+    engine: { label: 'Ship speed', value: fmtNumber(stats.engineSpeed) },
+    terraform: { label: 'Terraform', value: fmtNumber(stats.effectiveTerraform) },
+    weapon: { label: 'Attack', value: fmtNumber(stats.effectiveAtk) },
+    shields: { label: 'Defense', value: fmtNumber(stats.effectiveDef) },
+    sensors: { label: 'Sensors', value: fmtNumber(stats.effectiveSensors) },
+    cloaking: { label: 'Cloak', value: fmtNumber(stats.effectiveCloaking) },
+  }[slot] || { label: 'Output', value: '0' };
+}
+
+function moduleBonusRows(slot, item, stats) {
+  const yellow = Math.max(0, Number(item.bonus_yellow || 0));
+  const orange = Math.max(0, Number(item.bonus_orange || 0));
+  const blue = Math.max(0, Number(item.bonus_blue || 0));
+  const green = Math.max(0, Number(item.bonus_green || 0));
+  const greenPct = Math.round(green * (GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS || 0) * 100);
+  const orangePct = Math.round(orange * (GAME.MODULE_ORANGE_OVERCLOCK_PER_BONUS || 0) * 100);
+  const rows = [
+    { ...modulePrimaryEffect(slot, stats), tone: 'primary' },
+    { labelHtml: `${ballColorSwatch('red', 'cost-ball')} Base`, value: `+${fmtNumber(item.bonus || 0)}` },
+  ];
+
+  if (yellow > 0) rows.push({ labelHtml: `${ballColorSwatch('yellow', 'cost-ball')} Efficiency`, value: `-${fmtNumber(yellow)} energy` });
+  if (green > 0) rows.push({ labelHtml: `${ballColorSwatch('green', 'cost-ball')} Amplifier`, value: `+${fmtNumber(greenPct)}% output` });
+  if (orange > 0) rows.push({ labelHtml: `${ballColorSwatch('orange', 'cost-ball')} Overclock`, value: `+${fmtNumber(orangePct)}% output, +${fmtNumber(orange)} strain` });
+  if (blue > 0) rows.push({ labelHtml: `${ballColorSwatch('blue', 'cost-ball')} Speed`, value: `+${fmtNumber(blue)} movement` });
+  if (item.exceptional) rows.push({ label: 'Quality', value: 'Exceptional' });
+
+  return rows;
+}
+
+function moduleBonusRow(row) {
+  return `<div class="attack-preview-stat"><span>${row.labelHtml || esc(row.label)}</span><strong>${esc(row.value)}</strong></div>`;
+}
+
+function renderModuleBonusModal(slot, item, stats) {
+  return `
+    <div class="attack-preview-panel">
+      <div class="attack-preview-target">
+        <div class="module-name"><span>${esc(moduleDisplayName(item))}</span></div>
+      </div>
+      ${moduleBonusRows(slot, item, stats).map(moduleBonusRow).join('')}
+    </div>`;
+}
+
+function ensureModuleBonusModal() {
+  let modal = el('module-bonus-modal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'module-bonus-modal';
+  modal.className = 'rts-modal attack-preview-modal';
+  modal.setAttribute('aria-hidden', 'true');
+  modal.innerHTML = `
+    <div class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="module-bonus-title">
+      <div class="rts-modal-header">
+        <div id="module-bonus-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">MODULE</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon rts-modal-close" id="module-bonus-close" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
+      <div id="module-bonus-body" class="rts-modal-body"></div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openModuleBonusModal(slot) {
+  const s = S.ship;
+  const item = s?.[slot];
+  if (!s || !item) return;
+
+  const stats = shipModuleDiagnostics(s);
+  const modal = ensureModuleBonusModal();
+  const titleEl = el('module-bonus-title')?.querySelector('.rts-modal-title-text');
+  const bodyEl = el('module-bonus-body');
+  const closeBtn = el('module-bonus-close');
+  if (!bodyEl || !closeBtn) return;
+
+  const label = MODULE_SLOT_LABELS[slot] || slot;
+  if (titleEl) titleEl.textContent = label;
+  bodyEl.innerHTML = renderModuleBonusModal(slot, item, stats);
+
+  closeBtn.onclick = closeModuleBonusModal;
+  modal.onclick = ev => {
+    if (ev.target === modal) closeModuleBonusModal();
+  };
+  document.removeEventListener('keydown', onModuleBonusModalKeydown);
+  document.addEventListener('keydown', onModuleBonusModalKeydown);
+
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeModuleBonusModal() {
+  const modal = el('module-bonus-modal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
+  modal.onclick = null;
+  document.removeEventListener('keydown', onModuleBonusModalKeydown);
+}
+
+function onModuleBonusModalKeydown(ev) {
+  if (ev.key === 'Escape') closeModuleBonusModal();
 }
 
 function moduleIcon(slot) {
@@ -534,9 +636,25 @@ function closeShipHoldModal() {
 
 
 function wireModuleButtons(container) {
+  container.querySelectorAll('[data-module-slot]').forEach(card => {
+    card.onclick = ev => {
+      if (ev.target.closest('[data-unequip-slot]')) return;
+      openModuleBonusModal(card.dataset.moduleSlot);
+    };
+    card.onkeydown = ev => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      openModuleBonusModal(card.dataset.moduleSlot);
+    };
+  });
+
   container.querySelectorAll('[data-unequip-slot]').forEach(b => {
-    b.onclick = () => shipAction('POST', `/ships/${S.ship.id}/equip`, { slot: b.dataset.unequipSlot },
-      r => `${r.item_name} unequipped`);
+    b.onclick = ev => {
+      ev.stopPropagation();
+      closeModuleBonusModal();
+      shipAction('POST', `/ships/${S.ship.id}/equip`, { slot: b.dataset.unequipSlot },
+        r => `${r.item_name} unequipped`);
+    };
   });
 }
 

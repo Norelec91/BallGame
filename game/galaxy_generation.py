@@ -1,25 +1,19 @@
 """On-demand procedural galaxy generation.
 
-The galaxy is a pure graph: nodes joined by weighted edges, with no coordinates.
-Each node carries a `cluster` group id. Edges inside a cluster are cheap (fast
-travel); bridges between clusters are expensive (slow travel). The visual map
-layout is computed from the edges on the client, not from stored positions.
+The galaxy is a pure graph: nodes joined by weighted edges, with no coordinates and no clusters.
+Each new node links to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbors IN SPACE on the
+spiral-arm disk (always including the single nearest, so it joins the connected graph), and the
+edge weights scale with the drawn distance (game/galaxy_layout.py), so the map a player sees
+matches the travel graph. New neutral planets are minted on demand; ids grow outward.
 
-Two kinds of clusters exist:
-  - Neutral clusters: home to the unclaimed planets players colonize. The galaxy
-    grows new neutral clusters on demand; each has a soft capacity (~32 planets)
-    and a new cluster opens only once the existing ones are full.
-  - Doronzo clusters (the fixed ids in DORONZO_CLUSTER_IDS): the domain of the
-    Doronzo Empire, a hostile NPC whose planets are all at maximum level. They form a
-    contiguous block at the heart of the galaxy, seeded at startup and wired like any
-    other cluster.
+The Doronzo Empire is a hostile NPC seeded at startup with DORONZO_PLANET_COUNT maxed planets;
+they take the lowest node ids and form the galactic core. Doronzo planets are identified by their
+owner (the NPC), not by any grouping.
 """
 
 import logging
 import random
 import time
-
-from sqlalchemy import func
 
 from models import NodeConnection, Planet, Player, SpaceNode
 
@@ -27,25 +21,17 @@ from .biology import sync_names
 from .constants import (
     BALL_COLORS,
     BALL_COLOR_WEIGHTS,
-    CLUSTER_CAPACITY_RANGE,
-    DORONZO_CLUSTER_IDS,
-    DORONZO_CLUSTER_SIZE,
-    GRAPH_CONNECTIONS_PER_NODE,
-    INTER_CLUSTER_WEIGHT_RANGE,
-    INTRA_CLUSTER_WEIGHT_RANGE,
+    BRIDGE_NEIGHBORS_MAX,
+    BRIDGE_NEIGHBORS_MIN,
+    DORONZO_PLANET_COUNT,
     MAX_PLANET_LEVEL,
 )
+from .galaxy_layout import edge_weight, nearest_nodes, node_positions
 from .planets import calculate_level
 
 logger = logging.getLogger(__name__)
 
 DORONZO_EMPIRE_USERNAME = "Impero Doronzo"
-DORONZO_PLANET_COUNT = len(DORONZO_CLUSTER_IDS) * DORONZO_CLUSTER_SIZE
-
-
-def is_doronzo_cluster(cluster: int) -> bool:
-    """True if the cluster id belongs to the Doronzo Empire."""
-    return cluster in DORONZO_CLUSTER_IDS
 
 
 def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
@@ -56,65 +42,25 @@ def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
     db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, weight)))
 
 
-def _neutral_cluster_capacity(cluster: int) -> int:
-    """A neutral cluster's soft capacity: deterministic per id, averaging ~32 planets."""
-    return random.Random(cluster).randint(*CLUSTER_CAPACITY_RANGE)
-
-
-def _neutral_node_counts(db) -> dict[int, int]:
-    """Node count per existing neutral cluster (Doronzo clusters excluded)."""
-    rows = (
-        db.query(SpaceNode.cluster, func.count(SpaceNode.id))
-        .filter(SpaceNode.cluster >= 0)
-        .group_by(SpaceNode.cluster)
-        .all()
-    )
-    return {c: n for c, n in rows if not is_doronzo_cluster(c)}
-
-
-def _pick_neutral_cluster(db) -> int:
-    """Pick a neutral cluster to grow into, filling existing clusters up to their soft
-    capacity before opening a new one. Returns a fresh cluster id when all are full."""
-    counts = _neutral_node_counts(db)
-    with_room = [
-        (n, c) for c, n in counts.items() if n < _neutral_cluster_capacity(c)
-    ]
-    if with_room:
-        # Pack the fullest cluster that still has room, so clusters stay dense.
-        return max(with_room)[1]
-    # All clusters full (or none yet): open the smallest unused neutral id.
-    used = set(counts) | set(DORONZO_CLUSTER_IDS)
-    cid = 0
-    while cid in used:
-        cid += 1
-    return cid
-
-
 def _wire_new_node(db, node: SpaceNode) -> None:
-    """Connect a freshly created node into its cluster (cheap edges); if it is the
-    first node of its cluster, bridge it into the rest of the graph (costly edge)."""
-    peers = [
-        r[0] for r in db.query(SpaceNode.id)
-        .filter(SpaceNode.cluster == node.cluster, SpaceNode.id != node.id)
-        .all()
-    ]
-    if peers:
-        for pid in random.sample(peers, min(GRAPH_CONNECTIONS_PER_NODE, len(peers))):
-            _add_edge(db, node.id, pid, random.randint(*INTRA_CLUSTER_WEIGHT_RANGE))
-        return
-    # First node of this cluster: bridge to any existing node so it stays reachable.
-    other = db.query(SpaceNode.id).filter(SpaceNode.id != node.id).first()
-    if other is not None:
-        _add_edge(db, node.id, other[0], random.randint(*INTER_CLUSTER_WEIGHT_RANGE))
+    """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbors
+    IN SPACE, always including the single nearest so the node joins the connected graph. Edge
+    weights scale with the drawn distance, so the map matches the travel graph."""
+    existing = [r[0] for r in db.query(SpaceNode.id).filter(SpaceNode.id != node.id).all()]
+    if not existing:
+        return  # very first node of the galaxy: nothing to link to yet
+    pos = node_positions([node.id, *existing])
+    candidates = nearest_nodes(pos, node.id, BRIDGE_NEIGHBORS_MAX, candidates=existing)
+    k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(candidates)))
+    peers = candidates[:k]  # sorted nearest-first, so peers always includes the nearest node
+    for pid in peers:
+        _add_edge(db, node.id, pid, edge_weight(pos[node.id], pos[pid], node.id, pid))
 
 
-def generate_planet(db, cluster: int = None) -> Planet:
-    """Generate a new unclaimed planet in a neutral cluster and wire it into the graph."""
+def generate_planet(db) -> Planet:
+    """Generate a new unclaimed neutral planet and wire it into the graph."""
     now = int(time.time())
-    if cluster is None:
-        cluster = _pick_neutral_cluster(db)
-
-    node = SpaceNode(type="planet", cluster=cluster, name="")
+    node = SpaceNode(type="planet", name="")
     db.add(node)
     db.flush()
 
@@ -149,12 +95,13 @@ def generate_planet(db, cluster: int = None) -> Planet:
     db.add(planet)
     db.flush()
     _wire_new_node(db, node)
-    logger.info("Generated planet in cluster %d (node %d)", cluster, node.id)
+    logger.info("Generated planet (node %d)", node.id)
     return planet
 
 
 def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
-    """Generate planets until at least min_unassigned are unclaimed. Returns False if no planets exist."""
+    """Generate planets until at least min_unassigned are unclaimed.
+    Returns True if it generated at least one planet."""
     if db is None:
         from database import get_db
         with get_db() as owned_db:
@@ -163,48 +110,37 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
         Planet.owner_id.is_(None),
         Planet.tutorial_owner_id.is_(None),
     ).count()
+    created = False
     while count < min_unassigned:
         generate_planet(db)
         count += 1
-    return count > 0
+        created = True
+    return created
 
 
-def _public_unassigned_counts_by_neutral_cluster(db) -> dict[int, int]:
-    """Public unclaimed planets per neutral cluster (clusters with none are omitted)."""
-    rows = (
-        db.query(SpaceNode.cluster, func.count(Planet.id))
-        .join(Planet, Planet.node_id == SpaceNode.id)
-        .filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-            SpaceNode.cluster >= 0,
-        )
-        .group_by(SpaceNode.cluster)
-        .all()
-    )
-    return {c: n for c, n in rows if not is_doronzo_cluster(c)}
+def _public_unassigned_count(db) -> int:
+    """Number of public unclaimed planets available to hand out at registration."""
+    return db.query(Planet).filter(
+        Planet.owner_id.is_(None),
+        Planet.tutorial_owner_id.is_(None),
+    ).count()
 
 
 def ensure_starter_planet_pair_available(db=None) -> bool:
-    """Ensure at least one neutral cluster has two public planets for registration."""
+    """Ensure at least two public unclaimed planets exist for registration (capital + tutorial
+    colony). Returns True if it generated at least one planet."""
     if db is None:
         from database import get_db
         with get_db() as owned_db:
             return ensure_starter_planet_pair_available(owned_db)
 
-    free_counts = _public_unassigned_counts_by_neutral_cluster(db)
-    if any(count >= 2 for count in free_counts.values()):
-        return True
-
-    # Top up a single cluster to a full pair, preferring one that already holds a free
-    # planet (least work); otherwise grow into a cluster that still has room.
-    if free_counts:
-        cluster = max(free_counts, key=lambda cid: (free_counts[cid], cid))
-    else:
-        cluster = _pick_neutral_cluster(db)
-    for _ in range(2 - free_counts.get(cluster, 0)):
-        generate_planet(db, cluster=cluster)
-    return True
+    free = _public_unassigned_count(db)
+    created = False
+    while free < 2:
+        generate_planet(db)
+        free += 1
+        created = True
+    return created
 
 
 def _maxed_bio_names(prefix: str) -> list[str]:
@@ -246,31 +182,20 @@ def _make_maxed_planet(node_id: int, owner_id: int, now: int) -> Planet:
 
 
 def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
-    """Fill each fixed Doronzo cluster up to DORONZO_CLUSTER_SIZE maxed planets, wiring
-    them with cheap intra-cluster edges and (for each cluster's first node) a normal
-    inter-cluster bridge into the rest of the graph. Idempotent: only missing planets are
-    created. Returns the number of planets added."""
+    """Create maxed planets owned by the Doronzo NPC up to DORONZO_PLANET_COUNT, wiring each new
+    node to its nearest neighbors in space like any other node (seeded first at startup, so they
+    take the lowest ids and form the dense galactic core). Idempotent: only the missing planets
+    are created. Returns the number of planets added."""
+    existing = db.query(Planet).filter(Planet.owner_id == npc.id).count()
     added = 0
-    for cid in DORONZO_CLUSTER_IDS:
-        members = [
-            r[0] for r in db.query(SpaceNode.id).filter(SpaceNode.cluster == cid).all()
-        ]
-        while len(members) < DORONZO_CLUSTER_SIZE:
-            node = SpaceNode(type="planet", cluster=cid, name="")
-            db.add(node)
-            db.flush()
-            db.add(_make_maxed_planet(node.id, npc.id, now))
-            if members:
-                for pid in random.sample(members, min(GRAPH_CONNECTIONS_PER_NODE, len(members))):
-                    _add_edge(db, node.id, pid, random.randint(*INTRA_CLUSTER_WEIGHT_RANGE))
-            else:
-                # First node of this cluster: bridge into the rest of the graph so the
-                # cluster stays reachable, like any other cluster.
-                other = db.query(SpaceNode.id).filter(SpaceNode.id != node.id).first()
-                if other is not None:
-                    _add_edge(db, node.id, other[0], random.randint(*INTER_CLUSTER_WEIGHT_RANGE))
-            members.append(node.id)
-            added += 1
+    for _ in range(DORONZO_PLANET_COUNT - existing):
+        node = SpaceNode(type="planet", name="")
+        db.add(node)
+        db.flush()
+        db.add(_make_maxed_planet(node.id, npc.id, now))
+        db.flush()
+        _wire_new_node(db, node)
+        added += 1
     return added
 
 
@@ -310,33 +235,37 @@ def pick_unassigned_planet(db) -> "Planet | None":
     return random.choice(candidates) if candidates else None
 
 
-def starter_planet_pair_candidates(db) -> "list[tuple[Planet, Planet]]":
-    """Return one public unclaimed starter pair for each neutral cluster that has room.
+def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
+    """Lock and return two public unclaimed planets for registration.
 
-    Registration consumes a double slot: one planet becomes the capital, the other
-    is reserved as that player's private tutorial colony.
+    Registration consumes a double slot: one planet becomes the capital, the other is
+    reserved as that player's private tutorial colony. Only the two returned planets are
+    locked (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the
+    whole free-planet set.
     """
-    rows = (
-        db.query(Planet, SpaceNode.cluster)
-        .join(SpaceNode, Planet.node_id == SpaceNode.id)
+    planets = (
+        db.query(Planet)
         .filter(
             Planet.owner_id.is_(None),
             Planet.tutorial_owner_id.is_(None),
-            SpaceNode.cluster >= 0,
-            SpaceNode.cluster.notin_(DORONZO_CLUSTER_IDS),
         )
-        .with_for_update()
+        .with_for_update(skip_locked=True)
+        .limit(2)
         .all()
     )
-    by_cluster: dict[int, list[Planet]] = {}
-    for planet, cluster in rows:
-        by_cluster.setdefault(cluster, []).append(planet)
-    clusters = [planets for planets in by_cluster.values() if len(planets) >= 2]
-    random.shuffle(clusters)
-    return [tuple(random.sample(planets, 2)) for planets in clusters]
+    if len(planets) >= 2:
+        random.shuffle(planets)
+        return planets[0], planets[1]
+    return None
 
 
-def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
-    """Return a starter pair from the first neutral cluster that has a double slot."""
-    candidates = starter_planet_pair_candidates(db)
-    return candidates[0] if candidates else None
+def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
+    """Generate a fresh public starter pair and return it.
+
+    Fallback for when pick_starter_planet_pair finds nothing free (every existing pair was
+    locked by a concurrent registration): both planets are created in this session, so they
+    are immediately usable without contending for row locks.
+    """
+    first = generate_planet(db)
+    second = generate_planet(db)
+    return first, second

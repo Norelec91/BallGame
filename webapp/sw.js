@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'ballgame-v13';
+const CACHE = 'ballgame-v16';
 
 const STATIC = [
   '/',
@@ -19,6 +19,8 @@ const STATIC = [
   '/vendor/cloud.png',
   '/firebase-sw-config.js',
   '/server-config.js',
+  '/sounds/Doronzo.mp3',
+  '/sounds/music.mp3',
 ];
 
 // Firebase compat scripts for background FCM messages.

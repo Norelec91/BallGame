@@ -20,6 +20,7 @@ const S = {
   missionObjective: null,
   missionTargetPlanet: null,
   pendingOnboardingModalObjective: null,
+  pendingOnboardingModalRoute: null,
   onboardingModalGestureArmed: false,
   firstVoyageTargetNodeId: null,
   lastOnboardingStep: null,
@@ -45,7 +46,7 @@ const S = {
 const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
 const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
 const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
-const FIRST_OBJECTIVE_LOAD_TARGET = 3600;  // matches COLONIZE_RED_BALL_COST: load the harvest needed to claim the colony
+const FIRST_OBJECTIVE_LOAD_TARGET = 3600;  // matches CLAIM_RED_BALL_COST: load the harvest needed to claim the colony
 const FIRST_OBJECTIVE_CLIMATE_TARGET_LEVEL = 1;
 const FIRST_OBJECTIVE_BIO_TARGET_LEVEL = 1;
 const FIRST_OBJECTIVE_CLIMATE_RANGES = {
@@ -75,7 +76,7 @@ const PLAYER_COLORS = ['#1c4fd8','#d81c1c','#1ca832','#d8b41c','#0a7a96','#8c1cd
 const GAME = {
   TERRAFORM_ENERGY_COST: 10,
   BIO_ENERGY_COST: 100,
-  COLONIZE_RED_BALL_COST: 3_600,
+  CLAIM_RED_BALL_COST: 3_600,
   CRAFT_RED_PER_BONUS: 3_600,
   CRAFT_RED_FACTOR: 1.5,
   CRAFT_YELLOW_PER_BONUS: 5_400,
@@ -83,9 +84,11 @@ const GAME = {
   CRAFT_BLUE_PER_BONUS: 12_150,
   CRAFT_GREEN_PER_BONUS: 18_225,
   MAX_MODULE_BONUS: 6,
-  MAX_MODULE_TOTAL_BALLS: 60_000,
-  MAX_MODULE_EXCEPTIONAL_BALLS: 90_000,
+  MAX_MODULE_TOTAL_BALLS: 80_000,
+  MAX_MODULE_EXCEPTIONAL_BALLS: 140_000,
   EXCEPTIONAL_CHANCE: 0.20,
+  MODULE_GREEN_MULTIPLIER_PER_BONUS: 0.15,
+  MODULE_ORANGE_OVERCLOCK_PER_BONUS: 0.20,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
 };
@@ -161,6 +164,11 @@ const UI_SOUND_FILES = {
   conquest: 'ui_conquest_confirm.wav',
 };
 const _soundCache = {};
+let _ambientMusic = null;
+let _onboardingIntroAudio = null;
+let _onboardingIntroTried = false;
+let _musicResumeAfterFocus = false;
+let _musicUnlockArmed = false;
 function _soundUrl(file) {
   return new URL(`./sounds/${file}`, import.meta.url).href;
 }
@@ -183,10 +191,112 @@ function playUiSound(name = 'click') {
     a.play().catch(() => {});
   } catch (_) {}
 }
-function playMusic(name = 'ambient') {
-  if (!S.musicEnabled) return;
-  // Reserved hook for future background music.
+function _gameHasAudioFocus() {
+  return document.visibilityState !== 'hidden' && document.hasFocus();
 }
+function _pauseMusic(reset = false) {
+  [_ambientMusic, _onboardingIntroAudio].forEach(audio => {
+    if (!audio) return;
+    try {
+      audio.pause();
+      if (reset) audio.currentTime = 0;
+    } catch (_) {}
+  });
+}
+function _armMusicUnlockRetry() {
+  if (_musicUnlockArmed) return;
+  _musicUnlockArmed = true;
+  const retry = () => {
+    document.removeEventListener('pointerdown', retry, true);
+    document.removeEventListener('touchstart', retry, true);
+    document.removeEventListener('keydown', retry, true);
+    _musicUnlockArmed = false;
+    if (S.musicEnabled && _gameHasAudioFocus()) startGameMusic();
+  };
+  document.addEventListener('pointerdown', retry, { once: true, capture: true });
+  document.addEventListener('touchstart', retry, { once: true, capture: true });
+  document.addEventListener('keydown', retry, { once: true, capture: true });
+}
+function _handleMusicPlayBlocked() {
+  if (!S.musicEnabled || !_gameHasAudioFocus()) return;
+  _armMusicUnlockRetry();
+}
+function _playMusicAudio(audio) {
+  if (!_gameHasAudioFocus()) {
+    _musicResumeAfterFocus = true;
+    _pauseMusic(false);
+    return;
+  }
+  audio.play().catch(_handleMusicPlayBlocked);
+}
+function playMusic(name = 'ambient') {
+  if (!S.musicEnabled) {
+    stopMusic();
+    return;
+  }
+  if (name !== 'ambient') return;
+  if (!_gameHasAudioFocus()) {
+    _musicResumeAfterFocus = true;
+    _pauseMusic(false);
+    return;
+  }
+  try {
+    if (!_ambientMusic) {
+      _ambientMusic = new Audio(_soundUrl('music.mp3'));
+      _ambientMusic.preload = 'auto';
+      _ambientMusic.loop = true;
+      _ambientMusic.volume = 0.42;
+    }
+    if (_ambientMusic.paused) _playMusicAudio(_ambientMusic);
+  } catch (_) {}
+}
+function stopMusic() {
+  _musicResumeAfterFocus = false;
+  _pauseMusic(true);
+}
+function _onboardingIntroKey() {
+  return S.player?.id ? `onboardingIntroPlayed:${S.player.id}` : null;
+}
+function _shouldPlayOnboardingIntro() {
+  const key = _onboardingIntroKey();
+  return !!(S.player && onboardingStep() && key && !localStorage.getItem(key));
+}
+function startGameMusic() {
+  if (!S.musicEnabled) {
+    stopMusic();
+    return;
+  }
+  if (!_gameHasAudioFocus()) {
+    _musicResumeAfterFocus = true;
+    _pauseMusic(false);
+    return;
+  }
+  if (_onboardingIntroAudio && !_onboardingIntroAudio.paused && !_onboardingIntroAudio.ended) return;
+  if (_shouldPlayOnboardingIntro()) {
+    maybePlayOnboardingIntro();
+    return;
+  }
+  playMusic();
+}
+function handleMusicFocusChange() {
+  if (!S.musicEnabled) return;
+  if (!_gameHasAudioFocus()) {
+    const playing = [_ambientMusic, _onboardingIntroAudio]
+      .some(audio => audio && !audio.paused && !audio.ended);
+    if (playing) _musicResumeAfterFocus = true;
+    _pauseMusic(false);
+    return;
+  }
+  if (_musicResumeAfterFocus) {
+    _musicResumeAfterFocus = false;
+    startGameMusic();
+  }
+}
+document.addEventListener('visibilitychange', handleMusicFocusChange);
+window.addEventListener('blur', handleMusicFocusChange);
+window.addEventListener('focus', () => setTimeout(handleMusicFocusChange, 0));
+window.addEventListener('pagehide', handleMusicFocusChange);
+window.addEventListener('pageshow', () => setTimeout(handleMusicFocusChange, 0));
 function updateSoundButton() {
   const btn = el('sound-menu-btn');
   if (!btn) return;
@@ -213,6 +323,11 @@ function toggleMusic() {
   S.musicEnabled = !S.musicEnabled;
   localStorage.setItem('music_enabled', S.musicEnabled ? '1' : '0');
   updateMusicButton();
+  if (S.musicEnabled) {
+    _onboardingIntroTried = false;
+    startGameMusic();
+  }
+  else stopMusic();
   playUiSound('confirm');
 }
 
@@ -474,7 +589,71 @@ async function withScreen(fn) {
     main().innerHTML = alert_('err', errorMessage(e));
   }
 }
-function playerColor(ownerId) { return PLAYER_COLORS[ownerId % PLAYER_COLORS.length]; }
+// Player colors: deterministic and perceptually spaced via OKLCH (perceptually ~uniform, unlike
+// HSL where equal hue steps don't look equal). The id is spread around the FULL hue wheel by the
+// golden ratio (consecutive ids land far apart), with lightness from a second, uncorrelated
+// low-discrepancy sequence — so colors spread well in the OKLCH lightness x hue plane. No hue is
+// reserved: the route preview and on-path highlights are drawn in the player's own color (see
+// app-map.js), so player colors no longer compete with the UI accent/warn. Chroma is pushed to the
+// sRGB gamut boundary per color (binary search) for maximum vividness without out-of-gamut
+// clamping. Memoized per id (the gamut search isn't free). With ~1000 players some pairs are still
+// perceptually close — this maximizes separation, not uniqueness (the gamut holds only so many).
+const _PLAYER_HUE_BANDS = (() => {
+  const exclude = [];   // no reserved hues: route/highlights use the player's own color instead
+  const allowed = [];
+  let prev = 0;
+  for (const [s, e] of exclude) { if (s > prev) allowed.push([prev, s]); prev = e; }
+  if (prev < 360) allowed.push([prev, 360]);
+  const span = allowed.reduce((a, [s, e]) => a + (e - s), 0);
+  return { allowed, span };
+})();
+function _playerHue(t) {                      // t in [0,1) -> OKLCH hue in an allowed band
+  let x = t * _PLAYER_HUE_BANDS.span;
+  for (const [s, e] of _PLAYER_HUE_BANDS.allowed) { const w = e - s; if (x < w) return s + x; x -= w; }
+  return _PLAYER_HUE_BANDS.allowed[0][0];
+}
+function _oklchLinRgb(L, C, H) {               // OKLCH -> linear sRGB (Bjorn Ottosson's OKLab)
+  const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+function _inGamut(rgb) { const e = 1e-4; return rgb.every(v => v >= -e && v <= 1 + e); }
+function _oklchToHex(L, C, H) {
+  const g2s = c => { c = Math.min(1, Math.max(0, c)); return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
+  const f = v => Math.round(g2s(v) * 255).toString(16).padStart(2, '0');
+  const [r, g, b] = _oklchLinRgb(L, C, H);
+  return `#${f(r)}${f(g)}${f(b)}`;
+}
+function _oklchMaxChroma(L, H) {               // largest in-gamut chroma at this L,H (the gamut edge)
+  let lo = 0, hi = 0.5;
+  for (let i = 0; i < 18; i++) { const c = (lo + hi) / 2; if (_inGamut(_oklchLinRgb(L, c, H))) lo = c; else hi = c; }
+  return lo;
+}
+function _oklchCuspL(H) {                       // lightness where this hue is most chromatic (its neon point)
+  let bestL = 0.7, bestC = -1;
+  for (let L = 0.40; L <= 0.92; L += 0.02) { const c = _oklchMaxChroma(L, H); if (c > bestC) { bestC = c; bestL = L; } }
+  return bestL;
+}
+const _playerColorCache = {};
+function playerColor(ownerId) {
+  const id = (ownerId >>> 0);
+  let hex = _playerColorCache[id];
+  if (hex) return hex;
+  const H = _playerHue((id * 0.6180339887498949) % 1);          // golden-ratio hue spread
+  // Sit at the hue's gamut cusp (its most chromatic lightness) = the most neon color sRGB can show
+  // for that hue, with a small lightness wobble for a second distinctness axis (stays near-max C).
+  const L = _oklchCuspL(H) + (((id * 0.4142135623730951) % 1) - 0.5) * 0.08;
+  hex = _oklchToHex(L, _oklchMaxChroma(L, H), H);
+  _playerColorCache[id] = hex;
+  return hex;
+}
 function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }
 
@@ -591,6 +770,7 @@ async function refreshCurrentPlayer() {
 }
 
 function logout() {
+  stopMusic();
   S.token = null;
   S.player = null;
   S.ship = null;
@@ -670,6 +850,7 @@ function _doNavigate(route, params) {
   clearTopAlert();
   S.navParams = params || null;
   S.route = route;
+  closeOnboardingViewModalsOutsideRoute(route);
   const fn = routes[route];
   if (!fn) { main().innerHTML = `<div class="section">Screen not found: ${route}</div>`; return; }
   el('tab-bar').style.display = route === 'login' ? 'none' : 'flex';
@@ -757,7 +938,7 @@ function startSSE() {
       data.filter(n => !n.silent).forEach(n => showTopAlert('info', n.text, { silent: true }));
     }
   });
-  // Named event: planet state change from tick / colonize
+  // Named event: planet state change from tick / claim
   src.addEventListener('planet', (e) => {
     const data = JSON.parse(e.data);
     const idx = S.planets.findIndex(p => p.id === data.id);
@@ -879,7 +1060,7 @@ function refreshOnboardingChrome() {
 }
 
 function onboardingIsComplete() {
-  return !!(S.player?.onboarding_completed_at || S.player?.onboarding_colony_complete);
+  return !!(S.player?.onboarding_completed_at || S.player?.onboarding_claim_complete);
 }
 
 function onboardingFlags() {
@@ -888,7 +1069,7 @@ function onboardingFlags() {
     home: !!S.player?.onboarding_home_complete,
     cargo: !!S.player?.onboarding_cargo_complete,
     voyage: !!S.player?.onboarding_voyage_complete,
-    colony: !!S.player?.onboarding_colony_complete,
+    claim: !!S.player?.onboarding_claim_complete,
   };
 }
 
@@ -976,21 +1157,47 @@ function maybeCelebrateOnboardingComplete() {
   S.lastOnboardingStep = null;
 }
 
-// Play the onboarding theme (Doronzo.mp3) once per player, the first time the scripted
-// onboarding runs. Gated on the Music toggle and a localStorage flag; a per-session guard
-// avoids re-creating the Audio every refresh, and the flag is only set once playback
-// actually starts so a blocked autoplay can retry on the next session/gesture.
-let _onboardingIntroTried = false;
+// Play the onboarding theme (Doronzo.mp3) once per player, then continue with the
+// looping game soundtrack. If Doronzo is not eligible anymore, start the soundtrack.
 function maybePlayOnboardingIntro() {
-  if (!S.player || !onboardingStep() || !S.musicEnabled) return;
-  const key = `onboardingIntroPlayed:${S.player.id}`;
-  if (_onboardingIntroTried || localStorage.getItem(key)) return;
+  if (!S.player || !S.musicEnabled) return;
+  if (!_gameHasAudioFocus()) {
+    _musicResumeAfterFocus = true;
+    _pauseMusic(false);
+    return;
+  }
+  const key = _onboardingIntroKey();
+  if (!key || !onboardingStep() || localStorage.getItem(key)) {
+    playMusic();
+    return;
+  }
+  if (_onboardingIntroAudio && !_onboardingIntroAudio.ended) {
+    if (_onboardingIntroAudio.paused) _playMusicAudio(_onboardingIntroAudio);
+    return;
+  }
+  if (_onboardingIntroTried) {
+    playMusic();
+    return;
+  }
   _onboardingIntroTried = true;
   try {
     const audio = new Audio(_soundUrl('Doronzo.mp3'));
+    _onboardingIntroAudio = audio;
+    audio.preload = 'auto';
     audio.volume = 0.5;
-    audio.play().then(() => localStorage.setItem(key, '1')).catch(() => {});
-  } catch (_) {}
+    audio.onended = () => {
+      if (_onboardingIntroAudio === audio) _onboardingIntroAudio = null;
+      playMusic();
+    };
+    audio.play()
+      .then(() => localStorage.setItem(key, '1'))
+      .catch(() => {
+        _handleMusicPlayBlocked();
+        playMusic();
+      });
+  } catch (_) {
+    playMusic();
+  }
 }
 
 function renderMissionObjectiveBar() {
@@ -1015,8 +1222,8 @@ function clearOnboardingFocus() {
   restoreOnboardingControlLocks();
   document.body.classList.remove('onboarding-focus-active');
   document.body.removeAttribute('data-onboarding-focus');
-  document.querySelectorAll('.onboarding-focus-target,.onboarding-focus-context').forEach(node => {
-    node.classList.remove('onboarding-focus-target', 'onboarding-focus-context');
+  document.querySelectorAll('.onboarding-focus-target,.onboarding-focus-context,.onboarding-tab-target').forEach(node => {
+    node.classList.remove('onboarding-focus-target', 'onboarding-focus-context', 'onboarding-tab-target');
     node.removeAttribute('data-onboarding-focus');
   });
 }
@@ -1026,6 +1233,54 @@ function onboardingRouteForAction(action) {
   if (kind === 'map') return 'map';
   if (kind === 'ship') return 'ship';
   return 'planet';
+}
+
+const ONBOARDING_VIEW_MODAL_IDS = [
+  'onboarding-climate-modal',
+  'onboarding-bio-modal',
+  'onboarding-harvest-modal',
+  'onboarding-claim-modal',
+];
+
+function onboardingModalRouteForObjective(objective = S.missionObjective) {
+  if (!objective || !isOnboardingObjective(objective)) return null;
+  const [kind] = String(objective.action || '').split(':');
+  if (kind === 'terraform' || kind === 'bio' || kind === 'wait-harvest' || kind === 'claim') {
+    return onboardingRouteForAction(objective.action);
+  }
+  return null;
+}
+
+function onboardingObjectivesMatch(a, b) {
+  return !!(
+    a && b &&
+    a.step === b.step &&
+    a.action === b.action
+  );
+}
+
+function onboardingModalCanOpen(objective = S.missionObjective) {
+  const route = onboardingModalRouteForObjective(objective);
+  return !route || S.route === route;
+}
+
+function closeOnboardingModalElement(modal) {
+  if (!modal || !modal.classList.contains('open')) return;
+  if (typeof modal._closeOnboardingModal === 'function') {
+    modal._closeOnboardingModal();
+    return;
+  }
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+function closeOnboardingViewModalsOutsideRoute(route = S.route) {
+  ONBOARDING_VIEW_MODAL_IDS.forEach(id => {
+    const modal = el(id);
+    if (!modal?.classList.contains('open')) return;
+    const modalRoute = modal.dataset.onboardingRoute || 'planet';
+    if (modalRoute !== route) closeOnboardingModalElement(modal);
+  });
 }
 
 function onboardingTabTarget(route) {
@@ -1092,7 +1347,7 @@ function isOnboardingControlAllowed(control) {
     // Rankings is gated separately (hidden/disabled) in applyOnboardingGate.
     || control?.closest('#notif-drawer')
     || control?.closest('#planet-hold-modal,#ship-hold-modal,#transfer-modal')
-    || control?.closest('#onboarding-climate-modal,#onboarding-bio-modal,#onboarding-harvest-modal,#onboarding-complete-modal')
+    || control?.closest('#onboarding-climate-modal,#onboarding-bio-modal,#onboarding-harvest-modal,#onboarding-claim-modal,#onboarding-complete-modal')
     || control?.closest('.profile-screen')
     || control?.classList.contains('onboarding-focus-target')
     || control?.closest('.onboarding-focus-target')
@@ -1107,7 +1362,7 @@ function applyOnboardingControlLocks() {
 
 function onboardingOpenModalCloseTarget() {
   return document.querySelector(
-    '#planet-hold-modal.open #planet-hold-close, #ship-hold-modal.open #ship-hold-close, #transfer-modal.open #transfer-cancel, #onboarding-harvest-modal.open #onboarding-harvest-close, #onboarding-climate-modal.open #onboarding-climate-close, #onboarding-bio-modal.open #onboarding-bio-close'
+    '#planet-hold-modal.open #planet-hold-close, #ship-hold-modal.open #ship-hold-close, #transfer-modal.open #transfer-cancel, #onboarding-harvest-modal.open #onboarding-harvest-close, #onboarding-climate-modal.open #onboarding-climate-close, #onboarding-bio-modal.open #onboarding-bio-close, #onboarding-claim-modal.open #onboarding-claim-close'
   );
 }
 
@@ -1152,6 +1407,7 @@ function onboardingLoadItemTargetQty(item, source, maxQty) {
 function markOnboardingFocusTarget(target, context = null) {
   if (!target) return false;
   target.classList.add('onboarding-focus-target');
+  if (target.closest('#tab-bar')) target.classList.add('onboarding-tab-target');
   target.setAttribute('data-onboarding-focus', '1');
   const shell = context || target.closest(
     '.terraform-preview-row,.bio-health-step,.inventory-item-row,.vitals-hold-card,.vitals-step,.map-target-card,.map-target-row,.section,.tab-bar'
@@ -1237,7 +1493,7 @@ function onboardingPlanetTarget(kind, arg1, arg2) {
     return el('planet-hold-card') || el('planet-production-val')?.closest('.row') || el('planet-command');
   }
 
-  if (kind === 'colonize') return el('colonize-btn');
+  if (kind === 'claim') return el('claim-btn');
 
   return null;
 }
@@ -1443,7 +1699,7 @@ function firstObjectiveState(p, shipHere, planetItems = [], shipItems = []) {
   const homeDone = flags.home || (Number(p.stability || 0) >= FIRST_OBJECTIVE_BIO_TARGET_LEVEL);
   const cargoDone = flags.cargo || shipBalls >= FIRST_OBJECTIVE_LOAD_TARGET;
   const voyageDone = flags.voyage || arrivedAtVoyageDestination;
-  const colonyDone = flags.colony || flags.complete;
+  const colonyDone = flags.claim || flags.complete;
 
   const checks = [
     { label: 'Homeworld biosphere raised', done: homeDone },
@@ -1536,7 +1792,7 @@ function firstObjectiveState(p, shipHere, planetItems = [], shipItems = []) {
       return {
         step: '2/4',
         title: 'Let the harvest build up',
-        body: 'Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough for colonization.',
+        body: 'Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough to claim the colony.',
         action: 'wait-harvest',
         cta: etaText ? `Ready in ${etaText}` : 'Hold position',
         checks,
@@ -1593,9 +1849,9 @@ function firstObjectiveState(p, shipHere, planetItems = [], shipItems = []) {
   return {
     step: '4/4',
     title: 'Claim the planet',
-    body: 'You’ve arrived. Name your new colony and colonize it to make this world yours.',
-    action: 'colonize',
-    cta: 'Colonize',
+    body: 'You’ve arrived. Name your new colony and claim it to make this world yours.',
+    action: 'claim',
+    cta: 'Claim',
     checks,
   };
 }
@@ -1635,7 +1891,7 @@ async function refreshMissionObjective() {
   S.missionTargetPlanet = planet;
   S.missionObjective = firstObjectiveState(planet, shipHere, planetItems, shipItems);
 
-  maybePlayOnboardingIntro();
+  startGameMusic();
   maybeCelebrateOnboardingComplete();
   refreshOnboardingChrome();
   queueOnboardingModalAfterGesture(S.missionObjective);
@@ -1699,6 +1955,7 @@ async function afterLogin({ showCapital = false } = {}) {
   const capital = await getShipOrbitPlanet(S.ship);
   await loadNotifications();
   await refreshMissionObjective().catch(e => console.warn('refreshMissionObjective:', e));
+  startGameMusic();
   startSSE();
   registerPush();
   // During scripted onboarding the Space Map is gated (applyOnboardingGate hides
@@ -2201,7 +2458,7 @@ function wireInventoryItemMenus(container, handlers = {}) {
 function shipCombatPreviewStats(ship) {
   if (!ship) return { powered: false, attack: 0, defense: 0, hp: 0, hull: 0 };
   // Server-computed (game/economy.py) effective stats, so the preview matches the
-  // numbers combat resolves with — including orange bonuses and power gating.
+  // numbers combat resolves with, including forge output modifiers and power gating.
   return {
     powered: !!ship.powered,
     attack: ship.effective_attack ?? 0,
@@ -2472,6 +2729,7 @@ function openOnboardingClimateModal(climate = {}) {
   const titleEl = el('onboarding-climate-title')?.querySelector('.rts-modal-title-text');
   const closeBtn = el('onboarding-climate-close');
   if (!modal || !body || !closeBtn) return;
+  modal.dataset.onboardingRoute = 'planet';
 
   const label = climate.label || climateAttributeLabel(climate.attribute);
   const directionLabel = climate.direction === 'decrease' ? 'Lower' : 'Raise';
@@ -2502,12 +2760,15 @@ function openOnboardingClimateModal(climate = {}) {
     document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
+    delete modal.dataset.onboardingRoute;
+    modal._closeOnboardingModal = null;
   };
   const onKey = e => {
     if (e.key === 'Escape' || e.key === 'Enter') close();
   };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
+  modal._closeOnboardingModal = close;
   modal.onclick = e => {
     if (e.target === modal) close();
   };
@@ -2520,6 +2781,7 @@ function maybeShowOnboardingClimateModal(objective = S.missionObjective) {
   if (!S.player || !objective || !isOnboardingObjective(objective)) return;
   const [kind, attribute] = String(objective.action || '').split(':');
   if (kind !== 'terraform' || !attribute) return;
+  if (!onboardingModalCanOpen(objective)) return;
   const climate = objective.climate || {};
   const key = `onboardingClimateModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
@@ -2561,6 +2823,7 @@ function openOnboardingBioModal(bio = {}) {
   const body = el('onboarding-bio-body');
   const closeBtn = el('onboarding-bio-close');
   if (!modal || !body || !closeBtn) return;
+  modal.dataset.onboardingRoute = 'planet';
 
   const nextType = bio.type || String(S.missionObjective?.action || '').split(':')[1] || 'grass';
   const nextStep = FIRST_OBJECTIVE_BIO_CHAIN.find(step => step.type === nextType) || FIRST_OBJECTIVE_BIO_CHAIN[0];
@@ -2584,12 +2847,15 @@ function openOnboardingBioModal(bio = {}) {
     document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
+    delete modal.dataset.onboardingRoute;
+    modal._closeOnboardingModal = null;
   };
   const onKey = e => {
     if (e.key === 'Escape' || e.key === 'Enter') close();
   };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
+  modal._closeOnboardingModal = close;
   modal.onclick = e => {
     if (e.target === modal) close();
   };
@@ -2602,6 +2868,7 @@ function maybeShowOnboardingBioModal(objective = S.missionObjective) {
   if (!S.player || !objective || !isOnboardingObjective(objective)) return;
   const [kind] = String(objective.action || '').split(':');
   if (kind !== 'bio') return;
+  if (!onboardingModalCanOpen(objective)) return;
   const key = `onboardingBioModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
   localStorage.setItem(key, '1');
@@ -2638,6 +2905,7 @@ function openOnboardingHarvestModal(harvest = {}) {
   const body = el('onboarding-harvest-body');
   const closeBtn = el('onboarding-harvest-close');
   if (!modal || !body || !closeBtn) return;
+  modal.dataset.onboardingRoute = 'planet';
 
   const colorLabel = harvest.colorLabel || 'Red';
   const planetBalls = Number(harvest.planetBalls || 0);
@@ -2646,7 +2914,7 @@ function openOnboardingHarvestModal(harvest = {}) {
   const deficit = Number(harvest.deficit || Math.max(0, cargoNeed - planetBalls));
   const etaText = harvest.etaText || 'soon';
   body.innerHTML = `
-    <p class="mission-copy">Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough for colonization.</p>
+    <p class="mission-copy">Red Balls are coming in. Hold position for a moment, then open the Deposit and load enough to claim the colony.</p>
     <div class="attack-preview-stat"><span>Deposit</span><strong>${fmtNumber(planetBalls)} / ${fmtNumber(cargoNeed)} ${esc(colorLabel)} Balls</strong></div>
     ${shipBalls > 0 ? `<div class="attack-preview-stat"><span>Aboard</span><strong>${fmtNumber(shipBalls)} / ${fmtNumber(FIRST_OBJECTIVE_LOAD_TARGET)}</strong></div>` : ''}
     <div class="attack-preview-stat"><span>Need</span><strong>${fmtNumber(deficit)} more</strong></div>
@@ -2664,12 +2932,15 @@ function openOnboardingHarvestModal(harvest = {}) {
     document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
+    delete modal.dataset.onboardingRoute;
+    modal._closeOnboardingModal = null;
   };
   const onKey = e => {
     if (e.key === 'Escape' || e.key === 'Enter') close();
   };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
+  modal._closeOnboardingModal = close;
   modal.onclick = e => {
     if (e.target === modal) close();
   };
@@ -2682,35 +2953,133 @@ function maybeShowOnboardingHarvestModal(objective = S.missionObjective) {
   if (!S.player || !objective || !isOnboardingObjective(objective)) return;
   const [kind] = String(objective.action || '').split(':');
   if (kind !== 'wait-harvest') return;
+  if (!onboardingModalCanOpen(objective)) return;
   const key = `onboardingHarvestModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
   localStorage.setItem(key, '1');
   openOnboardingHarvestModal(objective.harvest || {});
 }
 
+function ensureOnboardingClaimModal() {
+  let modal = el('onboarding-claim-modal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'onboarding-claim-modal';
+  modal.className = 'rts-modal attack-preview-modal';
+  modal.setAttribute('aria-hidden', 'true');
+  modal.innerHTML = `
+    <div class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="onboarding-claim-title">
+      <div class="rts-modal-header">
+        <div id="onboarding-claim-title" class="rts-modal-title">
+          <span class="rts-modal-title-text">CLAIM THE COLONY</span>
+        </div>
+        <button class="btn btn-ghost btn-icon rts-modal-close onboarding-claim-close-control" id="onboarding-claim-close" type="button" aria-label="Close">${rtsIcon('close')}</button>
+      </div>
+      <div class="rts-modal-body">
+        <div class="attack-preview-panel" id="onboarding-claim-body"></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openOnboardingClaimModal() {
+  const modal = ensureOnboardingClaimModal();
+  const body = el('onboarding-claim-body');
+  const closeBtn = el('onboarding-claim-close');
+  if (!modal || !body || !closeBtn) return;
+  modal.dataset.onboardingRoute = 'planet';
+
+  const planetName = S.currentPlanet && !S.currentPlanet.owner_id
+    ? S.currentPlanet.name
+    : 'this planet';
+  const claimCost = GAME.CLAIM_RED_BALL_COST || FIRST_OBJECTIVE_LOAD_TARGET;
+  body.innerHTML = `
+    <p class="mission-copy">You are in orbit of the colony target. Name it, then claim the planet to make your first outpost official.</p>
+    <div class="attack-preview-stat"><span>Target</span><strong>${esc(planetName)}</strong></div>
+    <div class="attack-preview-stat"><span>Cost</span><strong>${fmtNumber(claimCost)} Red Balls from cargo</strong></div>
+    <div class="attack-preview-stat"><span>Result</span><strong>The planet joins your faction</strong></div>
+    <button class="btn btn-primary btn-full" id="onboarding-claim-confirm" type="button">Show claim</button>
+  `;
+
+  const closeBtns = [
+    closeBtn,
+    el('onboarding-claim-confirm'),
+  ].filter(Boolean);
+  const close = () => {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onKey);
+    closeBtns.forEach(btn => { btn.onclick = null; });
+    modal.onclick = null;
+    delete modal.dataset.onboardingRoute;
+    modal._closeOnboardingModal = null;
+  };
+  const onKey = e => {
+    if (e.key === 'Escape' || e.key === 'Enter') close();
+  };
+
+  closeBtns.forEach(btn => { btn.onclick = close; });
+  modal._closeOnboardingModal = close;
+  modal.onclick = e => {
+    if (e.target === modal) close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.setAttribute('aria-hidden', 'false');
+  modal.classList.add('open');
+}
+
+function maybeShowOnboardingClaimModal(objective = S.missionObjective) {
+  if (!S.player || !objective || !isOnboardingObjective(objective)) return;
+  const [kind] = String(objective.action || '').split(':');
+  if (kind !== 'claim') return;
+  if (!onboardingModalCanOpen(objective)) return;
+  const key = `onboardingClaimModal:${S.player.id}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  openOnboardingClaimModal();
+}
+
 function showQueuedOnboardingModal() {
   const objective = S.pendingOnboardingModalObjective || S.missionObjective;
+  const modalRoute = S.pendingOnboardingModalRoute || onboardingModalRouteForObjective(objective);
   S.pendingOnboardingModalObjective = null;
+  S.pendingOnboardingModalRoute = null;
   S.onboardingModalGestureArmed = false;
   if (!objective || !isOnboardingObjective(objective)) return;
+  if (!onboardingObjectivesMatch(objective, S.missionObjective)) {
+    queueOnboardingModalAfterGesture(S.missionObjective);
+    return;
+  }
+  if (modalRoute && S.route !== modalRoute) {
+    queueOnboardingModalAfterGesture(objective);
+    return;
+  }
   maybeShowOnboardingClimateModal(objective);
   maybeShowOnboardingBioModal(objective);
   maybeShowOnboardingHarvestModal(objective);
+  maybeShowOnboardingClaimModal(objective);
 }
 
 function queueOnboardingModalAfterGesture(objective = S.missionObjective) {
   if (!S.player || !objective || !isOnboardingObjective(objective)) return;
   const [kind] = String(objective.action || '').split(':');
+  const modalRoute = onboardingModalRouteForObjective(objective);
   const key = kind === 'terraform'
     ? `onboardingClimateModal:${S.player.id}`
     : kind === 'bio'
       ? `onboardingBioModal:${S.player.id}`
       : kind === 'wait-harvest'
         ? `onboardingHarvestModal:${S.player.id}`
+        : kind === 'claim'
+          ? `onboardingClaimModal:${S.player.id}`
         : null;
-  if (!key || localStorage.getItem(key)) return;
+  if (!key || !modalRoute || localStorage.getItem(key)) return;
 
   S.pendingOnboardingModalObjective = objective;
+  S.pendingOnboardingModalRoute = modalRoute;
   if (S.onboardingModalGestureArmed) return;
   S.onboardingModalGestureArmed = true;
 

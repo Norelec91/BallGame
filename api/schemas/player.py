@@ -20,7 +20,7 @@ class PlayerBase(BaseModel):
     onboarding_home_complete: bool = False
     onboarding_cargo_complete: bool = False
     onboarding_voyage_complete: bool = False
-    onboarding_colony_complete: bool = False
+    onboarding_claim_complete: bool = False
     onboarding_completed_at: Optional[int] = None
 
 

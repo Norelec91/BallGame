@@ -6,8 +6,12 @@ from api.schemas.base import OrmBaseModel
 from game.economy import (
     battery_capacity as _battery_capacity,
     effective_attack_value as _effective_attack_value,
+    effective_cloaking as _effective_cloaking,
     effective_defense_value as _effective_defense_value,
+    effective_sensors as _effective_sensors,
+    effective_terraform as _effective_terraform,
     energy_consumption as _energy_consumption,
+    engine_speed as _engine_speed,
     generator_production as _generator_production,
     is_powered as _is_powered,
     next_ship_upgrade_cost,
@@ -17,6 +21,14 @@ from game.economy import (
 from .player import PlayerResponse
 from .item import ItemResponse
 from .planet import SpaceNodeInfo
+
+
+class _SchemaModuleDb:
+    def __init__(self, modules: dict[int, ItemResponse]):
+        self.modules = modules
+
+    def get(self, _model, item_id: int):
+        return self.modules.get(item_id)
 
 
 class ShipBase(BaseModel):
@@ -105,6 +117,28 @@ class ShipResponse(ShipBase, OrmBaseModel):
             self.weapon, self.shields, self.sensors, self.cloaking,
         ) if m is not None]
 
+    def _module_lookup(self) -> _SchemaModuleDb:
+        return _SchemaModuleDb({m.id: m for m in self._equipped_modules()})
+
+    def _with_slot_ids(self):
+        """Schema-only helper: use nested module ids when direct slot ids are absent."""
+        class ShipWithSlotIds:
+            pass
+
+        ship = ShipWithSlotIds()
+        for name, value in self.__dict__.items():
+            setattr(ship, name, value)
+        for slot in (
+            "generator", "battery", "engine", "terraform",
+            "weapon", "shields", "sensors", "cloaking",
+        ):
+            attr = f"{slot}_id"
+            if getattr(ship, attr, None) is None:
+                module = getattr(self, slot, None)
+                if module is not None:
+                    setattr(ship, attr, module.id)
+        return ship
+
     @computed_field
     @property
     def battery_capacity(self) -> int:
@@ -114,19 +148,19 @@ class ShipResponse(ShipBase, OrmBaseModel):
     @computed_field
     @property
     def generator_production(self) -> int:
-        """Energy/second the ship produces (generator base + yellow bonuses on all modules)."""
+        """Energy/second the ship produces from effective generator output."""
         return _generator_production(self.generator, self._equipped_modules())
 
     @computed_field
     @property
     def energy_consumption_idle(self) -> int:
-        """Energy/second consumed while idle (sensors + cloaking + terraform)."""
+        """Energy/second consumed while idle after yellow discounts and overclock strain."""
         return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=False)
 
     @computed_field
     @property
     def energy_consumption_moving(self) -> int:
-        """Energy/second consumed while traveling (idle modules + engine)."""
+        """Energy/second consumed while traveling after yellow discounts and overclock strain."""
         return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=True)
 
     @computed_field
@@ -142,14 +176,39 @@ class ShipResponse(ShipBase, OrmBaseModel):
     @computed_field
     @property
     def effective_attack(self) -> int:
-        """Attack rating: weapon bonus + orange bonuses, 0 when unpowered."""
+        """Attack rating: effective weapon output, 0 when unpowered."""
         return _effective_attack_value(self.weapon, self._equipped_modules(), powered=self.powered)
 
     @computed_field
     @property
     def effective_defense(self) -> int:
-        """Defense rating: shields bonus + orange bonuses, 0 when unpowered."""
+        """Defense rating: effective shield output, 0 when unpowered."""
         return _effective_defense_value(self.shields, self._equipped_modules(), powered=self.powered)
+
+    @computed_field
+    @property
+    def engine_speed(self) -> int:
+        """Travel speed from effective engine output plus blue bonuses."""
+        return _engine_speed(self._module_lookup(), self._with_slot_ids())
+
+    @computed_field
+    @property
+    def effective_sensors(self) -> int:
+        """Sensor rating from effective sensors output, 0 when unpowered."""
+        return _effective_sensors(self._module_lookup(), self._with_slot_ids())
+
+    @computed_field
+    @property
+    def effective_cloaking(self) -> int:
+        """Cloaking rating from effective cloaking output, 0 when unpowered."""
+        return _effective_cloaking(self._module_lookup(), self._with_slot_ids())
+
+    @computed_field
+    @property
+    def effective_terraform(self) -> int:
+        """Terraform rating from effective terraform output, 0 when unpowered."""
+        return _effective_terraform(self._module_lookup(), self._with_slot_ids())
+
 
 class ShipListResponse(BaseModel):
     ships: List[ShipResponse]

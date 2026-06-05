@@ -142,4 +142,4 @@ def read_planet_neighbors(planet_id: int, db: Session = Depends(get_db), current
     planet = or_404(get_visible_planet_by_id(db, planet_id, current_player), "Planet not found")
     visible_ids = visible_node_ids(db, current_player)
     nodes = [n for n in neighbors(db, planet.node_id) if n.id in visible_ids]
-    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name, "cluster": n.cluster} for n in nodes]}
+    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name} for n in nodes]}

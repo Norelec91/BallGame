@@ -114,6 +114,14 @@ def _own_planet_in_orbit(db, ship: Ship) -> Planet:
     return planet
 
 
+def _path_eta_seconds(db, path, speed: int) -> int:
+    """Total travel seconds along a node path at the given engine speed (>= 1s per hop)."""
+    return sum(
+        max(1, (edge_weight(db, path[i], path[i + 1]) or 1) * TRAVEL_SECS_PER_UNIT // speed)
+        for i in range(len(path) - 1)
+    )
+
+
 def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = None) -> MoveResult:
     """Turn the ship around mid-hop, sending it back to its departure node.
 
@@ -130,6 +138,7 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
     origin_id = ship.current_node_id
     midpoint_id = ship.next_hop_node_id
     final_dest_id = final_destination_id if final_destination_id is not None else origin_id
+    speed = max(1, engine_speed(db, ship))
 
     if f < 0.01:
         ship.arrival_epoch_seconds = 0
@@ -139,9 +148,13 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         ship.destination_node_id = final_dest_id
         if final_dest_id == origin_id:
             server_path = [origin_id]
+            onward_eta = 0
         else:
             server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
-        return MoveResult(final_dest_id, origin_id, 0, 0, 0, 0, ship.departure_epoch_seconds, 0, 0,
+            onward_eta = _path_eta_seconds(db, server_path, speed)
+        # The ship is effectively still at the origin; the tick starts the onward journey, but
+        # report the real ETA to the final destination so the message isn't misleading.
+        return MoveResult(final_dest_id, origin_id, 0, 0, 0, onward_eta, ship.departure_epoch_seconds, 0, 0,
                           current_node_id=origin_id, path=server_path)
 
     # Returning to the origin re-covers the same fraction f of the hop at the same
@@ -158,13 +171,18 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
     ship.destination_node_id = final_dest_id
     ship.departure_epoch_seconds = new_departure
     ship.arrival_epoch_seconds = new_arrival
-    ship.final_arrival_epoch_seconds = new_arrival
 
     if final_dest_id == origin_id:
         server_path = [midpoint_id, origin_id]
+        onward_eta = 0
     else:
         rest = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
         server_path = [midpoint_id] + rest
+        onward_eta = _path_eta_seconds(db, rest, speed)
+
+    # final_arrival reflects the WHOLE trip: reverse back to origin (remaining) plus the onward
+    # route to the destination, so the reported ETA isn't just the turn-around time.
+    ship.final_arrival_epoch_seconds = new_arrival + onward_eta
 
     return MoveResult(
         destination_node_id=final_dest_id,
@@ -172,10 +190,10 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         hops=1,
         total_weight=0,
         eta_seconds=remaining,
-        total_eta_seconds=remaining,
+        total_eta_seconds=remaining + onward_eta,
         departure_epoch_seconds=new_departure,
         arrival_epoch_seconds=new_arrival,
-        final_arrival_epoch_seconds=new_arrival,
+        final_arrival_epoch_seconds=new_arrival + onward_eta,
         current_node_id=midpoint_id,
         path=server_path,
     )
@@ -245,10 +263,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         edge_weight(db, path[i], path[i + 1]) or 1
         for i in range(hops)
     )
-    total_eta_sec = DEBUG_TRAVEL_SECS_PER_HOP * hops if debug else sum(
-        max(1, (edge_weight(db, path[i], path[i + 1]) or 1) * TRAVEL_SECS_PER_UNIT // speed)
-        for i in range(hops)
-    )
+    total_eta_sec = DEBUG_TRAVEL_SECS_PER_HOP * hops if debug else _path_eta_seconds(db, path, speed)
 
     ship.destination_node_id = destination_node_id
     ship.next_hop_node_id = next_hop_id

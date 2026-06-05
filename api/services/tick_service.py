@@ -99,6 +99,10 @@ def _ship_payload(ship) -> dict:
         "powered": powered,
         "effective_attack": effective_attack_value(ship.weapon, equipped, powered=powered),
         "effective_defense": effective_defense_value(ship.shields, equipped, powered=powered),
+        "engine_speed": engine_speed(db, ship),
+        "effective_sensors": effective_sensors(db, ship),
+        "effective_cloaking": effective_cloaking(db, ship),
+        "effective_terraform": effective_terraform(db, ship),
         "energy": ship.energy,
         "current_node_id": ship.current_node_id,
         "initial_departure_epoch_seconds": ship.initial_departure_epoch_seconds,
@@ -215,13 +219,23 @@ def update_ship_travel(db, ship: Ship, now: int | None = None) -> bool:
 
 
 def _tick_mining(now: int):
+    # One short transaction per planet (like _tick_planets): mining writes the planet's
+    # `items` ball-stack rows, and the request path applies mining on read too
+    # (GET /planets/{id}/inventory). A single transaction over all planets held those
+    # item-row locks for the whole loop and deadlocked against those requests; per-planet
+    # transactions release each lock immediately, so at worst a request briefly waits.
     with get_db() as db:
-        planet_query = db.query(Planet).order_by(Planet.id)
-        if db.bind.dialect.name == "postgresql":
-            planet_query = planet_query.with_for_update(skip_locked=True)
-        for planet in planet_query.all():
-            planet_id = planet.id
-            try:
+        planet_ids = [pid for (pid,) in db.query(Planet.id).order_by(Planet.id).all()]
+
+    for planet_id in planet_ids:
+        try:
+            with get_db() as db:
+                planet_query = db.query(Planet).filter(Planet.id == planet_id)
+                if db.bind.dialect.name == "postgresql":
+                    planet_query = planet_query.with_for_update(skip_locked=True)
+                planet = planet_query.first()
+                if planet is None:
+                    continue
                 node_name = planet.node.name
                 result = apply_planet_mining(db, planet, now)
                 if result.gained <= 0:
@@ -233,9 +247,8 @@ def _tick_mining(now: int):
                     publish(planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
                 except Exception:
                     pass
-            except Exception:
-                db.rollback()
-                logger.exception("Error tick planet mine id=%s", planet_id)
+        except Exception:
+            logger.exception("Error tick planet mine id=%s", planet_id)
 
 
 def _tick_planets(now: int):
@@ -276,10 +289,22 @@ def _tick_planets(now: int):
 
 
 def _tick_ships(now: int):
+    # Per-ship transactions: ship reads apply energy/arrival on read too
+    # (ship_service._refresh_ship -> update_ship_travel), so a single transaction over all
+    # ships would hold their `ships` row locks for the whole loop and deadlock against
+    # those requests. Short per-ship transactions release each lock immediately.
     with get_db() as db:
-        for ship in db.query(Ship).all():
-            ship_id = ship.id
-            try:
+        ship_ids = [sid for (sid,) in db.query(Ship.id).all()]
+
+    for ship_id in ship_ids:
+        try:
+            with get_db() as db:
+                ship_query = db.query(Ship).filter(Ship.id == ship_id)
+                if db.bind.dialect.name == "postgresql":
+                    ship_query = ship_query.with_for_update(skip_locked=True)
+                ship = ship_query.first()
+                if ship is None:
+                    continue
                 old_energy = ship.energy or 0
                 apply_ship_energy(db, ship, now)
                 if (ship.energy or 0) != old_energy and ship.owner_id:
@@ -288,29 +313,44 @@ def _tick_ships(now: int):
                         publish(ship.owner_id, "ship", _ship_payload(ship))
                     except Exception:
                         pass
-            except Exception:
-                db.rollback()
-                logger.exception("Error tick ship id=%s", ship_id)
+        except Exception:
+            logger.exception("Error tick ship id=%s", ship_id)
 
 
 def _tick_arrivals(now: int):
+    # Per-ship transactions, same reasoning as _tick_ships: finalize_ship_arrival writes
+    # the `ships` row and the request path runs it on read, so a loop-wide transaction
+    # deadlocks against ship reads. (The old single transaction also aborted the whole
+    # loop on any one ship's error.)
     with get_db() as db:
-        for ship in db.query(Ship).all():
-            was_paused = bool(ship.paused_epoch_seconds)
-            arrived = finalize_ship_arrival(db, ship, now)
-            now_paused = bool(ship.paused_epoch_seconds)
-            # Only notify when the strand is permanent (no generator output can ever
-            # repower the ship); underpowered ships limp in short pause/resume cycles
-            # and would otherwise spam a notification every tick.
-            if (now_paused and not was_paused and ship.owner_id
-                    and ship_generator_production(db, ship) == 0):
-                add_notification(db, ship.owner_id, ship_stranded(ship.name))
-            if (arrived or was_paused != now_paused) and ship.owner_id:
-                try:
-                    from api.sse_bus import publish
-                    publish(ship.owner_id, "ship", _ship_payload(ship))
-                except Exception:
-                    pass
+        ship_ids = [sid for (sid,) in db.query(Ship.id).all()]
+
+    for ship_id in ship_ids:
+        try:
+            with get_db() as db:
+                ship_query = db.query(Ship).filter(Ship.id == ship_id)
+                if db.bind.dialect.name == "postgresql":
+                    ship_query = ship_query.with_for_update(skip_locked=True)
+                ship = ship_query.first()
+                if ship is None:
+                    continue
+                was_paused = bool(ship.paused_epoch_seconds)
+                arrived = finalize_ship_arrival(db, ship, now)
+                now_paused = bool(ship.paused_epoch_seconds)
+                # Only notify when the strand is permanent (no generator output can ever
+                # repower the ship); underpowered ships limp in short pause/resume cycles
+                # and would otherwise spam a notification every tick.
+                if (now_paused and not was_paused and ship.owner_id
+                        and ship_generator_production(db, ship) == 0):
+                    add_notification(db, ship.owner_id, ship_stranded(ship.name))
+                if (arrived or was_paused != now_paused) and ship.owner_id:
+                    try:
+                        from api.sse_bus import publish
+                        publish(ship.owner_id, "ship", _ship_payload(ship))
+                    except Exception:
+                        pass
+        except Exception:
+            logger.exception("Error tick ship arrival id=%s", ship_id)
 
 
 def _acquire_tick_lock():

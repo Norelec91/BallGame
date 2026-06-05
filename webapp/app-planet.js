@@ -199,7 +199,7 @@ function triggerPlanetSensoryFeedback(kind, amount = 1) {
 
 function renderPlanetHeaderVitals(p) {
   const diagnostics = biosphereDiagnostics(p);
-  const colonized = !!p.owner_id;
+  const claimed = !!p.owner_id;
   return `
     <div class="row">
       <span class="label">Stability</span>
@@ -209,7 +209,7 @@ function renderPlanetHeaderVitals(p) {
       <span class="label">Ball</span>
       <span class="value planet-header-ball-value" id="planet-output-val">${renderBallOutput(p.ball_color)}</span>
     </div>
-    ${colonized ? `<div class="row">
+    ${claimed ? `<div class="row">
       <span class="label">Production</span>
       <span class="value" id="planet-production-val">${productionRateLabel(diagnostics.production)}</span>
     </div>` : ''}`;
@@ -493,12 +493,16 @@ async function refreshShipHoldStateForTransfer() {
 
 async function refreshPlanetInventoryCardAndModal() {
   if (!S.currentPlanet?.id) return [];
-  const items = await getPlanetInventory(S.currentPlanet.id);
+  // Fetch the planet deposit and (when the ship is in orbit) the ship hold in parallel,
+  // so the modal's "Loading deposit..." spans one round-trip instead of two serial ones.
+  const shipHere = shipAtPlanet(S.ship, S.currentPlanet);
+  const [items] = await Promise.all([
+    getPlanetInventory(S.currentPlanet.id),
+    shipHere ? refreshShipHoldStateForTransfer() : Promise.resolve(),
+  ]);
   const summary = summarizePlanetInventory(items);
   S.planetInventorySummary = summary;
   S.planetInventoryItems = items;
-  const shipHere = shipAtPlanet(S.ship, S.currentPlanet);
-  if (shipHere) await refreshShipHoldStateForTransfer();
   const canTransferToShip = shipHere && S.shipHoldTransferReady !== false;
 
   const card = el('planet-hold-card');
@@ -650,7 +654,7 @@ register('planet', async ({ planet } = {}) => {
 
 
   let planetItems = [];
-  let colonizeShipItems = [];
+  let claimShipItems = [];
   try {
     const pd = await api('GET', `/planets/${p.id}`);
     S.currentPlanet = pd;
@@ -664,7 +668,7 @@ register('planet', async ({ planet } = {}) => {
         return;
       }
       if (!pd.owner_id && S.ship?.id) {
-        colonizeShipItems = await getShipInventory(S.ship.id);
+        claimShipItems = await getShipInventory(S.ship.id);
       }
     }
   } catch (e) {
@@ -693,7 +697,7 @@ register('planet', async ({ planet } = {}) => {
   `;
 
   _initPlanetCanvas(fp);
-  buildPlanetMgmt(fp, fpIsOwner, colonizeShipItems);
+  buildPlanetMgmt(fp, fpIsOwner, claimShipItems);
   initPlanetHeaderRename(fp);
   const ownerProfileBtn = el('owner-profile-btn');
   if (ownerProfileBtn) ownerProfileBtn.onclick = () => navigate('player-profile', {
@@ -905,9 +909,9 @@ function renderBiosphereHealth(p) {
     </div>`;
 }
 
-// Colonize is a cargo-paid action like ship upgrade/repair: show the red-ball cost in
+// Claim is a cargo-paid action like ship upgrade/repair: show the red-ball cost in
 // parentheses, or "(LOAD <deficit>)" when the hold can't cover it. Mirrors app-ship _costOrLoad.
-function _colonizeCostLabel(cost, haveRed) {
+function _claimCostLabel(cost, haveRed) {
   if ((haveRed ?? 0) >= cost) {
     return `<span class="action-cost">(${fmtNumber(cost)} ${ballColorSwatch('red', 'cost-ball')})</span>`;
   }
@@ -922,16 +926,16 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
 
   if (isOwner) {
   } else if (!p.owner_id) {
-    const cost = GAME.COLONIZE_RED_BALL_COST;
+    const cost = GAME.CLAIM_RED_BALL_COST;
     const haveRed = ballQty(shipItems, 'red');
     html += `
       <div class="section">
-        <div class="card-title secondary-title">COLONIZE</div>
+        <div class="card-title secondary-title">CLAIM</div>
         <div class="form-group" style="margin-bottom:8px">
           <label>Planet name</label>
-          <input type="text" id="colonize-name">
+          <input type="text" id="claim-name">
         </div>
-        <button class="btn btn-primary btn-full" id="colonize-btn">Colonize ${_colonizeCostLabel(cost, haveRed)}</button>
+        <button class="btn btn-primary btn-full" id="claim-btn">Claim ${_claimCostLabel(cost, haveRed)}</button>
       </div>`;
   }
 
@@ -939,8 +943,8 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
 
   wireTerraformButtons(p);
   wireBioButtons(p);
-  const colBtn = el('colonize-btn');
-  if (colBtn) colBtn.onclick = () => doColonize(p);
+  const colBtn = el('claim-btn');
+  if (colBtn) colBtn.onclick = () => doClaim(p);
 }
 
 function wireTerraformButtons(p) {
@@ -1064,11 +1068,11 @@ async function doBuyBio(p, bio_type) {
   }
 }
 
-async function doColonize(p) {
-  const name = el('colonize-name').value.trim();
+async function doClaim(p) {
+  const name = el('claim-name').value.trim();
   if (!name || !S.ship) return;
   try {
-    await api('POST', `/planets/${p.id}/colonize`, { ship_id: S.ship.id, name });
+    await api('POST', `/planets/${p.id}/claim`, { ship_id: S.ship.id, name });
     await refreshCurrentPlayer().catch(() => {});
     await loadShip();
     await refreshMissionObjective().catch(() => {});

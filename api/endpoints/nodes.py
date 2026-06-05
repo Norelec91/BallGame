@@ -16,4 +16,4 @@ def list_nodes(db: Session = Depends(get_db), current_player=Depends(get_current
     cross a hidden node, so the drawn map stays connected."""
     ensure_tutorial_colony_planet(db, current_player)
     nodes = map_nodes(db, current_player)
-    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name, "cluster": n.cluster} for n in nodes]}
+    return {"nodes": [{"id": n.id, "type": n.type, "name": n.name} for n in nodes]}

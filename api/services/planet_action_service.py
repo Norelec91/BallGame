@@ -1,5 +1,5 @@
 """Planet action service: terraform, load/unload items, attack, conquer,
-colonization, and bio purchases."""
+claim, and bio purchases."""
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -17,14 +17,14 @@ from game.biology import (
 from game.combat import resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
-    COLONIZE_RED_BALL_COST,
+    CLAIM_RED_BALL_COST,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_HP_PER_STABILITY,
     TERRAFORM_ENERGY_COST,
 )
 from game.economy import effective_attack, effective_defense, ship_powered
-from game.planets import calculate_level, initialize_colonized_planet
+from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
@@ -277,7 +277,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     _get_ship_at_planet(db, ship, planet)
 
     if planet.owner_id is None:
-        raise HTTPException(status_code=400, detail="Planet is unclaimed — colonize it instead")
+        raise HTTPException(status_code=400, detail="Planet is unclaimed — claim it instead")
     if planet.owner_id == ship.owner_id:
         raise HTTPException(status_code=400, detail="Cannot conquer own planet")
     if planet.is_capital:
@@ -374,7 +374,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
 
 
 @dataclass
-class ColonizeResult:
+class ClaimResult:
     planet_id: int
     name: str
     level: int
@@ -391,10 +391,10 @@ class BuyBioResult:
     new_stability: int
 
 
-def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False) -> ColonizeResult:
+def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False) -> ClaimResult:
     """Claim an unowned planet the ship is orbiting."""
     if ship.arrival_epoch_seconds != 0:
-        raise HTTPException(status_code=400, detail="Cannot colonize while traveling")
+        raise HTTPException(status_code=400, detail="Cannot claim while traveling")
     actual_planet = orbit_planet(db, ship)
     if actual_planet is None or actual_planet.id != planet.id:
         raise HTTPException(status_code=400, detail="Ship is not orbiting this planet")
@@ -414,13 +414,13 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
     if existing_node is not None:
         raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
 
-    if not debug and not pay_ship_balls(db, ship, COLONIZE_RED_BALL_COST, color="red"):
+    if not debug and not pay_ship_balls(db, ship, CLAIM_RED_BALL_COST, color="red"):
         raise HTTPException(
             status_code=400,
-            detail=f"Not enough red balls in hold (need {COLONIZE_RED_BALL_COST})",
+            detail=f"Not enough red balls in hold (need {CLAIM_RED_BALL_COST})",
         )
 
-    initialize_colonized_planet(planet, ship.owner_id, name, int(time.time()))
+    initialize_claimed_planet(planet, ship.owner_id, name, int(time.time()))
     planet.tutorial_owner_id = None
     node = planet.node
 
@@ -443,9 +443,9 @@ def colonize_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = Fal
     except Exception:
         pass
 
-    mark_onboarding_step_complete(db, ship.owner_id, "colony")
+    mark_onboarding_step_complete(db, ship.owner_id, "claim")
 
-    return ColonizeResult(
+    return ClaimResult(
         planet_id=planet.id,
         name=node.name,
         level=planet.level,

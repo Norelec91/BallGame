@@ -45,15 +45,15 @@ function _craftRedBonus(red) {
   return _craftColorBonus('red', red);
 }
 
-const _BALL_TITLES = { red: 'Base power', yellow: 'Energy', orange: 'Combat', blue: 'Speed', green: 'Repair' };
+const _BALL_TITLES = { red: 'Base power', yellow: 'Efficiency', orange: 'Overclock', blue: 'Speed', green: 'Amplifier' };
 // Build the per-color rule text from the live rates so the words match the cost.
 function _ballRule(color) {
   switch (color) {
-    case 'red':    return `Module level: ${_fmt(_craftRedCost(1))} red, then ×${GAME.CRAFT_RED_FACTOR} each level`;
-    case 'yellow': return `+${GAME.SHIP_GENERATOR_ENERGY_PER_BONUS} energy/second: ${_fmt(_craftColorCost('yellow', 1))} yellow, then ×${GAME.CRAFT_RED_FACTOR}`;
-    case 'orange': return `+1 attack/defense: ${_fmt(_craftColorCost('orange', 1))} orange, then ×${GAME.CRAFT_RED_FACTOR}`;
-    case 'blue':   return `+1 speed: ${_fmt(_craftColorCost('blue', 1))} blue, then ×${GAME.CRAFT_RED_FACTOR}`;
-    case 'green':  return `+1 HP regen/min: ${_fmt(_craftColorCost('green', 1))} green, then ×${GAME.CRAFT_RED_FACTOR}`;
+    case 'red':    return `Module level: ${_fmt(_craftRedCost(1))} red, then x${GAME.CRAFT_RED_FACTOR} each level`;
+    case 'yellow': return `-1 base energy cost: ${_fmt(_craftColorCost('yellow', 1))} yellow, then x${GAME.CRAFT_RED_FACTOR}`;
+    case 'orange': return `+${_fmt(Math.round(GAME.MODULE_ORANGE_OVERCLOCK_PER_BONUS * 100))}% output, +1 strain: ${_fmt(_craftColorCost('orange', 1))} orange, then x${GAME.CRAFT_RED_FACTOR}`;
+    case 'blue':   return `+1 movement speed: ${_fmt(_craftColorCost('blue', 1))} blue, then x${GAME.CRAFT_RED_FACTOR}`;
+    case 'green':  return `+${_fmt(Math.round(GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS * 100))}% output: ${_fmt(_craftColorCost('green', 1))} green, then x${GAME.CRAFT_RED_FACTOR}`;
     default:       return '';
   }
 }
@@ -73,6 +73,17 @@ function _colorBonus(color, balls) {
 
 function _colorOverCap(color, balls) {
   return balls > _craftColorCost(color, GAME.MAX_MODULE_BONUS);
+}
+
+function _effectiveModuleBonus(base, greenBonus, orangeBonus) {
+  if (base <= 0) return 0;
+  const greenMult = 1 + greenBonus * GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS;
+  const orangeMult = 1 + orangeBonus * GAME.MODULE_ORANGE_OVERCLOCK_PER_BONUS;
+  return Math.max(base, Math.round(base * greenMult * orangeMult));
+}
+
+function _overclockStrain(orangeBonus) {
+  return Math.max(0, orangeBonus);
 }
 
 register('forge', async () => {
@@ -198,7 +209,6 @@ register('forge', async () => {
     `;
 
     const updatePreview = () => {
-      const slot   = el('forge-slot').value;
       const redLevel = parseInt(el('forge-ball-red').value)  || 0;
       const red    = _craftRedCost(redLevel);
       const yellowLevel = parseInt(el('forge-ball-yellow').value) || 0;
@@ -254,20 +264,23 @@ register('forge', async () => {
       const lines = [`Module level +${_fmt(bonus)} · ${_fmt(red)} red${bonus >= GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
 
       const yb = _colorBonus('yellow', yellow);
-      if (yb > 0) lines.push(`Energy production +${_fmt(yb * GAME.SHIP_GENERATOR_ENERGY_PER_BONUS)}/seconds (yellow ×${_fmt(yb)})`);
-
       const ob = _colorBonus('orange', orange);
-      if (ob > 0) {
-        if (slot === 'weapon')  lines.push(`Attack +${_fmt(ob)} (orange ×${_fmt(ob)})`);
-        else if (slot === 'shields') lines.push(`Defense +${_fmt(ob)} (orange ×${_fmt(ob)})`);
-        else                    lines.push(`Attack & defense +${_fmt(ob)} (orange ×${_fmt(ob)})`);
-      }
-
       const bb = _colorBonus('blue', blue);
-      if (bb > 0) lines.push(`Speed +${_fmt(bb)} (blue ×${_fmt(bb)})`);
-
       const gb = _colorBonus('green', green);
-      if (gb > 0) lines.push(`HP regen +${_fmt(gb)}/min (green ×${_fmt(gb)})`);
+      const effectiveBonus = _effectiveModuleBonus(bonus, gb, ob);
+      const overclockPct = Math.round(ob * GAME.MODULE_ORANGE_OVERCLOCK_PER_BONUS * 100);
+      const amplifyPct = Math.round(gb * GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS * 100);
+      const strain = _overclockStrain(ob);
+
+      if (effectiveBonus !== bonus) lines.push(`Effective output +${_fmt(effectiveBonus)}`);
+      if (yb > 0) lines.push(`Base energy cost -${_fmt(yb)} (yellow x${_fmt(yb)})`);
+
+      if (gb > 0) lines.push(`Amplifier +${_fmt(amplifyPct)}% output (green x${_fmt(gb)})`);
+
+      if (ob > 0) lines.push(`Overclock +${_fmt(overclockPct)}% output, +${_fmt(ob)} strain (orange x${_fmt(ob)})`);
+
+      if (bb > 0) lines.push(`Movement speed +${_fmt(bb)} (blue x${_fmt(bb)})`);
+      if (ob > 0) lines.push(`Overclock energy strain +${_fmt(strain)}`);
 
       preview.innerHTML = lines.map((l, i) => i === 0
         ? `<strong>${esc(l)}</strong>`
