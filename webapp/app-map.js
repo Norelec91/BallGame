@@ -604,7 +604,7 @@ async function reloadMapData() {
   S.planets = planetsData.planets || [];
   const allNodes = nodesData.nodes || [];
   const planetNodeIds = new Set(S.planets.map(p => p.node_id));
-  // Non-planet topology we still render as markers (stations). Planet-type nodes that aren't
+  // Non-planet topology we still render as markers. Planet-type nodes that aren't
   // among our visible planets are hidden planets (free/unassigned, or another player's tutorial
   // reservation): keep them in the layout so their edges stay anchored, but don't surface them
   // as selectable markers — otherwise they show as bare dots you can't actually travel to.
@@ -661,7 +661,7 @@ const MAP_INITIAL_SCALE = 2.1;
 const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1.2 : 0.7;
 const MAP_MAX_SCALE = 50;
 const MAP_LABEL_MIN_SCALE = 1.6;   // edges: overview (batched/faint) vs zoomed-in (per-edge)
-const MAP_NAME_MIN_SCALE = 6;      // other planets'/stations' names appear only past this zoom
+const MAP_NAME_MIN_SCALE = 6;      // other planets'/nodes' names appear only past this zoom
 
 // Uniform 2D projection: one game-units-to-pixels factor for both axes, so the graph
 // keeps its true shape (the round disk stays round instead of being stretched to the
@@ -930,25 +930,17 @@ function drawMap() {
     drawMapLabel(px, py, r, p.name, isSelected, showLabel, isOwned && p.is_capital);
   });
 
-  // Non-planet nodes (stations)
+  // Non-planet nodes
   for (const n of (S.otherNodes || [])) {
     const nc = _map.nodeCoords[n.id];
     if (!nc) continue;
     const [px, py] = projectCanvas(nc.x, nc.y);
     const isSelected = selectedNodeId === n.id;
-    const isShipHere = shipAtNode(S.ship, n.id);
-    const isOnPath = pathNodeSet.has(n.id);
     const s = isSelected ? 7 : (S.mapScale < 1.2 ? 3 : 5);
     ctx.save();
-    if (n.type === 'station') {
-      ctx.beginPath();
-      ctx.rect(px - s, py - s, s * 2, s * 2);
-      ctx.fillStyle = isOnPath ? hexAlpha(routeColor, 0.7) : hexAlpha(pal.warn, 0.65);
-    } else {
-      ctx.beginPath();
-      ctx.arc(px, py, s * 0.7, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? pal.accent : hexAlpha(pal.textMuted, 0.45);
-    }
+    ctx.beginPath();
+    ctx.arc(px, py, s * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = isSelected ? pal.accent : hexAlpha(pal.textMuted, 0.45);
     ctx.fill();
     if (isSelected) { ctx.strokeStyle = routeColor; ctx.lineWidth = 2; ctx.stroke(); }
     drawMapLabel(px, py, s, n.name, isSelected, S.mapScale >= MAP_NAME_MIN_SCALE);
@@ -1180,7 +1172,7 @@ function updateMapInfo(item) {
       else addMoveBtn();
     }
   } else {
-    const typeIcon = item.type === 'station' ? rtsIcon('station') : rtsIcon('space');
+    const typeIcon = rtsIcon('space');
     info.innerHTML = `
       <div class="row"><span class="label">${typeIcon} ${esc(item.name)}</span><span class="chip">${item.type}</span></div>
     `;

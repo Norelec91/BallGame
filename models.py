@@ -60,7 +60,7 @@ class SpaceNode(Base):
     )
 
     id      = Column(BigInteger, primary_key=True, autoincrement=True)
-    type    = Column(String(32),  nullable=False)   # "planet" | "station"
+    type    = Column(String(32),  nullable=False)   # "planet"
     name    = Column(String(128), nullable=False)
     # The galaxy is a pure graph (no geometry, no clusters): the map layout is a deterministic
     # function of the node id (spiral-arm disk), computed on the client.
