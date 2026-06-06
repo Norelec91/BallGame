@@ -24,6 +24,7 @@ from models import ItemCatalog, Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
 from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
+from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.player_service import get_player_by_username
 from api.services.tutorial_colony_service import reserve_new_player_tutorial_colony
 
@@ -130,11 +131,10 @@ def _starter_climate_extreme(value: int | None) -> int:
     return value if value in STARTER_CLIMATE_EXTREMES else random.choice(STARTER_CLIMATE_EXTREMES)
 
 
-def _broadcast_galaxy_updated() -> None:
+def _broadcast_galaxy_updated(db=None) -> None:
     """Best-effort SSE nudge so connected clients refresh the galaxy map."""
     try:
-        from api.sse_bus import broadcast
-        broadcast("galaxy_updated", {})
+        broadcast_after_commit(db, "galaxy_updated", {})
     except Exception:
         pass
 
@@ -181,14 +181,14 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     # Keep a small public free pool topped up for general colonization; the galaxy is
     # unbounded so this always succeeds (it mints fresh planets if needed).
     if ensure_planets_available(db):
-        _broadcast_galaxy_updated()
+        _broadcast_galaxy_updated(db)
     now = int(time.time())
     modules = _load_base_modules(db)
 
     # Mint a fresh capital + private tutorial colony placed one short hop apart, so the
     # tutorial's first voyage is a single nearest-neighbor trip rather than cross-galaxy.
     capital, colony = create_starter_planet_pair(db)
-    _broadcast_galaxy_updated()
+    _broadcast_galaxy_updated(db)
 
     if reserve_new_player_tutorial_colony(db, player, capital, colony, modules["engine"], now) is None:
         raise HTTPException(
@@ -289,8 +289,7 @@ def update_profile(
         player.debug_mode = debug_mode
     db.flush()
     try:
-        from api.sse_bus import publish
-        publish(player.id, "player", {"id": player.id, "debug_mode": bool(player.debug_mode)})
+        publish_after_commit(db, player.id, "player", {"id": player.id, "debug_mode": bool(player.debug_mode)})
     except Exception:
         pass
     return player

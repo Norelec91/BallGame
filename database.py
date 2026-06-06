@@ -136,8 +136,17 @@ def get_db():
     try:
         yield db
         db.commit()
+        from api.services.after_commit import run_after_commit
+
+        run_after_commit(db)
     except Exception:
         db.rollback()
+        from api.services.after_commit import clear_after_commit
+
+        clear_after_commit(db)
         raise
     finally:
+        from api.services.after_commit import clear_after_commit
+
+        clear_after_commit(db)
         db.close()

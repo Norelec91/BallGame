@@ -26,6 +26,7 @@ from game.constants import (
 from game.economy import effective_attack, effective_defense, ship_powered
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
+from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship_and_planet
 from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
@@ -97,8 +98,7 @@ def _apply_ascension(db, player_id: int, delta: int) -> None:
         actor.ascension = (actor.ascension or 0) + delta
         add_notification(db, player_id, ascension_changed_notice(delta))
         try:
-            from api.sse_bus import publish
-            publish(player_id, "player", {"id": player_id, "ascension": actor.ascension})
+            publish_after_commit(db, player_id, "player", {"id": player_id, "ascension": actor.ascension})
         except Exception:
             pass
 
@@ -187,9 +187,9 @@ def terraform(
 
     if planet.owner_id is not None:
         try:
-            from api.sse_bus import publish
             from api.services.tick_service import _planet_payload
-            publish(planet.owner_id, "planet", _planet_payload(planet))
+
+            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
         except Exception:
             pass
 
@@ -248,11 +248,11 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
     # Balls/items moved between planet and ship: notify the player so any open planet
     # and ship inventory views refresh their quantities (no SSE was emitted here before).
     try:
-        from api.sse_bus import publish
         from api.services.tick_service import _planet_payload, _ship_payload
-        publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
         if planet.owner_id is not None:
-            publish(planet.owner_id, "planet", _planet_payload(planet))
+            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
     except Exception:
         pass
 
@@ -351,14 +351,13 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         )
 
     try:
-        from api.sse_bus import publish, broadcast
         from api.services.tick_service import _planet_payload
         from models import Ship as ShipModel
         payload = _planet_payload(planet)
         notified = {ship.owner_id}
-        publish(ship.owner_id, "planet", payload)
+        publish_after_commit(db, ship.owner_id, "planet", payload)
         if old_owner_id is not None and old_owner_id not in notified:
-            publish(old_owner_id, "planet", payload)
+            publish_after_commit(db, old_owner_id, "planet", payload)
             notified.add(old_owner_id)
         for watcher in db.query(ShipModel).filter(
             ShipModel.current_node_id == planet.node_id,
@@ -366,9 +365,9 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
             ShipModel.id != ship.id,
         ).all():
             if watcher.owner_id and watcher.owner_id not in notified:
-                publish(watcher.owner_id, "planet", payload)
+                publish_after_commit(db, watcher.owner_id, "planet", payload)
                 notified.add(watcher.owner_id)
-        broadcast("galaxy_updated", {})
+        broadcast_after_commit(db, "galaxy_updated", {})
     except Exception:
         pass
 
@@ -437,21 +436,20 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     node = planet.node
 
     try:
-        from api.sse_bus import publish, broadcast
         from api.services.tick_service import _planet_payload
         from models import Ship as ShipModel
         payload = _planet_payload(planet)
         notified = {ship.owner_id}
-        publish(ship.owner_id, "planet", payload)
+        publish_after_commit(db, ship.owner_id, "planet", payload)
         for watcher in db.query(ShipModel).filter(
             ShipModel.current_node_id == planet.node_id,
             ShipModel.arrival_epoch_seconds == 0,
             ShipModel.id != ship.id,
         ).all():
             if watcher.owner_id and watcher.owner_id not in notified:
-                publish(watcher.owner_id, "planet", payload)
+                publish_after_commit(db, watcher.owner_id, "planet", payload)
                 notified.add(watcher.owner_id)
-        broadcast("galaxy_updated", {})
+        broadcast_after_commit(db, "galaxy_updated", {})
     except Exception:
         pass
 
@@ -532,9 +530,9 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
 
     if planet.owner_id is not None:
         try:
-            from api.sse_bus import publish
             from api.services.tick_service import _planet_payload
-            publish(planet.owner_id, "planet", _planet_payload(planet))
+
+            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
         except Exception:
             pass
 

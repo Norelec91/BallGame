@@ -35,6 +35,7 @@ from game.ticks import apply_decay, apply_ship_energy
 from models import Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
+from api.services.after_commit import publish_after_commit
 from api.services.concurrency import lock_ship
 from api.notification_messages import (
     deposit_full_notice,
@@ -49,6 +50,7 @@ from api.services.onboarding_service import mark_onboarding_voyage_if_arrived
 logger = logging.getLogger(__name__)
 _NO_TICK_LOCK = object()
 _TICK_ADVISORY_LOCK_KEY = 42004200
+_RESET_TIMESTAMPS_ADVISORY_LOCK_KEY = 42004201
 
 
 def _planet_payload(planet) -> dict:
@@ -209,8 +211,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
             if watcher_owner:
                 add_notification(db, watcher_owner.id, ship_entered_orbit(ship.name))
                 try:
-                    from api.sse_bus import publish
-                    publish(watcher_owner.id, "ship", ship_payload)
+                    publish_after_commit(db, watcher_owner.id, "ship", ship_payload)
                 except Exception:
                     pass
     return True
@@ -251,8 +252,7 @@ def _tick_mining(now: int):
                 if result.became_full:
                     add_notification(db, planet.owner_id, deposit_full_notice(node_name))
                 try:
-                    from api.sse_bus import publish
-                    publish(planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
+                    publish_after_commit(db, planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
                 except Exception:
                     pass
         except Exception:
@@ -277,18 +277,17 @@ def _tick_planets(now: int):
                     if planet.owner_id is not None:
                         add_notification(db, planet.owner_id, planet_decay_notice(planet.node.name, change))
                     try:
-                        from api.sse_bus import publish
                         payload = _planet_payload(planet)
                         notified = set()
                         if planet.owner_id is not None:
-                            publish(planet.owner_id, "planet", payload)
+                            publish_after_commit(db, planet.owner_id, "planet", payload)
                             notified.add(planet.owner_id)
                         for ship in db.query(Ship).filter(
                             Ship.current_node_id == planet.node_id,
                             Ship.arrival_epoch_seconds == 0,
                         ).all():
                             if ship.owner_id and ship.owner_id not in notified:
-                                publish(ship.owner_id, "planet", payload)
+                                publish_after_commit(db, ship.owner_id, "planet", payload)
                                 notified.add(ship.owner_id)
                     except Exception:
                         pass
@@ -317,8 +316,7 @@ def _tick_ships(now: int):
                 apply_ship_energy(db, ship, now)
                 if (ship.energy or 0) != old_energy and ship.owner_id:
                     try:
-                        from api.sse_bus import publish
-                        publish(ship.owner_id, "ship", _ship_payload(db, ship))
+                        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
                     except Exception:
                         pass
         except Exception:
@@ -353,8 +351,7 @@ def _tick_arrivals(now: int):
                     add_notification(db, ship.owner_id, ship_stranded(ship.name))
                 if (arrived or was_paused != now_paused) and ship.owner_id:
                     try:
-                        from api.sse_bus import publish
-                        publish(ship.owner_id, "ship", _ship_payload(db, ship))
+                        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
                     except Exception:
                         pass
         except Exception:
@@ -427,6 +424,14 @@ def reset_timestamps():
     large accrual backlog on the first tick."""
     now = int(time.time())
     with get_db() as db:
+        if db.bind.dialect.name == "postgresql":
+            locked = db.execute(
+                text("SELECT pg_try_advisory_xact_lock(:key)"),
+                {"key": _RESET_TIMESTAMPS_ADVISORY_LOCK_KEY},
+            ).scalar()
+            if not locked:
+                logger.info("Skipping timestamp reset; another startup holds the reset lock")
+                return
         for planet in db.query(Planet).all():
             init_planet_timestamps(planet, now)
         for ship in db.query(Ship).all():

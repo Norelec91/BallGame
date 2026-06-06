@@ -1,7 +1,7 @@
 from fastapi import HTTPException
 
 from api.schemas.chat import ConversationResponse, DirectMessageResponse
-from api.sse_bus import publish
+from api.services.after_commit import publish_after_commit
 from repositories.chat import add_direct_message, get_conversation
 from repositories.notifications import add_notification
 from repositories.ships import ships_in_orbit_with_tier
@@ -26,7 +26,7 @@ def send_direct_message(db, ship, recipient_id: int, text: str) -> DirectMessage
     msg = add_direct_message(db, ship.owner_id, recipient_id, text)
     db.flush()
     response = DirectMessageResponse.from_msg(msg)
-    publish(recipient_id, "chat", response.model_dump())
+    publish_after_commit(db, recipient_id, "chat", response.model_dump())
     sender_name = msg.sender.username if msg.sender else "?"
     add_notification(db, recipient_id, f"Message from {sender_name}: {text[:60]}", push=True, toast=True)
     return response

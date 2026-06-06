@@ -23,6 +23,7 @@ from game.economy import (
 )
 from game.graph import dijkstra_path, edge_weight
 from models import Planet, Player, Ship, Item, SpaceNode
+from api.services.after_commit import publish_after_commit
 from api.services.concurrency import lock_ship, lock_ships
 from repositories.inventory import loot_ship_hold, pay_ship_balls
 from repositories.events import record_event
@@ -337,11 +338,11 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
     if target.hp <= 1:
         loot = _execute_boarding(db, ship, target)
         try:
-            from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+            publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
             if target.owner_id is not None:
-                publish(target.owner_id, "ship", _ship_payload(db, target))
+                publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
         except Exception:
             pass
         return AttackShipResult(
@@ -398,11 +399,11 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         boarded = True
 
     try:
-        from api.sse_bus import publish
         from api.services.tick_service import _ship_payload
-        publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
         if target.owner_id is not None:
-            publish(target.owner_id, "ship", _ship_payload(db, target))
+            publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
     except Exception:
         pass
     record_event(db, ship.owner_id, "first_combat")
@@ -438,9 +439,9 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
     apply_ship_upgrade(ship)
     if ship.owner_id:
         try:
-            from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+            publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
         except Exception:
             pass
     next_cost = next_ship_upgrade_cost(ship.level)
@@ -469,9 +470,9 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     ship.hp = ship.hull
     if ship.owner_id:
         try:
-            from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+            publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
         except Exception:
             pass
     return ShipRepairResult(hp=ship.hp, hull=ship.hull, cost=cost)

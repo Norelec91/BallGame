@@ -97,19 +97,19 @@ def update_existing_ship(
     updated_ship = or_404(update_ship(db, ship_id, update_data), "Ship not found")
     if "name" in update_data and updated_ship.owner_id:
         try:
-            from api.sse_bus import publish
+            from api.services.after_commit import publish_after_commit
             from api.services.tick_service import _ship_payload
             from models import Ship as ShipModel
             payload = _ship_payload(db, updated_ship)
             notified = {updated_ship.owner_id}
-            publish(updated_ship.owner_id, "ship", payload)
+            publish_after_commit(db, updated_ship.owner_id, "ship", payload)
             for watcher in db.query(ShipModel).filter(
                 ShipModel.current_node_id == updated_ship.current_node_id,
                 ShipModel.arrival_epoch_seconds == 0,
                 ShipModel.id != updated_ship.id,
             ).all():
                 if watcher.owner_id and watcher.owner_id not in notified:
-                    publish(watcher.owner_id, "ship", payload)
+                    publish_after_commit(db, watcher.owner_id, "ship", payload)
                     notified.add(watcher.owner_id)
         except Exception:
             pass

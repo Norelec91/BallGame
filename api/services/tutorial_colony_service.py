@@ -6,6 +6,7 @@ from typing import Optional
 from game.constants import TRAVEL_SECS_PER_UNIT
 from models import Event, ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 from repositories.items import get_or_create_base_item
+from api.services.after_commit import broadcast_after_commit
 from api.services.onboarding_service import release_private_tutorial_colonies
 
 TUTORIAL_COLONY_TRAVEL_SECONDS = 10 * 60
@@ -95,8 +96,7 @@ def _reserve_tutorial_colony_planet(
     _ensure_tutorial_connection(db, capital, colony, _tutorial_travel_weight(engine_module))
     db.flush()
     try:
-        from api.sse_bus import broadcast
-        broadcast("galaxy_updated", {})
+        broadcast_after_commit(db, "galaxy_updated", {})
     except Exception:
         pass
     return colony

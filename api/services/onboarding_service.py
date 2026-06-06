@@ -1,6 +1,7 @@
 """Persistent onboarding state helpers."""
 import time
 
+from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from game.constants import CLAIM_RED_BALL_COST
 from models import Planet, Player, Ship
 from repositories.inventory import ship_item_qty
@@ -32,10 +33,9 @@ def onboarding_payload(player: Player) -> dict:
     return payload
 
 
-def _publish_onboarding(player: Player) -> None:
+def _publish_onboarding(db, player: Player) -> None:
     try:
-        from api.sse_bus import publish
-        publish(player.id, "player", onboarding_payload(player))
+        publish_after_commit(db, player.id, "player", onboarding_payload(player))
     except Exception:
         pass
 
@@ -67,8 +67,7 @@ def release_private_tutorial_colonies(db, player_id: int) -> bool:
     for planet in planets:
         planet.tutorial_owner_id = None
     try:
-        from api.sse_bus import broadcast
-        broadcast("galaxy_updated", {})
+        broadcast_after_commit(db, "galaxy_updated", {})
     except Exception:
         pass
     return True
@@ -97,7 +96,7 @@ def mark_onboarding_step_complete(db, player_id: int, step: str, *, publish: boo
         release_private_tutorial_colonies(db, player_id)
 
     if changed and publish:
-        _publish_onboarding(player)
+        _publish_onboarding(db, player)
     return player
 
 

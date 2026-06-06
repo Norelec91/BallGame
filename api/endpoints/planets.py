@@ -90,8 +90,9 @@ def update_existing_planet(
     result = or_404(update_planet(db, planet_id, update_data), "Planet not found")
     if "name" in update_data:
         try:
-            from api.sse_bus import broadcast
-            broadcast("galaxy_updated", {})
+            from api.services.after_commit import broadcast_after_commit
+
+            broadcast_after_commit(db, "galaxy_updated", {})
         except Exception:
             pass
     return result

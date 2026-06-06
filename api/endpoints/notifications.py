@@ -50,30 +50,26 @@ def mark_read(player_id: int, db=Depends(get_db), current_player=Depends(get_cur
 @router.get("/players/{player_id}/notifications/stream")
 async def notification_stream(player_id: int, token: Optional[str] = Query(None)):
     """Server-Sent Events stream: pushes planet/ship/notification events via in-memory bus."""
-    from api.database import get_db as _get_db
+    from database import get_db as db_session
     from api.services.auth_service import get_current_player
 
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    db = next(_get_db())
-    try:
+    with db_session() as db:
         player = get_current_player(db, token)
-    finally:
-        db.close()
-    if player.id != player_id and not (player.is_admin or player.is_owner):
+        requester_id = player.id
+        can_view_all = bool(player.is_admin or player.is_owner)
+    if requester_id != player_id and not can_view_all:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
     async def event_generator():
-        from api.database import get_db as _get_db
+        from database import get_db as db_session
         from api import sse_bus
 
         # Send initial unread count on connect
-        db = next(_get_db())
-        try:
+        with db_session() as db:
             count = unread_count(db, player_id)
-            yield f"data: {json.dumps({'unread_count': count})}\n\n"
-        finally:
-            db.close()
+        yield f"data: {json.dumps({'unread_count': count})}\n\n"
 
         q = sse_bus.subscribe(player_id)
         try:

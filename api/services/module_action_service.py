@@ -17,6 +17,7 @@ from game.economy import (
 )
 from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
+from api.services.after_commit import publish_after_commit
 from api.services.concurrency import lock_ship
 from repositories.events import record_event
 from repositories.inventory import adjust_ship_item, pay_ship_balls
@@ -27,9 +28,9 @@ def _publish_ship(db, ship):
     if not ship.owner_id:
         return
     try:
-        from api.sse_bus import publish
         from api.services.tick_service import _ship_payload
-        publish(ship.owner_id, "ship", _ship_payload(db, ship))
+
+        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
     except Exception:
         pass
 
