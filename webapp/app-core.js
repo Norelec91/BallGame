@@ -3247,4 +3247,5 @@ export {
   rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
   STANCE_LABELS,
+  onboardingIsComplete,
 };

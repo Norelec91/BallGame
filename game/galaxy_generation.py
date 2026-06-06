@@ -24,9 +24,10 @@ from .constants import (
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
     DORONZO_PLANET_COUNT,
+    GALAXY_ARMS,
     MAX_PLANET_LEVEL,
 )
-from .galaxy_layout import edge_weight, nearest_nodes, node_positions
+from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
 from .planets import calculate_level
 
 logger = logging.getLogger(__name__)
@@ -244,10 +245,11 @@ def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
     """Lock and return two public unclaimed planets for registration.
 
     Registration consumes a double slot: one planet becomes the capital, the other is reserved
-    as that player's private tutorial colony. The pair is chosen to be joined by the lightest
-    existing edge, so the tutorial's first voyage is a single short hop rather than a cross-
-    galaxy haul. Only the two returned planets are locked (FOR UPDATE SKIP LOCKED), so concurrent
-    registrations don't serialize on the whole free-planet set.
+    as that player's private tutorial colony. The pair must be joined by a real edge so the
+    tutorial's first voyage is a single short hop; if the free pool has no adjacent pair this
+    returns None and the caller mints a guaranteed-adjacent fresh pair (grow_and_pick_starter_pair)
+    rather than handing out two far-apart planets. Only the two returned planets are locked
+    (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the whole free set.
     """
     free_nodes = {
         nid for (nid,) in db.query(Planet.node_id).filter(
@@ -274,10 +276,10 @@ def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
         .limit(_STARTER_PAIR_EDGE_CANDIDATES)
         .all()
     ]
-    # Fallback when no two free planets are adjacent: any two free planets (legacy behavior).
+    # No adjacent free pair: let the caller mint a guaranteed-adjacent fresh pair instead of
+    # handing out two far-apart planets (which would put the colony across the galaxy).
     if not candidate_pairs:
-        a, b, *_ = free_nodes
-        candidate_pairs = [(a, b)]
+        return None
 
     # Lock only the two planets of a candidate pair; if a concurrent registration grabbed one,
     # try the next-lightest pair rather than serializing on the whole free set.
@@ -298,13 +300,48 @@ def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
     return None
 
 
-def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
-    """Generate a fresh public starter pair and return it.
+def _connect_nodes(db, a_id: int, b_id: int, weight: int) -> None:
+    """Add an undirected edge unless the two nodes are already connected."""
+    if a_id == b_id:
+        return
+    lo, hi = (a_id, b_id) if a_id < b_id else (b_id, a_id)
+    if db.get(NodeConnection, (lo, hi)) is None:
+        db.add(NodeConnection(node_a_id=lo, node_b_id=hi, weight=max(1, weight)))
 
-    Fallback for when pick_starter_planet_pair finds nothing free (every existing pair was
-    locked by a concurrent registration): both planets are created in this session, so they
-    are immediately usable without contending for row locks.
+
+def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
+    """Mint a fresh capital + colony one short hop apart, used when the free pool has no adjacent
+    pair (so the starter colony is never placed across the galaxy regardless of how many neutral
+    planets players have claimed).
+
+    A node's position is a pure function of its id, and with GALAXY_ARMS arms consecutive ids land
+    on DIFFERENT arms (far apart); only ids on the SAME arm (equal id modulo GALAXY_ARMS), one ring
+    out, are spatially adjacent. So we mint until a newly assigned id lands on the anchor's arm and
+    use that as the mate. We check the ACTUAL assigned id rather than assume a fixed offset, because
+    concurrent registrations interleave the global id sequence. The skipped ids become ordinary
+    public planets that top up the free pool, and a direct edge is guaranteed. Both planets are
+    created in this session, so they are immediately usable without contending for row locks.
     """
-    first = generate_planet(db)
-    second = generate_planet(db)
-    return first, second
+    anchor = generate_planet(db)
+    arm = anchor.node_id % GALAXY_ARMS
+
+    minted: list[Planet] = []
+    mate: "Planet | None" = None
+    for _ in range(2 * GALAXY_ARMS + 2):
+        planet = generate_planet(db)
+        minted.append(planet)
+        if planet.node_id % GALAXY_ARMS == arm:
+            mate = planet
+            break
+    if mate is None:
+        # Pathological id interleaving: fall back to the spatially nearest minted node, which the
+        # guaranteed edge below still makes a single (if slightly longer) hop.
+        pos = node_positions([anchor.node_id, *(p.node_id for p in minted)])
+        mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
+
+    pos = node_positions([anchor.node_id, mate.node_id])
+    _connect_nodes(
+        db, anchor.node_id, mate.node_id,
+        edge_weight(pos[anchor.node_id], pos[mate.node_id], anchor.node_id, mate.node_id),
+    )
+    return anchor, mate

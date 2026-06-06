@@ -9,6 +9,7 @@ import {
   ballQty, ballEtaToAfford,
   refreshMissionObjective,
   fmtNumber,
+  onboardingIsComplete,
 } from './app-core.js';
 
 
@@ -447,6 +448,8 @@ function ensureModuleBonusModal() {
 }
 
 function openModuleBonusModal(slot) {
+  // Module detail info is suppressed during the scripted onboarding to keep focus on the beats.
+  if (!onboardingIsComplete()) return;
   const s = S.ship;
   const item = s?.[slot];
   if (!s || !item) return;

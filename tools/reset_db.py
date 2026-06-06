@@ -34,6 +34,9 @@ srv.dispose()
 print(f"dropped & recreated database {DB_NAME!r}")
 
 create_tables()
-ensure_planets_available(min_unassigned=10)
+# Doronzo first so the NPC core takes the lowest node ids (galactic centre); the free pool fills
+# outward. Free planets are bare junctions the map doesn't draw, so seeding them first would leave
+# an empty centre ringed by Doronzo.
 ensure_doronzo_empire()
+ensure_planets_available(min_unassigned=10)
 print("schema created + galaxy seeded")

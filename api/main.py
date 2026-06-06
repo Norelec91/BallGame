@@ -40,8 +40,11 @@ async def lifespan(app: FastAPI):
     create_tables()
     logger.info("Database tables ready")
     reset_timestamps()
-    ensure_planets_available(min_unassigned=10)
+    # Seed Doronzo first so the NPC core takes the lowest node ids (the galactic centre); the
+    # free pool then fills outward. Free planets are bare junctions the map doesn't draw, so if
+    # they took the centre ids the map would show a hole there surrounded by the Doronzo ring.
     ensure_doronzo_empire()
+    ensure_planets_available(min_unassigned=10)
     logger.info("Galaxy ready")
     if os.path.isdir(_webapp_dir):
         from api.services.client_constants_check import check_client_constants

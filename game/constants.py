@@ -27,10 +27,12 @@ GALAXY_JITTER = 0.25         # arm thickness as a fraction of the RADIUS (arms w
 # edges the same way, plus a minimum spanning tree over the positions for guaranteed connectivity.
 BRIDGE_NEIGHBORS_MIN = 1     # min links a node makes to its spatial neighbors
 BRIDGE_NEIGHBORS_MAX = 4     # max links a node makes to its spatial neighbors
-# At TRAVEL_SECS_PER_UNIT=30, a nearest-neighbor hop (~GALAXY_DISK_SPACING*sqrt(pi)) is ~10 minutes.
-WEIGHT_PER_UNIT = 0.20       # NodeConnection weight per unit of layout distance
-WEIGHT_JITTER = 0.15         # +/- fraction of deterministic per-edge weight variance
-BRIDGE_MIN_WEIGHT = 20       # an edge is never cheaper than one nearest-neighbor hop
+# Tuned so the AVERAGE hop is ~10 minutes at TRAVEL_SECS_PER_UNIT=30 (weight 20 = 10 min at
+# speed 1), with real variance instead of a flat floor: weight tracks the drawn distance (near
+# nodes cheap, far nodes costly) plus a per-edge jitter, so hops range from ~2 to ~40 minutes.
+WEIGHT_PER_UNIT = 0.28       # NodeConnection weight per unit of layout distance (sets the mean)
+WEIGHT_JITTER = 0.35         # +/- fraction of deterministic per-edge weight variance
+BRIDGE_MIN_WEIGHT = 4        # floor only for degenerate near-zero distances; low so short hops exist
 
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6

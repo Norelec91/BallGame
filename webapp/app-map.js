@@ -9,6 +9,7 @@ import {
   openAttackPreviewModal, openAttackResultModal,
   refreshMissionObjective,
   fmtNumber,
+  onboardingIsComplete,
 } from './app-core.js';
 
 // ── Map palette helpers ────────────────────────────────────────────────────
@@ -212,7 +213,6 @@ register('map', async () => {
     if (_map.proj) {
       let bestDist = Infinity;
       for (const item of [...S.planets, ...(S.otherNodes || [])]) {
-        if (item.is_free) continue;  // bare junction: not selectable, only its edges show
         const [px, py] = projectCanvas(item.x, item.y, item.z ?? 0);
         const d = Math.hypot(mx - px, my - py);
         if (d < 18 && d < bestDist) { hit = item; bestDist = d; }
@@ -308,7 +308,6 @@ function renderMapSensorContacts(ships = []) {
           <div class="map-target-card">
             <div class="map-target-status">
               <span>${hullState}</span>
-              <span>${fmtNumber(hullPct || 0)}% INTEGRITY</span>
             </div>
             <div class="map-target-meter"><span style="width:${hullPct}%"></span></div>
             <div class="map-target-actions">
@@ -763,6 +762,9 @@ function fitPlayerView() {
 }
 
 function applyZoom(cx, cy, factor) {
+  // Map zoom (wheel + pinch) is locked during the scripted onboarding to keep the framing fixed;
+  // programmatic framing sets S.mapScale directly and is unaffected.
+  if (!onboardingIsComplete()) return;
   const newScale = Math.max(MAP_MIN_SCALE, Math.min(MAP_MAX_SCALE, S.mapScale * factor));
   const eff = newScale / S.mapScale;
   S.mapOffset.x = cx - (cx - S.mapOffset.x) * eff;
@@ -885,9 +887,8 @@ function drawMap() {
   };
 
   S.planets.forEach(p => {
-    // Free, unassigned planets are bare graph junctions: keep their edges (anchored by the
-    // node layout) but draw no planet marker.
-    if (p.is_free) return;
+    // Neutral (unclaimed, unowned) planets are drawn too — in the muted border color — so players
+    // can find and claim them; owned planets use their owner's color below.
     const nc = _map.nodeCoords[p.node_id];
     if (!nc) return;
     const [px, py] = projectCanvas(nc.x, nc.y);
@@ -1149,7 +1150,7 @@ function updateMapInfo(item) {
     info.innerHTML = `
       <div class="row">
         <span class="entity-name planet-title-inline">
-          <span class="planet-title-name">${rtsIcon('planet')} ${esc(planet.name)}</span>
+          <span class="planet-title-name">${rtsIcon('planet')} ${esc(planet.name || 'Unclaimed planet')}</span>
           ${planet.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
         </span>
         <span class="chip chip-accent">Level ${fmtNumber(planet.level)}</span>
