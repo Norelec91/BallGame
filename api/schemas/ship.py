@@ -18,7 +18,7 @@ from game.economy import (
     ship_is_moving as _ship_is_moving,
     ship_repair_cost,
 )
-from .player import PlayerResponse
+from .player import PlayerPublicResponse
 from .item import ItemResponse
 from .planet import SpaceNodeInfo
 
@@ -87,7 +87,7 @@ class ShipUpdate(BaseModel):
 
 class ShipResponse(ShipBase, OrmBaseModel):
     id: int
-    owner: Optional[PlayerResponse] = None
+    owner: Optional[PlayerPublicResponse] = None
     current_node: Optional[SpaceNodeInfo] = None
     destination_node: Optional[SpaceNodeInfo] = None
     generator: Optional[ItemResponse] = None

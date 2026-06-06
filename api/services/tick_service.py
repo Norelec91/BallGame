@@ -227,135 +227,145 @@ def update_ship_travel(db, ship: Ship, now: int | None = None) -> bool:
     return finalize_ship_arrival(db, ship, now)
 
 
+_TICK_BATCH_SIZE = 200
+
+
+def _lock_chunk(db, model, ids):
+    """Lock the given ids FOR UPDATE in one statement. On PostgreSQL skip_locked leaves
+    rows currently held by a request for the next tick rather than waiting on them, so the
+    tick never blocks (and so can never be a party in a lock-wait cycle / deadlock)."""
+    query = db.query(model).filter(model.id.in_(ids))
+    if db.bind.dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True)
+    return query.all()
+
+
+def _run_batched(model, ids, process_row, label):
+    """Run process_row(db, obj) for every id, batching up to _TICK_BATCH_SIZE rows per
+    transaction to amortise BEGIN/COMMIT and the row-locking SELECT. Batches stay small so
+    row locks are still held only briefly (a request waits at most one batch, and skip_locked
+    means the tick itself never waits). If a batch errors it is rolled back and its rows are
+    retried one transaction each, so a single bad row cannot starve the rest of its batch;
+    the per-row work is timestamp-based and idempotent, so re-running a rolled-back batch's
+    rows reproduces the same result."""
+    for start in range(0, len(ids), _TICK_BATCH_SIZE):
+        chunk = ids[start:start + _TICK_BATCH_SIZE]
+        try:
+            with get_db() as db:
+                for obj in _lock_chunk(db, model, chunk):
+                    process_row(db, obj)
+        except Exception:
+            logger.exception("Tick %s batch failed; retrying rows individually", label)
+            for one in chunk:
+                try:
+                    with get_db() as db:
+                        for obj in _lock_chunk(db, model, [one]):
+                            process_row(db, obj)
+                except Exception:
+                    logger.exception("Error tick %s id=%s", label, one)
+
+
 def _tick_mining(now: int):
-    # One short transaction per planet (like _tick_planets): mining writes the planet's
-    # `items` ball-stack rows, and the request path applies mining on read too
-    # (GET /planets/{id}/inventory). A single transaction over all planets held those
-    # item-row locks for the whole loop and deadlocked against those requests; per-planet
-    # transactions release each lock immediately, so at worst a request briefly waits.
+    # Mining writes the planet's `items` ball-stack rows, and the request path applies mining
+    # on read too (GET /planets/{id}/inventory). Batched transactions (not one over all
+    # planets) keep the held item-row locks short, and skip_locked means the tick never waits
+    # on a request-held row, so the deadlock the loop-wide transaction caused cannot recur.
     with get_db() as db:
         planet_ids = [pid for (pid,) in db.query(Planet.id).order_by(Planet.id).all()]
 
-    for planet_id in planet_ids:
+    def process(db, planet):
+        node_name = planet.node.name
+        result = apply_planet_mining(db, planet, now)
+        if result.gained <= 0:
+            return
+        if result.became_full:
+            add_notification(db, planet.owner_id, deposit_full_notice(node_name))
         try:
-            with get_db() as db:
-                planet_query = db.query(Planet).filter(Planet.id == planet_id)
-                if db.bind.dialect.name == "postgresql":
-                    planet_query = planet_query.with_for_update(skip_locked=True)
-                planet = planet_query.first()
-                if planet is None:
-                    continue
-                node_name = planet.node.name
-                result = apply_planet_mining(db, planet, now)
-                if result.gained <= 0:
-                    continue
-                if result.became_full:
-                    add_notification(db, planet.owner_id, deposit_full_notice(node_name))
-                try:
-                    publish_after_commit(db, planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
-                except Exception:
-                    pass
+            publish_after_commit(db, planet.owner_id, "planet", {"id": planet.id, "balls": result.new_balls})
         except Exception:
-            logger.exception("Error tick planet mine id=%s", planet_id)
+            pass
+
+    _run_batched(Planet, planet_ids, process, "planet mine")
 
 
 def _tick_planets(now: int):
     with get_db() as db:
         planet_ids = [pid for (pid,) in db.query(Planet.id).order_by(Planet.id).all()]
 
-    for planet_id in planet_ids:
+    def process(db, planet):
+        change = apply_decay(planet, now)
+        if change is None:
+            return
+        if planet.owner_id is not None:
+            add_notification(db, planet.owner_id, planet_decay_notice(planet.node.name, change))
         try:
-            with get_db() as db:
-                planet_query = db.query(Planet).filter(Planet.id == planet_id)
-                if db.bind.dialect.name == "postgresql":
-                    planet_query = planet_query.with_for_update(skip_locked=True)
-                planet = planet_query.first()
-                if planet is None:
-                    continue
-                change = apply_decay(planet, now)
-                if change is not None:
-                    if planet.owner_id is not None:
-                        add_notification(db, planet.owner_id, planet_decay_notice(planet.node.name, change))
-                    try:
-                        payload = _planet_payload(planet)
-                        notified = set()
-                        if planet.owner_id is not None:
-                            publish_after_commit(db, planet.owner_id, "planet", payload)
-                            notified.add(planet.owner_id)
-                        for ship in db.query(Ship).filter(
-                            Ship.current_node_id == planet.node_id,
-                            Ship.arrival_epoch_seconds == 0,
-                        ).all():
-                            if ship.owner_id and ship.owner_id not in notified:
-                                publish_after_commit(db, ship.owner_id, "planet", payload)
-                                notified.add(ship.owner_id)
-                    except Exception:
-                        pass
+            payload = _planet_payload(planet)
+            notified = set()
+            if planet.owner_id is not None:
+                publish_after_commit(db, planet.owner_id, "planet", payload)
+                notified.add(planet.owner_id)
+            for ship in db.query(Ship).filter(
+                Ship.current_node_id == planet.node_id,
+                Ship.arrival_epoch_seconds == 0,
+            ).all():
+                if ship.owner_id and ship.owner_id not in notified:
+                    publish_after_commit(db, ship.owner_id, "planet", payload)
+                    notified.add(ship.owner_id)
         except Exception:
-            logger.exception("Error tick planet id=%s", planet_id)
+            pass
+
+    _run_batched(Planet, planet_ids, process, "planet")
 
 
 def _tick_ships(now: int):
-    # Per-ship transactions: ship reads apply energy/arrival on read too
-    # (ship_service._refresh_ship -> update_ship_travel), so a single transaction over all
-    # ships would hold their `ships` row locks for the whole loop and deadlock against
-    # those requests. Short per-ship transactions release each lock immediately.
+    # Batched transactions: ship reads apply energy/arrival on read too
+    # (ship_service._refresh_ship -> update_ship_travel). Small batches keep the `ships` row
+    # locks short and skip_locked means the tick never waits on a request-held row, so the
+    # loop-wide deadlock against those reads cannot recur.
     with get_db() as db:
         ship_ids = [sid for (sid,) in db.query(Ship.id).all()]
 
-    for ship_id in ship_ids:
-        try:
-            with get_db() as db:
-                ship_query = db.query(Ship).filter(Ship.id == ship_id)
-                if db.bind.dialect.name == "postgresql":
-                    ship_query = ship_query.with_for_update(skip_locked=True)
-                ship = ship_query.first()
-                if ship is None:
-                    continue
-                old_energy = ship.energy or 0
-                apply_ship_energy(db, ship, now)
-                if (ship.energy or 0) != old_energy and ship.owner_id:
-                    try:
-                        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-                    except Exception:
-                        pass
-        except Exception:
-            logger.exception("Error tick ship id=%s", ship_id)
+    def process(db, ship):
+        old_energy = ship.energy or 0
+        apply_ship_energy(db, ship, now)
+        if (ship.energy or 0) != old_energy and ship.owner_id:
+            try:
+                publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
+            except Exception:
+                pass
+
+    _run_batched(Ship, ship_ids, process, "ship")
 
 
 def _tick_arrivals(now: int):
-    # Per-ship transactions, same reasoning as _tick_ships: finalize_ship_arrival writes
-    # the `ships` row and the request path runs it on read, so a loop-wide transaction
-    # deadlocks against ship reads. (The old single transaction also aborted the whole
-    # loop on any one ship's error.)
+    # Batched transactions, same reasoning as _tick_ships: finalize_ship_arrival writes the
+    # `ships` row and the request path runs it on read. Only ships that are actually traveling
+    # (arrival_epoch_seconds != 0, which includes paused-mid-arc ships) can do any work here;
+    # a stationary ship returns immediately, so we skip them and avoid locking them at all.
     with get_db() as db:
-        ship_ids = [sid for (sid,) in db.query(Ship.id).all()]
+        ship_ids = [
+            sid for (sid,) in db.query(Ship.id)
+            .filter(Ship.arrival_epoch_seconds != 0)
+            .all()
+        ]
 
-    for ship_id in ship_ids:
-        try:
-            with get_db() as db:
-                ship_query = db.query(Ship).filter(Ship.id == ship_id)
-                if db.bind.dialect.name == "postgresql":
-                    ship_query = ship_query.with_for_update(skip_locked=True)
-                ship = ship_query.first()
-                if ship is None:
-                    continue
-                was_paused = bool(ship.paused_epoch_seconds)
-                arrived = finalize_ship_arrival(db, ship, now)
-                now_paused = bool(ship.paused_epoch_seconds)
-                # Only notify when the strand is permanent (no generator output can ever
-                # repower the ship); underpowered ships limp in short pause/resume cycles
-                # and would otherwise spam a notification every tick.
-                if (now_paused and not was_paused and ship.owner_id
-                        and ship_generator_production(db, ship) == 0):
-                    add_notification(db, ship.owner_id, ship_stranded(ship.name))
-                if (arrived or was_paused != now_paused) and ship.owner_id:
-                    try:
-                        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-                    except Exception:
-                        pass
-        except Exception:
-            logger.exception("Error tick ship arrival id=%s", ship_id)
+    def process(db, ship):
+        was_paused = bool(ship.paused_epoch_seconds)
+        arrived = finalize_ship_arrival(db, ship, now)
+        now_paused = bool(ship.paused_epoch_seconds)
+        # Only notify when the strand is permanent (no generator output can ever
+        # repower the ship); underpowered ships limp in short pause/resume cycles
+        # and would otherwise spam a notification every tick.
+        if (now_paused and not was_paused and ship.owner_id
+                and ship_generator_production(db, ship) == 0):
+            add_notification(db, ship.owner_id, ship_stranded(ship.name))
+        if (arrived or was_paused != now_paused) and ship.owner_id:
+            try:
+                publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
+            except Exception:
+                pass
+
+    _run_batched(Ship, ship_ids, process, "ship arrival")
 
 
 def _acquire_tick_lock():

@@ -11,6 +11,7 @@ from typing import Optional
 
 import jwt
 from fastapi import HTTPException, status
+from dotenv import load_dotenv
 
 from game.biology import clamp_bio_to_level
 from game.constants import CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
@@ -26,12 +27,29 @@ from models import ItemCatalog, Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
 from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
-from api.services.after_commit import broadcast_after_commit, publish_after_commit
+from api.services.after_commit import broadcast_after_commit
 from api.services.player_service import get_player_by_username
 from api.services.tutorial_colony_service import reserve_new_player_tutorial_colony
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change_me_in_production")
-ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+load_dotenv()
+
+
+def _required_secret_key() -> str:
+    key = (os.getenv("JWT_SECRET_KEY") or "").strip()
+    if not key or key in {"change_me_in_production", "change_this_secret_key"}:
+        raise RuntimeError("JWT_SECRET_KEY must be set to a strong non-placeholder value")
+    return key
+
+
+def _jwt_algorithm() -> str:
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    if algorithm not in {"HS256", "HS384", "HS512"}:
+        raise RuntimeError("JWT_ALGORITHM must be one of HS256, HS384, or HS512")
+    return algorithm
+
+
+SECRET_KEY = _required_secret_key()
+ALGORITHM = _jwt_algorithm()
 EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_HOURS", "72")) * 3600
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PASSWORD_SCHEME = "pbkdf2_sha256"
@@ -282,7 +300,6 @@ def update_profile(
     player: Player,
     new_email: Optional[str],
     new_password: Optional[str],
-    debug_mode: Optional[bool] = None,
 ) -> Player:
     if new_email is not None:
         new_email = _normalize_email(new_email)
@@ -293,13 +310,7 @@ def update_profile(
     if new_password is not None:
         _validate_password(new_password)
         player.password_hash = _hash_password(new_password)
-    if debug_mode is not None and (player.is_owner or player.is_admin):
-        player.debug_mode = debug_mode
     db.flush()
-    try:
-        publish_after_commit(db, player.id, "player", {"id": player.id, "debug_mode": bool(player.debug_mode)})
-    except Exception:
-        pass
     return player
 
 

@@ -7,6 +7,12 @@ let leaderboardEntries = [];
 let leaderboardLoaded = false;
 let leaderboardLoading = false;
 
+const HIDDEN_LEADERBOARD_NAMES = new Set(['impero doronzo']);
+
+function isHiddenLeaderboardEntry(entry) {
+  return HIDDEN_LEADERBOARD_NAMES.has(String(entry?.username || '').trim().toLowerCase());
+}
+
 function leaderboardDrawer() { return el('leaderboard-drawer'); }
 function leaderboardBody() { return el('leaderboard-body'); }
 
@@ -18,16 +24,19 @@ function renderLeaderboardList(filter = '') {
   const list = el('leaderboard-list');
   if (!list) return;
   const q = filter.trim().toLowerCase();
-  const visible = leaderboardEntries.filter(e => !q || String(e.username || '').toLowerCase().includes(q));
+  const visible = leaderboardEntries
+    .filter(e => !isHiddenLeaderboardEntry(e))
+    .filter(e => !q || String(e.username || '').toLowerCase().includes(q));
   if (!visible.length) {
     list.innerHTML = '<div class="empty-muted">NO PLAYERS</div>';
     return;
   }
 
-  const rows = visible.map(e => {
+  const rows = visible.map((e, index) => {
     const isMe = S.player && e.player_id === S.player.id;
     const nameClass = isMe ? 'text-self' : '';
-    const rank = e.rank <= 3 ? `${rtsIcon('medal')} ${fmtNumber(e.rank)}` : `#${fmtNumber(e.rank)}`;
+    const displayRank = index + 1;
+    const rank = displayRank <= 3 ? `${rtsIcon('medal')} ${fmtNumber(displayRank)}` : `#${fmtNumber(displayRank)}`;
     const asc = e.ascension ?? 0;
     return `
       <div class="leaderboard-row">

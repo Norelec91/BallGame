@@ -7,7 +7,10 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from dotenv import load_dotenv
 from starlette.types import Scope
+
+load_dotenv()
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -20,10 +23,20 @@ from api.endpoints import players, planets, ships, items, nodes
 from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions, events
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
-from api.services.rate_limit import action_rate_limit
+from api.services.rate_limit import action_rate_limit, auth_rate_limit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def _cors_origins() -> list[str]:
+    raw = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
+    if not raw:
+        return []
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    if "*" in origins:
+        raise RuntimeError("CORS_ALLOW_ORIGINS cannot include '*'")
+    return origins
 
 
 @asynccontextmanager
@@ -72,11 +85,14 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
-# CORS middleware
+cors_origins = _cors_origins()
+
+# CORS middleware. Same-origin web/PWA mode needs no cross-origin access; deployments
+# with a separate web origin must opt in via CORS_ALLOW_ORIGINS.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production: restrict the allowed origins
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=bool(cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -88,14 +104,14 @@ api_router.include_router(planets.router)
 api_router.include_router(ships.router)
 api_router.include_router(items.router)
 api_router.include_router(nodes.router)
-api_router.include_router(auth.router)
+api_router.include_router(auth.router, dependencies=[Depends(auth_rate_limit)])
 api_router.include_router(notifications.router)
 # Mutating game actions are rate-limited per player (reads in these routers pass free).
 api_router.include_router(ship_actions.router, dependencies=[Depends(action_rate_limit)])
 api_router.include_router(planet_actions.router, dependencies=[Depends(action_rate_limit)])
 api_router.include_router(module_actions.router, dependencies=[Depends(action_rate_limit)])
 api_router.include_router(events.router)
-api_router.include_router(chat_ep.router)
+api_router.include_router(chat_ep.router, dependencies=[Depends(action_rate_limit)])
 api_router.include_router(config_ep.router)
 app.include_router(api_router)
 

@@ -223,6 +223,9 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
     if to_ship:
         apply_planet_mining(db, planet)
 
+    if planet.owner_id != ship.owner_id:
+        raise HTTPException(status_code=403, detail="Not your planet")
+
     source_qty = planet_item_qty(db, planet, item) if to_ship else ship_item_qty(db, ship, item)
     source_name = "Planet" if to_ship else "Ship"
     if source_qty < quantity:

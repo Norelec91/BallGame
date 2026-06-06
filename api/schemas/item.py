@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
-from .player import PlayerResponse
+from .player import PlayerPublicResponse
 
 
 class ItemBase(BaseModel):
@@ -35,7 +35,7 @@ class ItemUpdate(BaseModel):
 
 class ItemResponse(ItemBase, OrmBaseModel):
     id: int
-    owner: Optional[PlayerResponse] = None
+    owner: Optional[PlayerPublicResponse] = None
 
 
 class ItemListResponse(BaseModel):

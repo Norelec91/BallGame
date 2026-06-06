@@ -992,7 +992,7 @@ function startSSE() {
       (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
     }
   });
-  // Named event: player profile updated (debug_mode etc.)
+  // Named event: player profile / onboarding state updated.
   src.addEventListener('player', (e) => {
     const data = JSON.parse(e.data);
     const wasOnboardingComplete = onboardingIsComplete();

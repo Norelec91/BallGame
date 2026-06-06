@@ -32,6 +32,15 @@ from repositories.ships import ships_in_orbit_with_tier
 router = APIRouter(prefix="/ships", tags=["ships"])
 
 
+def _is_admin_player(player) -> bool:
+    return bool(player.is_admin or player.is_owner)
+
+
+def _require_ship_view(ship, current_player):
+    if ship.owner_id != current_player.id and not _is_admin_player(current_player):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
+
+
 @router.get("/", response_model=ShipListResponse)
 def list_ships(
     skip: int = Query(0, ge=0),
@@ -39,9 +48,17 @@ def list_ships(
     owner_id: Optional[int] = Query(None),
     node_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
 ):
     if owner_id is not None:
+        if owner_id != current_player.id and not _is_admin_player(current_player):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
         ships = get_ships_by_owner(db, owner_id)
+        total = len(ships)
+    elif not _is_admin_player(current_player):
+        if node_id is not None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+        ships = get_ships_by_owner(db, current_player.id)
         total = len(ships)
     else:
         ships = get_all_ships(db, skip=skip, limit=limit, node_id=node_id)
@@ -50,8 +67,10 @@ def list_ships(
 
 
 @router.get("/by-name/{name}", response_model=ShipResponse)
-def read_ship_by_name(name: str, db: Session = Depends(get_db)):
-    return or_404(get_ship_by_name(db, name), "Ship not found")
+def read_ship_by_name(name: str, db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = or_404(get_ship_by_name(db, name), "Ship not found")
+    _require_ship_view(ship, current_player)
+    return ship
 
 
 @router.get("/{ship_id}/detected-ships", response_model=DetectedShipListResponse)
@@ -71,8 +90,10 @@ def read_detected_ships(
 
 
 @router.get("/{ship_id}", response_model=ShipResponse)
-def read_ship(ship_id: int, db: Session = Depends(get_db)):
-    return or_404(get_ship_by_id(db, ship_id), "Ship not found")
+def read_ship(ship_id: int, db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    _require_ship_view(ship, current_player)
+    return ship
 
 
 @router.post("/", response_model=ShipResponse, status_code=201)
@@ -92,8 +113,20 @@ def update_existing_ship(
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
     update_data = ship_update.model_dump(exclude_unset=True)
-    if "name" in update_data and update_data["name"] != ship.name:
-        ensure_unique(get_ship_by_name(db, update_data["name"]), "Ship name already exists")
+    if not _is_admin_player(current_player):
+        disallowed = set(update_data) - {"name"}
+        if disallowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only ship name can be updated")
+    if "name" in update_data:
+        name = (update_data["name"] or "").strip()
+        if not name:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship name is required")
+        if len(name) > 128:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship name must be 128 characters or fewer")
+        update_data["name"] = name
+        existing = get_ship_by_name(db, name)
+        if existing and existing.id != ship_id:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ship name already exists")
     updated_ship = or_404(update_ship(db, ship_id, update_data), "Ship not found")
     if "name" in update_data and updated_ship.owner_id:
         try:

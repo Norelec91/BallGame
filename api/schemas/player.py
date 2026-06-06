@@ -1,5 +1,5 @@
 """Pydantic schemas for Player."""
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 from typing import Optional
 
 from api.schemas.base import OrmBaseModel
@@ -11,9 +11,7 @@ class PlayerBase(BaseModel):
     email: Optional[str] = None
     telegram_user_id: Optional[int] = None
     telegram_username: Optional[str] = None
-    is_owner: bool = False
     is_admin: bool = False
-    debug_mode: bool = False
     ascension: int = 0
     combat_unlocked: bool = False
     onboarding_version: int = 1
@@ -25,14 +23,28 @@ class PlayerBase(BaseModel):
 
 
 class PlayerCreate(PlayerBase):
-    pass
+    model_config = ConfigDict(extra="forbid")
 
 
 class PlayerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: Optional[str] = None
     telegram_username: Optional[str] = None
-    is_owner: Optional[bool] = None
     is_admin: Optional[bool] = None
+
+
+class PlayerPublicResponse(OrmBaseModel):
+    id: int
+    username: str
+    ascension: int = 0
+    combat_unlocked: bool = Field(default=False, exclude=True)
+
+    @computed_field
+    @property
+    def novice_protected(self) -> bool:
+        """True while this player is shielded from PvP."""
+        return is_novice_protected(self)
 
 
 class PlayerResponse(PlayerBase, OrmBaseModel):
@@ -46,7 +58,7 @@ class PlayerResponse(PlayerBase, OrmBaseModel):
 
 
 class PlayerListResponse(BaseModel):
-    players: list[PlayerResponse]
+    players: list[PlayerPublicResponse]
     count: int
 
 

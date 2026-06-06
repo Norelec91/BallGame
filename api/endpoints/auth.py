@@ -1,6 +1,6 @@
 """Auth endpoints: register, login, and profile update."""
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional
 
 from api.database import get_db
@@ -51,9 +51,10 @@ def me(player=Depends(get_current_player_dep)):
 
 
 class ProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     new_email: Optional[str] = None
     new_password: Optional[str] = None
-    debug_mode: Optional[bool] = None
 
 
 @router.put("/profile", response_model=PlayerResponse)
@@ -62,5 +63,5 @@ def update_profile_endpoint(
     player=Depends(get_current_player_dep),
     db: Session = Depends(get_db),
 ):
-    updated = update_profile(db, player, body.new_email or None, body.new_password or None, body.debug_mode)
+    updated = update_profile(db, player, body.new_email or None, body.new_password or None)
     return PlayerResponse.model_validate(updated)

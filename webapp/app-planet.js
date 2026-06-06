@@ -493,6 +493,12 @@ async function refreshShipHoldStateForTransfer() {
 
 async function refreshPlanetInventoryCardAndModal() {
   if (!S.currentPlanet?.id) return [];
+  if (S.currentPlanet.owner_id !== S.player?.id) {
+    S.planetInventoryItems = [];
+    S.planetInventorySummary = null;
+    S.planetInventoryTransferReady = false;
+    return [];
+  }
   // Fetch the planet deposit and (when the ship is in orbit) the ship hold in parallel,
   // so the modal's "Loading deposit..." spans one round-trip instead of two serial ones.
   const shipHere = shipAtPlanet(S.ship, S.currentPlanet);
@@ -658,11 +664,12 @@ register('planet', async ({ planet } = {}) => {
   try {
     const pd = await api('GET', `/planets/${p.id}`);
     S.currentPlanet = pd;
-    planetItems = await getPlanetInventory(pd.id);
+    const pdIsOwner = pd.owner_id === S.player?.id;
+    if (pdIsOwner) planetItems = await getPlanetInventory(pd.id);
     if (shipHere) {
       const sd = S.ship ? await api('GET', `/ships/${S.ship.id}`) : null;
       if (sd) S.ship = syncShipTravelAnimation(sd);
-      if (p.owner_id && !isOwner) {
+      if (pd.owner_id && !pdIsOwner) {
         const shipItems = S.ship?.id ? await getShipInventory(S.ship.id) : [];
         renderEnemyPlanetDetail(pd, true, shipItems);
         return;

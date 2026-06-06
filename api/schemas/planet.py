@@ -7,7 +7,7 @@ from game.economy import (
     ball_capacity as _ball_capacity,
     ball_production_rate as _ball_production_rate,
 )
-from .player import PlayerResponse
+from .player import PlayerPublicResponse
 
 
 class SpaceNodeInfo(OrmBaseModel):
@@ -67,7 +67,7 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     id: int
     node: SpaceNodeInfo
     owner_id: Optional[int] = None
-    owner: Optional[PlayerResponse] = None
+    owner: Optional[PlayerPublicResponse] = None
     # Read from the ORM to derive `is_free` below, but not serialized (a planet's tutorial
     # reservation is internal); the map list already only ever carries the caller's own.
     tutorial_owner_id: Optional[int] = Field(default=None, exclude=True)

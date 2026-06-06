@@ -87,6 +87,10 @@ def update_existing_planet(
     if planet.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your planet")
     update_data = planet_update.model_dump(exclude_unset=True)
+    if not (current_player.is_admin or current_player.is_owner):
+        disallowed = set(update_data) - {"name"}
+        if disallowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only planet name can be updated")
     result = or_404(update_planet(db, planet_id, update_data), "Planet not found")
     if "name" in update_data:
         try:
