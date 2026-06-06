@@ -1,6 +1,8 @@
 from typing import List
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from api.schemas.limits import CHAT_MESSAGE_MAX_LENGTH
 
 
 class DirectMessageResponse(BaseModel):
@@ -29,4 +31,4 @@ class ConversationResponse(BaseModel):
 
 
 class DmSendRequest(BaseModel):
-    text: str
+    text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)

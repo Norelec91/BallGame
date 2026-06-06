@@ -19,6 +19,7 @@ from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
 from api.services.after_commit import publish_after_commit
 from api.services.concurrency import lock_ship
+from api.schemas.limits import ITEM_NAME_MAX_LENGTH
 from repositories.events import record_event
 from repositories.inventory import adjust_ship_item, pay_ship_balls
 from repositories.items import create_item_catalog, item_by_name
@@ -168,6 +169,11 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
     name = (name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Item name is required")
+    if len(name) > ITEM_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Item name must be {ITEM_NAME_MAX_LENGTH} characters or fewer",
+        )
 
     existing = item_by_name(db, name)
     if existing is not None:
@@ -238,6 +244,11 @@ def _create_module(
     name = name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Module name is required")
+    if len(name) > ITEM_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Module name must be {ITEM_NAME_MAX_LENGTH} characters or fewer",
+        )
     if red < craft_red_cost(1):
         raise HTTPException(
             status_code=400,

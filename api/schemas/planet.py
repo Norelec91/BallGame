@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field, computed_field
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
+from api.schemas.limits import PLANET_NAME_MAX_LENGTH, SHORT_CODE_MAX_LENGTH
 from game.economy import (
     ball_capacity as _ball_capacity,
     ball_production_rate as _ball_production_rate,
@@ -12,8 +13,8 @@ from .player import PlayerPublicResponse
 
 class SpaceNodeInfo(OrmBaseModel):
     id: int
-    type: str
-    name: str
+    type: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
+    name: str = Field(..., max_length=PLANET_NAME_MAX_LENGTH)
 
 
 class PlanetBase(BaseModel):
@@ -40,7 +41,7 @@ class PlanetBase(BaseModel):
     hue: Optional[int] = None
     hue2: Optional[int] = None
     hue3: Optional[int] = None
-    ball_color: str = "red"
+    ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
 
 
 class PlanetCreate(PlanetBase):
@@ -48,7 +49,7 @@ class PlanetCreate(PlanetBase):
 
 
 class PlanetUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=PLANET_NAME_MAX_LENGTH)
     node_id: Optional[int] = None
     owner_id: Optional[int] = None
     atmosphere: Optional[int] = None

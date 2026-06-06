@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from api.database import get_db
 from api.endpoints._deps import delete_or_404, ensure_unique, get_current_player_dep, list_response, or_404, require_admin
+from api.schemas.limits import USERNAME_MAX_LENGTH
 from api.schemas.player import (
     PlayerResponse, PlayerCreate, PlayerUpdate, PlayerListResponse,
     LeaderboardEntry, LeaderboardResponse, PlayerPublicResponse,
@@ -81,16 +82,16 @@ def update_existing_player(
         username = (update_data["username"] or "").strip()
         if not username:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
-        if len(username) > 64:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username must be 64 characters or fewer")
+        if len(username) > USERNAME_MAX_LENGTH:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Username must be {USERNAME_MAX_LENGTH} characters or fewer")
         update_data["username"] = username
         existing = get_player_by_username(db, username)
         if existing and existing.id != player_id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     if "telegram_username" in update_data and update_data["telegram_username"] is not None:
         telegram_username = update_data["telegram_username"].strip()
-        if len(telegram_username) > 64:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Telegram username must be 64 characters or fewer")
+        if len(telegram_username) > USERNAME_MAX_LENGTH:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Telegram username must be {USERNAME_MAX_LENGTH} characters or fewer")
         update_data["telegram_username"] = telegram_username or None
     return or_404(update_player(db, player_id, update_data), "Player not found")
 

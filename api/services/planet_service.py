@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from models import NodeConnection, Planet, Ship, SpaceNode
 from api.services import crud
+from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
 
 
@@ -186,6 +187,12 @@ def update_planet(db: Session, planet_id: int, update_data: dict) -> Optional[Pl
             if not clean:
                 from fastapi import HTTPException
                 raise HTTPException(status_code=400, detail="Planet name is required")
+            if len(clean) > PLANET_NAME_MAX_LENGTH:
+                from fastapi import HTTPException
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
+                )
             dup = db.query(SpaceNode).filter(
                 SpaceNode.name == clean, SpaceNode.id != planet.node_id
             ).first()

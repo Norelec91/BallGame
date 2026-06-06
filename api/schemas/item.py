@@ -1,15 +1,16 @@
 """Pydantic schemas for Item."""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
+from api.schemas.limits import ITEM_NAME_MAX_LENGTH, SHORT_CODE_MAX_LENGTH
 from .player import PlayerPublicResponse
 
 
 class ItemBase(BaseModel):
-    type: str
-    ship_slot: Optional[str] = None
-    name: str
+    type: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
+    ship_slot: Optional[str] = Field(default=None, max_length=SHORT_CODE_MAX_LENGTH)
+    name: str = Field(..., max_length=ITEM_NAME_MAX_LENGTH)
     bonus:        int = 0
     bonus_yellow: int = 0
     bonus_orange: int = 0
@@ -25,9 +26,9 @@ class ItemCreate(ItemBase):
 
 
 class ItemUpdate(BaseModel):
-    type: Optional[str] = None
-    ship_slot: Optional[str] = None
-    name: Optional[str] = None
+    type: Optional[str] = Field(default=None, max_length=SHORT_CODE_MAX_LENGTH)
+    ship_slot: Optional[str] = Field(default=None, max_length=SHORT_CODE_MAX_LENGTH)
+    name: Optional[str] = Field(default=None, max_length=ITEM_NAME_MAX_LENGTH)
     bonus: Optional[int] = None
     cost: Optional[int] = None
     owner_id: Optional[int] = None

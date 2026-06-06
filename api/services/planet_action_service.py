@@ -28,6 +28,7 @@ from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship_and_planet
+from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
     adjust_planet_item,
@@ -421,6 +422,11 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     name = (name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Planet name is required")
+    if len(name) > PLANET_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
+        )
     from models import SpaceNode
     existing_node = db.query(SpaceNode).filter(
         SpaceNode.name == name, SpaceNode.id != planet.node_id
@@ -510,6 +516,11 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
         raise HTTPException(status_code=400, detail=f"Bio limit reached for planet level {limit}")
 
     name = (name or "").strip() or _generated_bio_name(db, planet, bio_type, current + 1)
+    if len(name) > ITEM_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Bio name must be {ITEM_NAME_MAX_LENGTH} characters or fewer",
+        )
     if find_bio_on_planet(planet, name) is not None:
         raise HTTPException(status_code=400, detail=f"'{name}' already exists on this planet")
     if item_by_name(db, name) is not None:

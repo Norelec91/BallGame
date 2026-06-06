@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import os
 import random
-import re
 import secrets
 import time
 from typing import Optional
@@ -28,6 +27,11 @@ from repositories.events import record_event
 from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
 from api.services.after_commit import broadcast_after_commit
+from api.schemas.limits import (
+    PASSWORD_MAX_LENGTH,
+    PLANET_NAME_MAX_LENGTH,
+    USERNAME_MAX_LENGTH,
+)
 from api.services.player_service import get_player_by_username
 from api.services.tutorial_colony_service import reserve_new_player_tutorial_colony
 
@@ -51,33 +55,16 @@ def _jwt_algorithm() -> str:
 SECRET_KEY = _required_secret_key()
 ALGORITHM = _jwt_algorithm()
 EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_HOURS", "72")) * 3600
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PASSWORD_SCHEME = "pbkdf2_sha256"
 PASSWORD_ITERATIONS = 260_000
-
-
-def _normalize_email(email: str) -> str:
-    email = (email or "").strip().lower()
-    if not email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is required")
-    if not EMAIL_RE.fullmatch(email):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid email")
-    return email
-
-
-def _normalize_optional_email(email: Optional[str]) -> Optional[str]:
-    email = (email or "").strip()
-    if not email:
-        return None
-    return _normalize_email(email)
 
 
 def _normalize_username(username: Optional[str]) -> str:
     username = (username or "").strip()
     if not username:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
-    if len(username) > 64:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username must be 64 characters or fewer")
+    if len(username) > USERNAME_MAX_LENGTH:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Username must be {USERNAME_MAX_LENGTH} characters or fewer")
     return username
 
 
@@ -85,6 +72,11 @@ def _validate_password(password: str) -> str:
     password = password or ""
     if len(password) < 8:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password must be at least 8 characters")
+    if len(password) > PASSWORD_MAX_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password must be {PASSWORD_MAX_LENGTH} characters or fewer",
+        )
     return password
 
 
@@ -249,18 +241,14 @@ def register_player(
     username: str,
     password: str,
     planet_name: str,
-    email: Optional[str] = None,
 ) -> tuple[Player, str]:
-    email = _normalize_optional_email(email)
     username = _normalize_username(username)
     password = _validate_password(password)
     planet_name = (planet_name or "").strip()
     if not planet_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name is required")
-    if len(planet_name) > 128:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name must be 128 characters or fewer")
-    if email is not None and db.query(Player).filter(Player.email == email).first() is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    if len(planet_name) > PLANET_NAME_MAX_LENGTH:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Initial planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer")
     if get_player_by_username(db, username) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     name_taken = (
@@ -271,7 +259,7 @@ def register_player(
     ) is not None
     if name_taken:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Planet name already taken")
-    player = Player(username=username, email=email, password_hash=_hash_password(password))
+    player = Player(username=username, password_hash=_hash_password(password))
     db.add(player)
     db.flush()
     _provision_starter_assets(db, player, planet_name)
@@ -285,9 +273,7 @@ def login_player(db, username: str, password: str) -> tuple[Player, str]:
     if not username:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
     player = None
-    if EMAIL_RE.fullmatch(username.lower()):
-        player = db.query(Player).filter(Player.email == username.lower()).first()
-    if player is None and len(username) <= 64:
+    if len(username) <= USERNAME_MAX_LENGTH:
         player = get_player_by_username(db, username)
     if not player or not _verify_password(password or "", player.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
@@ -298,15 +284,8 @@ def login_player(db, username: str, password: str) -> tuple[Player, str]:
 def update_profile(
     db,
     player: Player,
-    new_email: Optional[str],
     new_password: Optional[str],
 ) -> Player:
-    if new_email is not None:
-        new_email = _normalize_email(new_email)
-        conflict = db.query(Player).filter(Player.email == new_email, Player.id != player.id).first()
-        if conflict:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
-        player.email = new_email
     if new_password is not None:
         _validate_password(new_password)
         player.password_hash = _hash_password(new_password)

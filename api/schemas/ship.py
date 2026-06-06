@@ -1,8 +1,9 @@
 """Pydantic schemas for Ship."""
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 from typing import Optional, List
 
 from api.schemas.base import OrmBaseModel
+from api.schemas.limits import SHIP_NAME_MAX_LENGTH, SHORT_CODE_MAX_LENGTH
 from game.economy import (
     battery_capacity as _battery_capacity,
     effective_attack_value as _effective_attack_value,
@@ -32,7 +33,7 @@ class _SchemaModuleDb:
 
 
 class ShipBase(BaseModel):
-    name: str
+    name: str = Field(..., max_length=SHIP_NAME_MAX_LENGTH)
     owner_id: int
     generator_id: Optional[int] = None
     battery_id: Optional[int] = None
@@ -57,7 +58,7 @@ class ShipBase(BaseModel):
     final_arrival_epoch_seconds: int = 0
     paused_epoch_seconds: int = 0
     last_regen_check: int = 0
-    stance: str = "neutral"
+    stance: str = Field(default="neutral", max_length=SHORT_CODE_MAX_LENGTH)
 
 
 class ShipCreate(ShipBase):
@@ -65,7 +66,7 @@ class ShipCreate(ShipBase):
 
 
 class ShipUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=SHIP_NAME_MAX_LENGTH)
     generator_id: Optional[int] = None
     battery_id: Optional[int] = None
     engine_id: Optional[int] = None

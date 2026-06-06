@@ -188,7 +188,7 @@ margin-bottom:12px;
 .form-group label{
 display:block;font-size:9px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--text-muted);margin-bottom:5px;
 }
-input[type="email"],input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
+input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
 width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-bright);font-family:var(--font-mono);font-size:13px;outline:none;transition:border-color .15s;-webkit-appearance:none;appearance:none;
 }
 input:focus,select:focus{
@@ -617,7 +617,7 @@ background:radial-gradient(circle at 35% 35%,#d6b7ea 0 18%,#a569c9 19% 62%,#6131
 .row .ball-swatch,.action-cost .ball-swatch{
 vertical-align:-1px;
 }
-input[type="email"],input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
+input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
 background:var(--panel-screen),var(--dither);color:var(--text-bright);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.12);
 }
 input:focus,select:focus{
@@ -929,7 +929,7 @@ flex:0 0 19px;
 .module-name .rts-icon{
 flex:0 0 13px;
 }
-input[type="email"],input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
+input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
 min-height:32px !important;padding-top:4px !important;padding-bottom:4px !important;font-size:12px !important;border-width:1px !important;box-shadow:inset 1px 1px 0 rgba(0,0,0,.88),inset -1px -1px 0 rgba(116,208,194,.08)!important;text-shadow:none !important;
 }
 select{

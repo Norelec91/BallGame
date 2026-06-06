@@ -3,7 +3,6 @@ import { S, api, errorMessage, el, esc, alert_, saveAuth, register, main } from 
 // Screen: Manage Profile
 register('profile', async () => {
   const username = esc(S.player?.username || 'Commander');
-  const email = S.player?.email || '';
 
   main().innerHTML = `
     <div class="profile-screen">
@@ -27,18 +26,13 @@ register('profile', async () => {
         <div id="profile-alert" class="profile-alert-slot"></div>
 
         <div class="form-group profile-form-group">
-          <label for="profile-email">Email</label>
-          <input type="email" id="profile-email" autocomplete="email" placeholder="pilot@example.com">
-        </div>
-
-        <div class="form-group profile-form-group">
           <label for="profile-new-pw">New password</label>
-          <input type="password" id="profile-new-pw" autocomplete="new-password" placeholder="Leave empty to keep current password">
+          <input type="password" id="profile-new-pw" autocomplete="new-password" placeholder="Leave empty to keep current password" maxlength="1024">
         </div>
 
         <div class="form-group profile-form-group">
           <label for="profile-confirm-pw">Confirm password</label>
-          <input type="password" id="profile-confirm-pw" autocomplete="new-password" placeholder="Repeat new password">
+          <input type="password" id="profile-confirm-pw" autocomplete="new-password" placeholder="Repeat new password" maxlength="1024">
         </div>
 
       </section>
@@ -52,10 +46,7 @@ register('profile', async () => {
     </div>
   `;
 
-  el('profile-email').value = email;
-
   el('profile-save').addEventListener('click', async () => {
-    const email      = el('profile-email').value.trim();
     const newPw      = el('profile-new-pw').value;
     const confirmPw  = el('profile-confirm-pw').value;
     const alertEl    = el('profile-alert');
@@ -67,7 +58,6 @@ register('profile', async () => {
     }
 
     const body = {};
-    if (email && email !== (S.player?.email || '')) body.new_email = email;
     if (newPw) body.new_password = newPw;
 
     if (!Object.keys(body).length) {
@@ -82,7 +72,6 @@ register('profile', async () => {
       alertEl.innerHTML = alert_('ok', 'Profile updated successfully.');
       el('profile-new-pw').value = '';
       el('profile-confirm-pw').value = '';
-      el('profile-email').value = updated.email || '';
     } catch (e) {
       alertEl.innerHTML = alert_('err', errorMessage(e));
     } finally {

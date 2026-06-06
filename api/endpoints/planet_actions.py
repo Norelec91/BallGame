@@ -3,10 +3,15 @@ from dataclasses import asdict
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, get_planet_or_404, get_ship_or_404
+from api.schemas.limits import (
+    ITEM_NAME_MAX_LENGTH,
+    PLANET_NAME_MAX_LENGTH,
+    SHORT_CODE_MAX_LENGTH,
+)
 from api.services.planet_action_service import (
     buy_bio,
     claim_planet,
@@ -21,7 +26,7 @@ router = APIRouter(prefix="/planets", tags=["planet-actions"])
 
 class TerraformRequest(BaseModel):
     ship_id: int
-    attribute: str
+    attribute: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
     increase: bool
     steps: int = 1
 
@@ -38,13 +43,13 @@ class ConquerRequest(BaseModel):
 
 class ClaimRequest(BaseModel):
     ship_id: int
-    name: str
+    name: str = Field(..., max_length=PLANET_NAME_MAX_LENGTH)
 
 
 class BuyBioRequest(BaseModel):
     ship_id: int
-    bio_type: str
-    name: Optional[str] = None
+    bio_type: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
+    name: Optional[str] = Field(default=None, max_length=ITEM_NAME_MAX_LENGTH)
 
 
 class TerraformResponse(BaseModel):

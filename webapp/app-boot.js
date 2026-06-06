@@ -19,30 +19,30 @@ register('login', () => {
       <div id="form-login">
         <div class="form-group">
           <label>Username</label>
-          <input type="text" id="login-username" autocomplete="username">
+          <input type="text" id="login-username" autocomplete="username" maxlength="32">
         </div>
         <div class="form-group">
           <label>Password</label>
-          <input type="password" id="login-password" autocomplete="current-password">
+          <input type="password" id="login-password" autocomplete="current-password" maxlength="1024">
         </div>
         <button class="btn btn-primary btn-full" id="do-login">Login</button>
       </div>
       <div id="form-register" style="display:none">
         <div class="form-group">
           <label>Username</label>
-          <input type="text" id="reg-username" autocomplete="username">
+          <input type="text" id="reg-username" autocomplete="username" maxlength="32">
         </div>
         <div class="form-group">
           <label>Password</label>
-          <input type="password" id="reg-password" autocomplete="new-password">
+          <input type="password" id="reg-password" autocomplete="new-password" maxlength="1024">
         </div>
         <div class="form-group">
           <label>Confirm password</label>
-          <input type="password" id="reg-password-confirm" autocomplete="new-password">
+          <input type="password" id="reg-password-confirm" autocomplete="new-password" maxlength="1024">
         </div>
         <div class="form-group">
           <label>Initial planet name</label>
-          <input type="text" id="reg-planet-name">
+          <input type="text" id="reg-planet-name" maxlength="32">
         </div>
         <button class="btn btn-primary btn-full" id="do-register">Register</button>
       </div>

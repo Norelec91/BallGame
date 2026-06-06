@@ -1,9 +1,10 @@
 """Funnel event endpoints: client telemetry and the admin funnel report."""
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, require_admin
+from api.schemas.limits import EVENT_TYPE_MAX_LENGTH
 from api.services.event_service import funnel_report
 from repositories.events import CLIENT_EVENT_TYPES, record_event
 
@@ -11,7 +12,7 @@ router = APIRouter(tags=["events"])
 
 
 class ClientEventRequest(BaseModel):
-    event_type: str
+    event_type: str = Field(..., max_length=EVENT_TYPE_MAX_LENGTH)
 
 
 @router.post("/events")

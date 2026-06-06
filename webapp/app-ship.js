@@ -669,6 +669,7 @@ function initShipHeaderRename(s) {
     const currentName = label.textContent;
     const input = document.createElement('input');
     input.type = 'text';
+    input.maxLength = 32;
     input.value = currentName;
     input.className = 'rename-input';
     const ok = document.createElement('button');

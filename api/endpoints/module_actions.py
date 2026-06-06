@@ -3,10 +3,11 @@ from dataclasses import asdict
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, get_ship_or_404
+from api.schemas.limits import ITEM_NAME_MAX_LENGTH, SHORT_CODE_MAX_LENGTH
 from api.services.module_action_service import create_item, equip_module, upgrade_module
 
 router = APIRouter(prefix="/ships", tags=["module-actions"])
@@ -14,16 +15,18 @@ router = APIRouter(prefix="/ships", tags=["module-actions"])
 
 class EquipRequest(BaseModel):
     item_id: Optional[int] = None  # an Item (hold instance) id to equip
-    slot: Optional[str] = None     # a slot name to unequip
+    # A slot name to unequip.
+    slot: Optional[str] = Field(default=None, max_length=SHORT_CODE_MAX_LENGTH)
 
 
 class CreateItemRequest(BaseModel):
-    name: str
+    name: str = Field(..., max_length=ITEM_NAME_MAX_LENGTH)
 
 
 class UpgradeModuleRequest(BaseModel):
-    slot: str
-    name: Optional[str] = None  # None → upgrade mounted; provided → craft new module
+    slot: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
+    # None upgrades mounted; provided crafts a new module.
+    name: Optional[str] = Field(default=None, max_length=ITEM_NAME_MAX_LENGTH)
     red:    int = 0
     yellow: int = 0
     orange: int = 0

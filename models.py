@@ -26,15 +26,13 @@ class Player(Base):
     __table_args__ = (
         UniqueConstraint("telegram_user_id", name="uq_players_telegram_user_id"),
         UniqueConstraint("username", name="uq_players_username"),
-        UniqueConstraint("email", name="uq_players_email"),
     )
 
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
-    username          = Column(String(64), nullable=False)
-    email             = Column(String(255), nullable=True)
+    username          = Column(String(32), nullable=False)
     password_hash     = Column(String(255), nullable=True)
     telegram_user_id  = Column(BigInteger, nullable=True)
-    telegram_username = Column(String(64), nullable=True)
+    telegram_username = Column(String(32), nullable=True)
     is_owner          = Column(Boolean,    default=False)
     is_admin          = Column(Boolean,    default=False)
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
@@ -61,7 +59,7 @@ class SpaceNode(Base):
 
     id      = Column(BigInteger, primary_key=True, autoincrement=True)
     type    = Column(String(32),  nullable=False)   # "planet"
-    name    = Column(String(128), nullable=False)
+    name    = Column(String(32), nullable=False)
     # The galaxy is a pure graph (no geometry, no clusters): the map layout is a deterministic
     # function of the node id (spiral-arm disk), computed on the client.
     planet  = relationship("Planet", back_populates="node", uselist=False)
@@ -126,7 +124,7 @@ class Ship(Base):
 
     id                    = Column(BigInteger, primary_key=True, autoincrement=True)
     owner_id              = Column(BigInteger, ForeignKey("players.id", name="fk_ships_owner", ondelete="CASCADE"), nullable=False)
-    name                  = Column(String(128), nullable=False)
+    name                  = Column(String(32), nullable=False)
     generator_id          = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_generator", ondelete="SET NULL"), nullable=True)
     battery_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_battery",   ondelete="SET NULL"), nullable=True)
     energy                = Column(BigInteger, default=0)
@@ -186,7 +184,7 @@ class ItemCatalog(Base):
     id        = Column(BigInteger, primary_key=True, autoincrement=True)
     type      = Column(String(32))
     ship_slot = Column(String(32))
-    name      = Column(String(128))
+    name      = Column(String(32))
     bonus        = Column(BigInteger, default=0)
     bonus_yellow = Column(BigInteger, default=0, server_default="0")
     bonus_orange = Column(BigInteger, default=0, server_default="0")

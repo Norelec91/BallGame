@@ -136,7 +136,7 @@ register('forge', async () => {
               </div>
               <div class="form-group">
                 <label>Name</label>
-                <input type="text" id="forge-name" placeholder="Module name" maxlength="64">
+                <input type="text" id="forge-name" placeholder="Module name" maxlength="32">
               </div>
             </div>
           </div>

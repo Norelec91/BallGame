@@ -7,6 +7,7 @@ from api.endpoints._deps import (
     delete_or_404, ensure_unique, get_current_player_dep,
     inventory_response, list_response, or_404, require_admin,
 )
+from api.schemas.limits import SHIP_NAME_MAX_LENGTH
 from api.schemas.ship import (
     DetectedShipListResponse,
     DetectedShipResponse,
@@ -121,8 +122,8 @@ def update_existing_ship(
         name = (update_data["name"] or "").strip()
         if not name:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship name is required")
-        if len(name) > 128:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship name must be 128 characters or fewer")
+        if len(name) > SHIP_NAME_MAX_LENGTH:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Ship name must be {SHIP_NAME_MAX_LENGTH} characters or fewer")
         update_data["name"] = name
         existing = get_ship_by_name(db, name)
         if existing and existing.id != ship_id:

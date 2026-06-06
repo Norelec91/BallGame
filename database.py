@@ -90,6 +90,19 @@ def _run_startup_migrations(engine):
         """,
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_claim_complete BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS onboarding_completed_at BIGINT NULL",
+        # Email was removed from accounts: players log in by username only, so the column
+        # and its unique constraint are gone.
+        "ALTER TABLE players DROP CONSTRAINT IF EXISTS uq_players_email",
+        "ALTER TABLE players DROP COLUMN IF EXISTS email",
+        # Tighten the name/username columns to the shared 32-char validation limit.
+        # create_all() never alters existing columns, so shrink them here. These ALTERs
+        # fail loudly if any legacy value is longer than 32 rather than truncating data
+        # (the no-silent-mutation stance behind ALLOW_DESTRUCTIVE_SCHEMA_REPAIR).
+        "ALTER TABLE players ALTER COLUMN username TYPE VARCHAR(32)",
+        "ALTER TABLE players ALTER COLUMN telegram_username TYPE VARCHAR(32)",
+        "ALTER TABLE space_nodes ALTER COLUMN name TYPE VARCHAR(32)",
+        "ALTER TABLE ships ALTER COLUMN name TYPE VARCHAR(32)",
+        "ALTER TABLE item_catalog ALTER COLUMN name TYPE VARCHAR(32)",
         # Speed up the registration planet-assignment queries on existing databases:
         # create_all() only indexes freshly created tables, so add these here too.
         "CREATE INDEX IF NOT EXISTS ix_planets_owner_id ON planets (owner_id)",

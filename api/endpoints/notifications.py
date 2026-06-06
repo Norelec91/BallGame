@@ -5,10 +5,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep
+from api.schemas.limits import FCM_TOKEN_MAX_LENGTH
 from api.schemas.notification import NotificationListResponse, NotificationResponse
 from api.services.notification_service import (
     get_notifications,
@@ -90,7 +91,7 @@ async def notification_stream(player_id: int, token: Optional[str] = Query(None)
 
 
 class FcmTokenRequest(BaseModel):
-    token: str
+    token: str = Field(..., max_length=FCM_TOKEN_MAX_LENGTH)
 
 
 @router.post("/players/{player_id}/fcm-token", status_code=204)

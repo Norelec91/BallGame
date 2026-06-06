@@ -3,14 +3,14 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from typing import Optional
 
 from api.schemas.base import OrmBaseModel
+from api.schemas.limits import USERNAME_MAX_LENGTH
 from game.protection import is_novice_protected
 
 
 class PlayerBase(BaseModel):
-    username: str
-    email: Optional[str] = None
+    username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     telegram_user_id: Optional[int] = None
-    telegram_username: Optional[str] = None
+    telegram_username: Optional[str] = Field(default=None, max_length=USERNAME_MAX_LENGTH)
     is_admin: bool = False
     ascension: int = 0
     combat_unlocked: bool = False
@@ -29,14 +29,14 @@ class PlayerCreate(PlayerBase):
 class PlayerUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    username: Optional[str] = None
-    telegram_username: Optional[str] = None
+    username: Optional[str] = Field(default=None, max_length=USERNAME_MAX_LENGTH)
+    telegram_username: Optional[str] = Field(default=None, max_length=USERNAME_MAX_LENGTH)
     is_admin: Optional[bool] = None
 
 
 class PlayerPublicResponse(OrmBaseModel):
     id: int
-    username: str
+    username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     ascension: int = 0
     combat_unlocked: bool = Field(default=False, exclude=True)
 
@@ -65,7 +65,7 @@ class PlayerListResponse(BaseModel):
 class LeaderboardEntry(BaseModel):
     rank: int
     player_id: int
-    username: str
+    username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     ascension: int = 0
 
 

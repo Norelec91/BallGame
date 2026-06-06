@@ -940,7 +940,7 @@ function buildPlanetMgmt(p, isOwner, shipItems = []) {
         <div class="card-title secondary-title">CLAIM</div>
         <div class="form-group" style="margin-bottom:8px">
           <label>Planet name</label>
-          <input type="text" id="claim-name">
+          <input type="text" id="claim-name" maxlength="32">
         </div>
         <button class="btn btn-primary btn-full" id="claim-btn">Claim ${_claimCostLabel(cost, haveRed)}</button>
       </div>`;
@@ -981,6 +981,7 @@ function initPlanetHeaderRename(p) {
     const currentName = label.textContent;
     const input = document.createElement('input');
     input.type = 'text';
+    input.maxLength = 32;
     input.value = currentName;
     input.className = 'rename-input';
     const ok = document.createElement('button');
