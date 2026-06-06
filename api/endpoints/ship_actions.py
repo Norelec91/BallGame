@@ -131,7 +131,7 @@ def set_stance(ship_id: int, body: SetStanceRequest, db=Depends(get_db), current
     ship = get_ship_or_404(ship_id, db, for_update=True)
     _require_ship_owner(ship, current_player)
     ship.stance = body.stance
-    db.commit()
+    db.flush()
     return {"stance": ship.stance}
 
 

@@ -1,5 +1,6 @@
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import MultipleResultsFound
 
 from models import ItemCatalog
@@ -14,11 +15,33 @@ SINGLETON_ITEMS = {
 }
 
 
-def _create_item(db, **values) -> ItemCatalog:
+def _create_item_result(db, **values) -> tuple[ItemCatalog, bool]:
     item = ItemCatalog(**values)
-    db.add(item)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(item)
+            db.flush()
+        return item, True
+    except IntegrityError:
+        existing = item_by_name(db, values.get("name", ""))
+        if existing is not None:
+            return existing, False
+        raise
+
+
+def _create_item(db, **values) -> ItemCatalog:
+    item, _ = _create_item_result(db, **values)
     return item
+
+
+def create_item_catalog(db, **values) -> ItemCatalog:
+    """Create an ItemCatalog row, or return the concurrent winner by name."""
+    return _create_item(db, **values)
+
+
+def create_item_catalog_result(db, **values) -> tuple[ItemCatalog, bool]:
+    """Create an ItemCatalog row and report whether this transaction inserted it."""
+    return _create_item_result(db, **values)
 
 
 def item_by_name(db, name: str) -> Optional[ItemCatalog]:
@@ -39,7 +62,9 @@ def find_or_create_singleton_item(db, type_: str, name: str) -> ItemCatalog:
     expected_name = SINGLETON_ITEMS.get(type_)
     if expected_name is None or name != expected_name:
         raise ValueError(f'Invalid singleton item: type="{type_}", name="{name}"')
-    item = db.query(ItemCatalog).filter(ItemCatalog.type == type_, ItemCatalog.name == name).one_or_none()
+    item = item_by_name(db, name)
+    if item is not None and item.type != type_:
+        raise RuntimeError(f'Duplicate singleton name with wrong type: "{name}"')
     if item is None:
         item = _create_item(
             db,
@@ -60,6 +85,8 @@ def find_or_create_balls_item(db, color: str = "red") -> ItemCatalog:
 
 def get_or_create_base_item(db, name: str, slot: str) -> ItemCatalog:
     item = item_by_name(db, name)
+    if item is not None and (item.type != "module" or item.ship_slot != slot):
+        raise RuntimeError(f'Base module name has incompatible catalog row: "{name}"')
     if item is None:
         item = _create_item(
             db,

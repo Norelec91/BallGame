@@ -50,7 +50,7 @@ def inventory_response(db, location_column, owner_id: int):
 
 def get_ship_or_404(ship_id: int, db, *, for_update: bool = False) -> Ship:
     if for_update:
-        ship = db.query(Ship).filter(Ship.id == ship_id).with_for_update().one_or_none()
+        ship = db.query(Ship).populate_existing().filter(Ship.id == ship_id).with_for_update().one_or_none()
     else:
         ship = db.get(Ship, ship_id)
     return or_404(ship, "Ship not found")
@@ -58,7 +58,7 @@ def get_ship_or_404(ship_id: int, db, *, for_update: bool = False) -> Ship:
 
 def get_planet_or_404(planet_id: int, db, *, for_update: bool = False) -> Planet:
     if for_update:
-        planet = db.query(Planet).filter(Planet.id == planet_id).with_for_update().one_or_none()
+        planet = db.query(Planet).populate_existing().filter(Planet.id == planet_id).with_for_update().one_or_none()
     else:
         planet = db.get(Planet, planet_id)
     return or_404(planet, "Planet not found")

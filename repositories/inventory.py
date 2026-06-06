@@ -1,3 +1,5 @@
+from sqlalchemy import text
+
 from game.constants import BALL_COLORS
 from models import Item, ItemCatalog
 from repositories.items import find_or_create_balls_item
@@ -25,6 +27,21 @@ def _locked_item_rows(db, *conditions):
     return db.query(Item).filter(*conditions).order_by(Item.id).with_for_update().all()
 
 
+def _lock_stack(db, location: str, location_id: int, catalog_id: int) -> None:
+    """Serialize stack creation even when no item row exists yet.
+
+    Row locks only protect existing rows. PostgreSQL advisory transaction locks cover
+    the empty-stack case, so two concurrent requests cannot both create the first row.
+    Modules can still create multiple physical rows through relocate_instances().
+    """
+    if db.bind.dialect.name != "postgresql":
+        return
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"item-stack:{location}:{int(location_id)}:{int(catalog_id)}"},
+    )
+
+
 def _adjust_qty(db, rows, make_row, delta: int):
     if delta == 0:
         return
@@ -48,11 +65,13 @@ def _adjust_qty(db, rows, make_row, delta: int):
 
 
 def adjust_ship_item(db, ship, item, delta: int):
+    _lock_stack(db, "ship", ship.id, item.id)
     rows = _locked_item_rows(db, Item.ship_id == ship.id, Item.catalog_id == item.id)
     _adjust_qty(db, rows, lambda: Item(ship_id=ship.id, catalog_id=item.id, owner_id=ship.owner_id, quantity=0), delta)
 
 
 def adjust_planet_item(db, planet, item, delta: int):
+    _lock_stack(db, "planet", planet.id, item.id)
     rows = _locked_item_rows(db, Item.planet_id == planet.id, Item.catalog_id == item.id)
     _adjust_qty(db, rows, lambda: Item(planet_id=planet.id, catalog_id=item.id, owner_id=planet.owner_id, quantity=0), delta)
 
@@ -90,6 +109,7 @@ def pay_planet_balls(db, planet, cost: int) -> bool:
     if cost <= 0:
         return True
     red_item = find_or_create_balls_item(db, "red")
+    _lock_stack(db, "planet", planet.id, red_item.id)
     rows = _locked_item_rows(db, Item.planet_id == planet.id, Item.catalog_id == red_item.id)
     if sum((row.quantity or 0) for row in rows) < cost:
         return False
@@ -101,6 +121,7 @@ def pay_ship_balls(db, ship, cost: int, color: str = "red") -> bool:
     if cost <= 0:
         return True
     ball_item = find_or_create_balls_item(db, color)
+    _lock_stack(db, "ship", ship.id, ball_item.id)
     rows = _locked_item_rows(db, Item.ship_id == ship.id, Item.catalog_id == ball_item.id)
     if sum((row.quantity or 0) for row in rows) < cost:
         return False
@@ -109,6 +130,7 @@ def pay_ship_balls(db, ship, cost: int, color: str = "red") -> bool:
 
 
 def adjust_space_item(db, node_id, item, delta: int):
+    _lock_stack(db, "node", node_id, item.id)
     rows = _locked_item_rows(db, Item.node_id == node_id, Item.catalog_id == item.id)
     _adjust_qty(db, rows, lambda: Item(node_id=node_id, catalog_id=item.id, quantity=0), delta)
 

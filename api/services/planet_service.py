@@ -193,7 +193,7 @@ def update_planet(db: Session, planet_id: int, update_data: dict) -> Optional[Pl
                 from fastapi import HTTPException
                 raise HTTPException(status_code=400, detail=f"Name '{clean}' is already in use")
             node.name = clean
-            db.commit()
+            db.flush()
             db.refresh(planet)
     return planet
 

@@ -37,7 +37,7 @@ from repositories.inventory import (
     ship_item_qty,
 )
 from repositories.events import record_event
-from repositories.items import item_by_name
+from repositories.items import create_item_catalog_result, item_by_name
 from repositories.notifications import add_notification
 from repositories.ships import defender_ship_in_orbit, orbit_planet, used_hold
 from api.notification_messages import (
@@ -519,9 +519,11 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
             raise HTTPException(status_code=400, detail=f"Not enough energy (need {BIO_ENERGY_COST})")
         ship.energy -= BIO_ENERGY_COST
 
-    bio_item = ItemCatalog(name=name, type=bio_type, ship_slot=None, bonus=0, cost=0, owner_id=None)
-    db.add(bio_item)
-    db.flush()
+    bio_item, created = create_item_catalog_result(
+        db, name=name, type=bio_type, ship_slot=None, bonus=0, cost=0, owner_id=None
+    )
+    if not created or bio_item.type != bio_type or bio_item.ship_slot is not None:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
     add_bio_to_planet(planet, bio_type, name)
     old_stability, new_stability = recalculate_stability(planet)
 

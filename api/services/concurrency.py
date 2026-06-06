@@ -14,6 +14,7 @@ def lock_ship(db, ship_or_id) -> Ship | None:
     ship_id = _obj_id(ship_or_id)
     return (
         db.query(Ship)
+        .populate_existing()
         .filter(Ship.id == ship_id)
         .with_for_update()
         .one_or_none()
@@ -25,6 +26,7 @@ def lock_planet(db, planet_or_id) -> Planet | None:
     planet_id = _obj_id(planet_or_id)
     return (
         db.query(Planet)
+        .populate_existing()
         .filter(Planet.id == planet_id)
         .with_for_update()
         .one_or_none()
@@ -38,6 +40,7 @@ def lock_ships(db, *ships_or_ids) -> dict[int, Ship]:
         return {}
     rows = (
         db.query(Ship)
+        .populate_existing()
         .filter(Ship.id.in_(ids))
         .order_by(Ship.id)
         .with_for_update()

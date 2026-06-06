@@ -44,8 +44,7 @@ def count_where(db: Session, model: Type[ModelT], *conditions: ColumnElement[boo
 def create(db: Session, model: Type[ModelT], data: dict[str, Any]) -> ModelT:
     item = model(**data)
     db.add(item)
-    db.commit()
-    db.refresh(item)
+    db.flush()
     return item
 
 
@@ -55,8 +54,7 @@ def update(db: Session, model: Type[ModelT], item_id: int, data: dict[str, Any])
         return None
     for key, value in data.items():
         setattr(item, key, value)
-    db.commit()
-    db.refresh(item)
+    db.flush()
     return item
 
 
@@ -65,7 +63,7 @@ def delete(db: Session, model: Type[ModelT], item_id: int) -> bool:
     if item is None:
         return False
     db.delete(item)
-    db.commit()
+    db.flush()
     return True
 
 

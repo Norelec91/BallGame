@@ -20,7 +20,7 @@ from models import Item, ItemCatalog, Ship
 from api.services.concurrency import lock_ship
 from repositories.events import record_event
 from repositories.inventory import adjust_ship_item, pay_ship_balls
-from repositories.items import item_by_name
+from repositories.items import create_item_catalog, item_by_name
 from repositories.ships import used_hold
 
 def _publish_ship(db, ship):
@@ -183,10 +183,14 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
     if not debug and not pay_ship_balls(db, ship, cost):
         raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
 
-    item = existing or ItemCatalog(name=name, type="item", ship_slot=None, bonus=0, cost=1, owner_id=ship.owner_id)
     if existing is None:
-        db.add(item)
-        db.flush()
+        item = create_item_catalog(db, name=name, type="item", ship_slot=None, bonus=0, cost=1, owner_id=ship.owner_id)
+    else:
+        item = existing
+    if item.ship_slot is not None:
+        raise HTTPException(status_code=400, detail=f"'{name}' already exists as a module")
+    if item.owner_id is not None and item.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
     adjust_ship_item(db, ship, item, 1)
     return CreateItemResult(item_id=item.id, name=name, cost=cost)
 
@@ -290,16 +294,28 @@ def _create_module(
             )
         is_exceptional = True
 
-    item = existing or ItemCatalog(
-        name=name, type="module", ship_slot=slot,
-        bonus=bonus, bonus_yellow=bonus_yellow, bonus_orange=bonus_orange,
-        bonus_blue=bonus_blue, bonus_green=bonus_green,
-        exceptional=is_exceptional,
-        cost=red, owner_id=ship.owner_id,
-    )
     if existing is None:
-        db.add(item)
-        db.flush()
+        item = create_item_catalog(
+            db,
+            name=name, type="module", ship_slot=slot,
+            bonus=bonus, bonus_yellow=bonus_yellow, bonus_orange=bonus_orange,
+            bonus_blue=bonus_blue, bonus_green=bonus_green,
+            exceptional=is_exceptional,
+            cost=red, owner_id=ship.owner_id,
+        )
+    else:
+        item = existing
+    if item.owner_id is not None and item.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
+    if (
+        item.ship_slot != slot
+        or item.bonus != bonus
+        or (item.bonus_yellow or 0) != bonus_yellow
+        or (item.bonus_orange or 0) != bonus_orange
+        or (item.bonus_blue or 0) != bonus_blue
+        or (item.bonus_green or 0) != bonus_green
+    ):
+        raise HTTPException(status_code=400, detail=f"'{name}' already exists with different stats")
     adjust_ship_item(db, ship, item, 1)
 
     attr = _SLOT_MAP[slot]
