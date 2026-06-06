@@ -88,17 +88,13 @@ Player-facing feedback is delivered by writing rows to the `notifications` table
 
 ## Database And Migrations
 
-There is no migration framework such as Alembic. `create_tables()` in `database.py` is the schema-management path run on startup:
+There is no migration framework such as Alembic, and there are no startup migrations. `create_tables()` in `database.py` simply calls `Base.metadata.create_all()`, which creates any missing tables and their indexes from the ORM models. `models.py` is the single source of truth for the schema.
 
-1. `Base.metadata.create_all()` creates missing tables.
-2. Hand-written repair/migration helpers rename legacy tables, dedupe items, backfill data, and repair old rows.
-3. `LEGACY_MIGRATIONS` applies ordered raw `ALTER`/`UPDATE` statements with ignorable MySQL error codes for already-applied migrations.
+`create_all()` only creates missing tables; it does not alter existing ones. The database is expected to be (re)created from scratch, so schema changes are made by editing `models.py` and recreating the database, not by writing in-place migrations. Keep constraints and indexes (partial unique indexes, check constraints, etc.) in each model's `__table_args__` so `create_all()` reproduces them on a fresh database.
 
-When changing `models.py`, also add the corresponding migration to `LEGACY_MIGRATIONS`. `create_all()` does not alter existing tables.
+The colored singleton ball items in `item_catalog` are pinned to fixed names by the `chk_items_singleton_names` check constraint in `models.py`; keep seeded/created item rows consistent with it.
 
-The canonical singleton resource item for `type="balls"` is named `Ball`. When changing item constraints or startup migrations, normalize old item rows before adding `chk_items_singleton_names`, because existing databases can contain legacy names or duplicate singleton items.
-
-Destructive data repairs are gated behind `ALLOW_DESTRUCTIVE_SCHEMA_REPAIR`. Without it, conflicting data should raise at startup instead of mutating rows.
+Destructive one-off data repairs live in standalone scripts under `tools/` (e.g. `tools/rewire_galaxy.py`) and are gated behind `ALLOW_DESTRUCTIVE_SCHEMA_REPAIR`, which must be set to `1` before they write any changes.
 
 ## Push Notifications (Web FCM)
 

@@ -577,14 +577,6 @@ function wirePlanetHoldModal() {
     if (ev.target === modal) closePlanetHoldModal();
   };
 
-  document.removeEventListener('keydown', onPlanetHoldKeydown);
-  document.addEventListener('keydown', onPlanetHoldKeydown);
-}
-
-function onPlanetHoldKeydown(ev) {
-  if (ev.key === 'Escape' && el('planet-hold-modal')?.classList.contains('open')) {
-    closePlanetHoldModal();
-  }
 }
 
 async function openPlanetHoldModal() {

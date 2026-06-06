@@ -395,7 +395,7 @@ function moduleBonusRows(slot, item, stats) {
   const blue = Math.max(0, Number(item.bonus_blue || 0));
   const green = Math.max(0, Number(item.bonus_green || 0));
   const greenPct = Math.round(green * (GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS || 0) * 100);
-  const orangePct = Math.round(orange * (GAME.MODULE_ORANGE_OVERCLOCK_PER_BONUS || 0) * 100);
+  const bluePct = Math.round(blue * (GAME.MODULE_BLUE_OVERCLOCK_PER_BONUS || 0) * 100);
   const rows = [
     { ...modulePrimaryEffect(slot, stats), tone: 'primary' },
     { labelHtml: `${ballColorSwatch('red', 'cost-ball')} Base`, value: `+${fmtNumber(item.bonus || 0)}` },
@@ -403,8 +403,8 @@ function moduleBonusRows(slot, item, stats) {
 
   if (yellow > 0) rows.push({ labelHtml: `${ballColorSwatch('yellow', 'cost-ball')} Efficiency`, value: `-${fmtNumber(yellow)} energy` });
   if (green > 0) rows.push({ labelHtml: `${ballColorSwatch('green', 'cost-ball')} Amplifier`, value: `+${fmtNumber(greenPct)}% output` });
-  if (orange > 0) rows.push({ labelHtml: `${ballColorSwatch('orange', 'cost-ball')} Overclock`, value: `+${fmtNumber(orangePct)}% output, +${fmtNumber(orange)} strain` });
-  if (blue > 0) rows.push({ labelHtml: `${ballColorSwatch('blue', 'cost-ball')} Speed`, value: `+${fmtNumber(blue)} movement` });
+  if (orange > 0) rows.push({ labelHtml: `${ballColorSwatch('orange', 'cost-ball')} Speed`, value: `+${fmtNumber(orange)} movement` });
+  if (blue > 0) rows.push({ labelHtml: `${ballColorSwatch('blue', 'cost-ball')} Overclock`, value: `+${fmtNumber(bluePct)}% output, +${fmtNumber(blue)} strain` });
   if (item.exceptional) rows.push({ label: 'Quality', value: 'Exceptional' });
 
   return rows;
@@ -469,9 +469,6 @@ function openModuleBonusModal(slot) {
   modal.onclick = ev => {
     if (ev.target === modal) closeModuleBonusModal();
   };
-  document.removeEventListener('keydown', onModuleBonusModalKeydown);
-  document.addEventListener('keydown', onModuleBonusModalKeydown);
-
   modal.classList.add('open');
   modal.setAttribute('aria-hidden', 'false');
 }
@@ -482,11 +479,6 @@ function closeModuleBonusModal() {
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
   modal.onclick = null;
-  document.removeEventListener('keydown', onModuleBonusModalKeydown);
-}
-
-function onModuleBonusModalKeydown(ev) {
-  if (ev.key === 'Escape') closeModuleBonusModal();
 }
 
 function moduleIcon(slot) {
@@ -578,14 +570,6 @@ function wireShipHoldModal() {
     if (ev.target === modal) closeShipHoldModal();
   };
 
-  document.removeEventListener('keydown', onShipHoldKeydown);
-  document.addEventListener('keydown', onShipHoldKeydown);
-}
-
-function onShipHoldKeydown(ev) {
-  if (ev.key === 'Escape' && el('ship-hold-modal')?.classList.contains('open')) {
-    closeShipHoldModal();
-  }
 }
 
 async function openShipHoldModal() {

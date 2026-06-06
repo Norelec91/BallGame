@@ -263,6 +263,14 @@ def _create_module(
         )
     bonus = craft_red_bonus(red)
 
+    # Orange and blue ball bonuses are not defined yet: the forge rejects them so no
+    # module can be crafted with those colors until their bonuses are designed.
+    if orange > 0 or blue > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Orange and blue balls are not available in the forge yet",
+        )
+
     bonus_yellow = _calc_color_bonus('yellow', yellow)
     bonus_orange = _calc_color_bonus('orange', orange)
     bonus_blue   = _calc_color_bonus('blue',   blue)

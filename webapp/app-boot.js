@@ -126,12 +126,6 @@ el('logout-btn').addEventListener('click', logout);
 document.addEventListener('click', (e) => {
   if (!el('account-menu')?.contains(e.target)) closeAccountMenu();
 });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    closeAccountMenu();
-    closeNotifDrawer();
-  }
-});
 el('notif-backdrop').addEventListener('click', closeNotifDrawer);
 el('notif-close').addEventListener('click', closeNotifDrawer);
 el('notif-mark-read').addEventListener('click', markAllRead);

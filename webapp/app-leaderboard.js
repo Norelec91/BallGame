@@ -105,9 +105,6 @@ el('rankings-btn')?.addEventListener('click', () => {
 });
 el('leaderboard-close')?.addEventListener('click', closeLeaderboardDrawer);
 el('leaderboard-backdrop')?.addEventListener('click', closeLeaderboardDrawer);
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') closeLeaderboardDrawer();
-});
 
 // Screen: Player public profile
 const ROUTE_LABEL = { planet: 'planet', map: 'map', ship: 'ship', forge: 'forge' };

@@ -22,7 +22,7 @@ from .constants import (
     MODULE_ENERGY_PER_BONUS,
     ENGINE_ENERGY_PER_BONUS,
     MODULE_GREEN_MULTIPLIER_PER_BONUS,
-    MODULE_ORANGE_OVERCLOCK_PER_BONUS,
+    MODULE_BLUE_OVERCLOCK_PER_BONUS,
 )
 
 
@@ -123,23 +123,23 @@ def _round_bonus(value: float) -> int:
 
 
 def module_effective_bonus(module) -> int:
-    """Effective module output after green amplification and orange overclock."""
+    """Effective module output after green amplification and blue overclock."""
     base = _module_base_bonus(module)
     if base <= 0:
         return 0
     green = getattr(module, "bonus_green", 0) or 0
-    orange = getattr(module, "bonus_orange", 0) or 0
+    blue = getattr(module, "bonus_blue", 0) or 0
     green_mult = 1 + green * MODULE_GREEN_MULTIPLIER_PER_BONUS
-    orange_mult = 1 + orange * MODULE_ORANGE_OVERCLOCK_PER_BONUS
-    return max(base, _round_bonus(base * green_mult * orange_mult))
+    overclock_mult = 1 + blue * MODULE_BLUE_OVERCLOCK_PER_BONUS
+    return max(base, _round_bonus(base * green_mult * overclock_mult))
 
 
 def _module_overclock_energy_cost(module) -> int:
-    """Extra energy strain from orange overclock."""
+    """Extra energy strain from blue overclock."""
     if module is None:
         return 0
-    orange = getattr(module, "bonus_orange", 0) or 0
-    return max(0, orange)
+    blue = getattr(module, "bonus_blue", 0) or 0
+    return max(0, blue)
 
 
 def generator_production(generator, equipped_modules) -> int:
@@ -306,8 +306,8 @@ def engine_speed(db, ship) -> int:
     base = effective_stat(db, ship.engine_id, 0)
     if base == 0:
         return 0
-    blue = sum((m.bonus_blue or 0) for m in _equipped_modules(db, ship))
-    return base + blue
+    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship))
+    return base + orange
 
 
 def effective_terraform(db, ship) -> int:

@@ -27,12 +27,11 @@ GALAXY_JITTER = 0.25         # arm thickness as a fraction of the RADIUS (arms w
 # edges the same way, plus a minimum spanning tree over the positions for guaranteed connectivity.
 BRIDGE_NEIGHBORS_MIN = 1     # min links a node makes to its spatial neighbors
 BRIDGE_NEIGHBORS_MAX = 4     # max links a node makes to its spatial neighbors
-# Tuned so the AVERAGE hop is ~10 minutes at TRAVEL_SECS_PER_UNIT=30 (weight 20 = 10 min at
-# speed 1), with real variance instead of a flat floor: weight tracks the drawn distance (near
-# nodes cheap, far nodes costly) plus a per-edge jitter, so hops range from ~2 to ~40 minutes.
-WEIGHT_PER_UNIT = 0.28       # NodeConnection weight per unit of layout distance (sets the mean)
-WEIGHT_JITTER = 0.35         # +/- fraction of deterministic per-edge weight variance
-BRIDGE_MIN_WEIGHT = 4        # floor only for degenerate near-zero distances; low so short hops exist
+# Edge ETA is a pure per-edge function of the drawn distance (see HOP_* and DISTANCE_CDF_KNOTS
+# below, and edge_weight in game/galaxy_layout.py). WEIGHT_PER_UNIT / BRIDGE_MIN_WEIGHT are kept
+# only for the legacy distance_to_weight helper.
+WEIGHT_PER_UNIT = 0.28       # legacy: plain distance weight per unit of layout distance
+BRIDGE_MIN_WEIGHT = 4        # legacy: floor for degenerate near-zero distances
 
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
@@ -44,14 +43,14 @@ CRAFT_COST_PER_BONUS   = 4_000
 CRAFT_RED_PER_BONUS    = 3_600   # red balls for a level-1 module; geometric ×CRAFT_RED_FACTOR per level
 CRAFT_RED_FACTOR       = 1.5     # forge costs grow ×1.5 per module/colored-bonus level
 CRAFT_YELLOW_PER_BONUS = 5_400   # yellow balls for -1 base module energy cost; geometric xCRAFT_RED_FACTOR per level
-CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for overclock output/strain; geometric xCRAFT_RED_FACTOR per level
-CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for +1 movement speed; geometric xCRAFT_RED_FACTOR per level
+CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for +1 movement speed; geometric xCRAFT_RED_FACTOR per level
+CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for overclock output/strain; geometric xCRAFT_RED_FACTOR per level
 CRAFT_GREEN_PER_BONUS  = 18_225  # green balls for module output amplification; geometric xCRAFT_RED_FACTOR per level
 MAX_MODULE_TOTAL_BALLS       = 80_000  # max total balls for a normal craft
 EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempting high-ball craft
 MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exceptional
 MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
-MODULE_ORANGE_OVERCLOCK_PER_BONUS = 0.20
+MODULE_BLUE_OVERCLOCK_PER_BONUS = 0.20
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
@@ -87,6 +86,29 @@ NOVICE_ASCENSION_THRESHOLD = 25
 
 TRAVEL_SECS_PER_UNIT = 30
 DEBUG_TRAVEL_SECS_PER_HOP = 10
+
+# Per-edge hop ETA: eta_minutes = G(dist) = truncated_bell_inverse_cdf(distance_cdf(dist))
+# (see game/galaxy_layout.py). distance_cdf is the baked empirical CDF of edge distances below,
+# turning each edge's drawn length into a uniform percentile; the truncated-normal inverse CDF maps
+# that percentile onto a bell over [HOP_MIN, HOP_MAX] minutes centered on HOP_CENTER. Both factors
+# are monotonic, so G is monotonic in distance (a longer hop on the map is never faster), the
+# marginal is bell-shaped, and it is a pure per-edge function (no global ranking) — so on-demand
+# nodes get a stable ETA without re-touching existing edges. The stored weight is
+# round(eta_minutes * 60 / TRAVEL_SECS_PER_UNIT).
+HOP_MIN_MINUTES = 10.0
+HOP_MAX_MINUTES = 60.0
+HOP_CENTER_MINUTES = 35.0
+HOP_SIGMA_MINUTES = 25.0 / 3.0   # [10, 60] sits at HOP_CENTER -/+ 3 sigma
+# Empirical edge-distance CDF, calibrated on a ~2000-node galaxy as (distance, cumulative_prob)
+# knots (linearly interpolated). The center can drift a few minutes for very different galaxy
+# sizes; distances beyond the ends clamp the percentile to [0, 1] (so the ETA stays in [10, 60]).
+DISTANCE_CDF_KNOTS = (
+    (2.7, 0.00), (17.3, 0.05), (23.8, 0.10), (29.7, 0.15), (34.9, 0.20),
+    (40.0, 0.25), (44.1, 0.30), (47.7, 0.35), (51.5, 0.40), (55.6, 0.45),
+    (59.9, 0.50), (63.6, 0.55), (67.6, 0.60), (72.2, 0.65), (77.3, 0.70),
+    (83.5, 0.75), (89.6, 0.80), (97.5, 0.85), (107.6, 0.90), (123.8, 0.95),
+    (261.9, 1.00),
+)
 TG_TEXT_LIMIT = 4_096
 
 BALL_COLORS = ["red", "yellow", "orange", "blue", "green", "purple"]

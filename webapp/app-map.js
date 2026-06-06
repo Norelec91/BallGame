@@ -185,13 +185,7 @@ register('map', async () => {
           drawMap();
           updateMapInfo(_map.selected);
           refreshMapSensors().catch(() => {});
-          const obj = await refreshMissionObjective().catch(() => null);
-          // Onboarding claim beat: open the just-reached colony's planet screen so the
-          // Claim control is in view for the guide to highlight.
-          if (obj && String(obj.action || '') === 'claim') {
-            const colony = S.planets.find(p => !p.owner_id && shipAtNode(S.ship, p.node_id));
-            if (colony) navigate('planet', { planet: colony });
-          }
+          await refreshMissionObjective().catch(() => null);
         })
         .finally(() => { _map.shipArrivalRefreshing = false; });
     }

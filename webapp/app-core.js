@@ -88,7 +88,7 @@ const GAME = {
   MAX_MODULE_EXCEPTIONAL_BALLS: 140_000,
   EXCEPTIONAL_CHANCE: 0.20,
   MODULE_GREEN_MULTIPLIER_PER_BONUS: 0.15,
-  MODULE_ORANGE_OVERCLOCK_PER_BONUS: 0.20,
+  MODULE_BLUE_OVERCLOCK_PER_BONUS: 0.20,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
 };
@@ -1567,7 +1567,12 @@ function applyOnboardingFocus(objective = S.missionObjective) {
     target = onboardingPlanetTarget(kind, arg1, arg2);
   }
 
-  if (!target) target = onboardingTabTarget(route);
+  // Punta a un tab della nav bar solo quando il giocatore deve cambiare schermata.
+  // Se è già sulla schermata dell'obiettivo, un target in-pagina assente significa che
+  // non è ancora renderizzato (o l'obiettivo è in fase di refresh): evidenziare il tab
+  // corrente farebbe solo lampeggiare la "freccia d'origine", quindi salta il focus
+  // finché il vero target non compare.
+  if (!target && S.route !== route) target = onboardingTabTarget(route);
   if (!target) return;
 
   document.body.classList.add('onboarding-focus-active');
@@ -2628,12 +2633,8 @@ function openCombatPreviewModal({
 
   const close = () => {
     modal.classList.remove('open');
-    document.removeEventListener('keydown', onKey);
     confirmBtn.onclick = null;
     cancelBtn.onclick = null;
-  };
-  const onKey = e => {
-    if (e.key === 'Escape') close();
   };
 
   cancelBtn.onclick = close;
@@ -2646,7 +2647,6 @@ function openCombatPreviewModal({
       showTopAlert('err', errorMessage(err, errorLabel));
     }
   };
-  document.addEventListener('keydown', onKey);
   modal.classList.add('open');
 }
 
@@ -2716,19 +2716,14 @@ function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcome
 
   const close = () => {
     modal.classList.remove('open');
-    document.removeEventListener('keydown', onKey);
     closeBtn.onclick = null;
     modal.onclick = null;
-  };
-  const onKey = e => {
-    if (e.key === 'Escape') close();
   };
 
   closeBtn.onclick = close;
   modal.onclick = e => {
     if (e.target === modal) close();
   };
-  document.addEventListener('keydown', onKey);
   modal.classList.add('open');
 }
 
@@ -2791,22 +2786,17 @@ function openOnboardingClimateModal(climate = {}) {
   const close = () => {
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
-    document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
     delete modal.dataset.onboardingRoute;
     modal._closeOnboardingModal = null;
   };
-  const onKey = e => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
-  };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
   modal._closeOnboardingModal = close;
-  modal.onclick = e => {
-    if (e.target === modal) close();
-  };
-  document.addEventListener('keydown', onKey);
+  // Backdrop clicks intentionally do NOT close onboarding modals: the scripted
+  // tutorial drives them, so an accidental outside-click dismissal would confuse
+  // the player. They close only via the X control.
   modal.setAttribute('aria-hidden', 'false');
   modal.classList.add('open');
 }
@@ -2878,22 +2868,17 @@ function openOnboardingBioModal(bio = {}) {
   const close = () => {
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
-    document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
     delete modal.dataset.onboardingRoute;
     modal._closeOnboardingModal = null;
   };
-  const onKey = e => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
-  };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
   modal._closeOnboardingModal = close;
-  modal.onclick = e => {
-    if (e.target === modal) close();
-  };
-  document.addEventListener('keydown', onKey);
+  // Backdrop clicks intentionally do NOT close onboarding modals: the scripted
+  // tutorial drives them, so an accidental outside-click dismissal would confuse
+  // the player. They close only via the X control.
   modal.setAttribute('aria-hidden', 'false');
   modal.classList.add('open');
 }
@@ -2963,22 +2948,17 @@ function openOnboardingHarvestModal(harvest = {}) {
   const close = () => {
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
-    document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
     delete modal.dataset.onboardingRoute;
     modal._closeOnboardingModal = null;
   };
-  const onKey = e => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
-  };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
   modal._closeOnboardingModal = close;
-  modal.onclick = e => {
-    if (e.target === modal) close();
-  };
-  document.addEventListener('keydown', onKey);
+  // Backdrop clicks intentionally do NOT close onboarding modals: the scripted
+  // tutorial drives them, so an accidental outside-click dismissal would confuse
+  // the player. They close only via the X control.
   modal.setAttribute('aria-hidden', 'false');
   modal.classList.add('open');
 }
@@ -3045,22 +3025,17 @@ function openOnboardingClaimModal() {
   const close = () => {
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
-    document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
     delete modal.dataset.onboardingRoute;
     modal._closeOnboardingModal = null;
   };
-  const onKey = e => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
-  };
 
   closeBtns.forEach(btn => { btn.onclick = close; });
   modal._closeOnboardingModal = close;
-  modal.onclick = e => {
-    if (e.target === modal) close();
-  };
-  document.addEventListener('keydown', onKey);
+  // Backdrop clicks intentionally do NOT close onboarding modals: the scripted
+  // tutorial drives them, so an accidental outside-click dismissal would confuse
+  // the player. They close only via the X control.
   modal.setAttribute('aria-hidden', 'false');
   modal.classList.add('open');
 }
@@ -3140,18 +3115,13 @@ function openOnboardingCompleteModal() {
   ].filter(Boolean);
   const close = () => {
     modal.classList.remove('open');
-    document.removeEventListener('keydown', onKey);
     closeBtns.forEach(btn => { btn.onclick = null; });
     modal.onclick = null;
-  };
-  const onKey = e => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
   };
   closeBtns.forEach(btn => { btn.onclick = close; });
   modal.onclick = e => {
     if (e.target === modal) close();
   };
-  document.addEventListener('keydown', onKey);
   modal.classList.add('open');
 }
 

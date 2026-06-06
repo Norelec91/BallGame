@@ -199,11 +199,3 @@ document.addEventListener('pointerdown', myPlanetsOutsideHandler, true);
 
 el('myplanets-close')?.addEventListener('click', closeMyPlanetsDrawer);
 el('myplanets-backdrop')?.addEventListener('click', closeMyPlanetsDrawer);
-
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    closeMyPlanetsPanel();
-    closeMyPlanetsDrawer();
-  }
-});

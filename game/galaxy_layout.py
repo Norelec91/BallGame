@@ -15,16 +15,28 @@ positions for the same ids, or the drawn distances stop matching the wired edges
 of ids + constants — stable across sessions, no DB.
 """
 import math
+from statistics import NormalDist
 
 from game.constants import (
     BRIDGE_MIN_WEIGHT,
+    DISTANCE_CDF_KNOTS,
     GALAXY_ARMS,
     GALAXY_DISK_SPACING,
     GALAXY_JITTER,
     GALAXY_SWIRL,
-    WEIGHT_JITTER,
+    HOP_CENTER_MINUTES,
+    HOP_MAX_MINUTES,
+    HOP_MIN_MINUTES,
+    HOP_SIGMA_MINUTES,
+    TRAVEL_SECS_PER_UNIT,
     WEIGHT_PER_UNIT,
 )
+
+# Truncated-normal bell over [HOP_MIN, HOP_MAX] minutes used to map a uniform distance percentile
+# onto a bell-shaped ETA (precomputed CDFs at the truncation bounds).
+_BELL = NormalDist(HOP_CENTER_MINUTES, HOP_SIGMA_MINUTES)
+_BELL_LO_CDF = _BELL.cdf(HOP_MIN_MINUTES)
+_BELL_HI_CDF = _BELL.cdf(HOP_MAX_MINUTES)
 
 
 def _hash01(n: int) -> float:
@@ -59,13 +71,45 @@ def distance_to_weight(dist: float) -> int:
     return max(BRIDGE_MIN_WEIGHT, round(dist * WEIGHT_PER_UNIT))
 
 
+def distance_cdf(dist: float) -> float:
+    """Baked empirical CDF of edge distances -> percentile in [0, 1] (linear between knots).
+    Distances outside the calibrated range clamp to 0 or 1."""
+    knots = DISTANCE_CDF_KNOTS
+    if dist <= knots[0][0]:
+        return 0.0
+    if dist >= knots[-1][0]:
+        return 1.0
+    for (d0, p0), (d1, p1) in zip(knots, knots[1:]):
+        if dist <= d1:
+            return p0 + (p1 - p0) * (dist - d0) / (d1 - d0)
+    return 1.0
+
+
+def truncated_bell_inverse_cdf(p: float) -> float:
+    """Map a percentile p in [0, 1] onto a truncated normal bell over [HOP_MIN, HOP_MAX] minutes
+    centered on HOP_CENTER. p=0 -> HOP_MIN, p=1 -> HOP_MAX, p=0.5 -> ~HOP_CENTER."""
+    p = 0.0 if p < 0.0 else 1.0 if p > 1.0 else p
+    q = _BELL_LO_CDF + p * (_BELL_HI_CDF - _BELL_LO_CDF)
+    return _BELL.inv_cdf(q)
+
+
+def hop_eta_minutes(dist: float) -> float:
+    """G(dist): monotonic per-edge ETA in minutes within [HOP_MIN, HOP_MAX] for an edge of the
+    given drawn distance. Bell-shaped marginal, monotonic in distance, no global ranking."""
+    return truncated_bell_inverse_cdf(distance_cdf(dist))
+
+
 def edge_weight(pos_a: tuple[float, float], pos_b: tuple[float, float],
                 a_id: int, b_id: int) -> int:
-    """Travel weight for an edge between two node positions, with a small deterministic
-    per-edge jitter (+/- WEIGHT_JITTER) keyed on the id pair so re-runs reproduce it."""
-    lo, hi = (a_id, b_id) if a_id < b_id else (b_id, a_id)
-    factor = 1.0 + (_hash01(lo * 73856093 ^ hi) - 0.5) * 2.0 * WEIGHT_JITTER
-    return max(BRIDGE_MIN_WEIGHT, round(distance(pos_a, pos_b) * WEIGHT_PER_UNIT * factor))
+    """Stored travel weight for an edge between two node positions.
+
+    The drawn distance is mapped through the monotonic G = truncated_bell_inverse_cdf o distance_cdf
+    into an ETA in [HOP_MIN, HOP_MAX] minutes (bell-shaped marginal, longer hops never faster), then
+    converted to the stored weight = round(eta_minutes * 60 / TRAVEL_SECS_PER_UNIT), so the ETA and
+    Dijkstra paths stay consistent. Pure per-edge function: a_id/b_id are unused (kept for the call
+    signature), so on-demand nodes get a stable weight without re-touching existing edges."""
+    minutes = hop_eta_minutes(distance(pos_a, pos_b))
+    return max(1, round(minutes * 60.0 / TRAVEL_SECS_PER_UNIT))
 
 
 def nearest_nodes(positions: dict[int, tuple[float, float]], target_id: int, k: int,
