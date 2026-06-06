@@ -563,7 +563,8 @@ function initDmModal() {
 
 // Spiral-arm disk layout. MUST match game/galaxy_layout.py + game/constants.py: the server wires
 // each node to its nearest neighbors in space and weighs the edges by the drawn distance on THIS
-// layout, so if these drift the map stops matching the travel graph.
+// layout, so if these drift the map stops matching the travel graph. The only allowed divergence
+// is a rigid (distance-preserving) 90° rotation applied below for display — see computeGraphLayout.
 const _GALAXY_ARMS = 2;            // must equal GALAXY_ARMS
 const _GALAXY_SWIRL = 0.2;         // must equal GALAXY_SWIRL
 const _GALAXY_DISK_SPACING = 60;   // radius coefficient: r = SPACING * sqrt(id)
@@ -589,7 +590,14 @@ function computeGraphLayout(nodeIds) {
     const r = _GALAXY_DISK_SPACING * Math.sqrt(id + 0.5);
     const jx = (_hash01(id * 2 + 1) - 0.5) * _GALAXY_JITTER * r;
     const jy = (_hash01(id * 2 + 5) - 0.5) * _GALAXY_JITTER * r;
-    out[id] = { x: Math.cos(a) * r + jx, y: Math.sin(a) * r + jy, z: 0 };
+    const x = Math.cos(a) * r + jx;
+    const y = Math.sin(a) * r + jy;
+    // Display-only rigid 90° rotation so the arms run vertically (up/down) instead of
+    // horizontally. This is the ONE intentional divergence from game/galaxy_layout.node_positions
+    // (which is left unrotated server-side): a rigid rotation preserves every pairwise distance, so
+    // the drawn distances still match the server's wired edges/weights. Pre-rotation x/y are
+    // otherwise identical to the server layout.
+    out[id] = { x: -y, y: x, z: 0 };
   }
   return out;
 }
