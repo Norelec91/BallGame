@@ -50,6 +50,14 @@ class Player(Base):
 
 class SpaceNode(Base):
     __tablename__ = "space_nodes"
+    __table_args__ = (
+        Index(
+            "uq_space_nodes_nonempty_name",
+            "name",
+            unique=True,
+            postgresql_where=text("name <> ''"),
+        ),
+    )
 
     id      = Column(BigInteger, primary_key=True, autoincrement=True)
     type    = Column(String(32),  nullable=False)   # "planet" | "station"

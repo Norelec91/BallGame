@@ -99,6 +99,22 @@ def _run_startup_migrations(engine):
         # Doronzo Empire is identified by owner, so the grouping column is gone.
         "DROP INDEX IF EXISTS ix_space_nodes_cluster",
         "ALTER TABLE space_nodes DROP COLUMN IF EXISTS cluster",
+        # Planet names are globally unique once claimed/named, but unclaimed planets keep
+        # an empty node name. Normalize any legacy duplicate non-empty names before adding
+        # the partial unique index so startup stays idempotent.
+        """
+        WITH duplicate_names AS (
+            SELECT id, name, ROW_NUMBER() OVER (PARTITION BY name ORDER BY id) AS rn
+            FROM space_nodes
+            WHERE name <> ''
+        )
+        UPDATE space_nodes s
+        SET name = LEFT(s.name, 100) || ' #' || s.id
+        FROM duplicate_names d
+        WHERE s.id = d.id AND d.rn > 1
+        """,
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_space_nodes_nonempty_name "
+        "ON space_nodes (name) WHERE name <> ''",
     ]
     with engine.begin() as con:
         for sql in migrations:

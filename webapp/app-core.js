@@ -349,7 +349,18 @@ function errorMessage(err, fallback = 'Something went wrong.') {
   return msg || fallback;
 }
 
-async function api(method, path, body) {
+// Mutating requests are throttled client-side so a user mashing a button cannot
+// spam the server: identical in-flight mutations share one request (dedup), and
+// distinct mutations are serialized at least MIN_MUTATION_INTERVAL_MS apart. Reads
+// (GET) are never delayed and may still run in parallel. The server enforces its
+// own authoritative limit; this is for UX and to avoid accidental double-submits.
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const MIN_MUTATION_INTERVAL_MS = 1000;
+const _inFlightMutations = new Map();    // key -> Promise, collapses duplicate clicks
+let _mutationChain = Promise.resolve();  // serializes mutations to >=1/sec
+let _lastMutationAt = 0;
+
+async function _rawApi(method, path, body) {
   const opts = {
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -372,6 +383,29 @@ async function api(method, path, body) {
     throw new Error(err.detail || res.statusText);
   }
   return res.json();
+}
+
+function api(method, path, body) {
+  if (!MUTATING_METHODS.has(method.toUpperCase())) {
+    return _rawApi(method, path, body);
+  }
+
+  const key = `${method.toUpperCase()} ${path} ${body === undefined ? '' : JSON.stringify(body)}`;
+  const existing = _inFlightMutations.get(key);
+  if (existing) return existing;  // identical mutation already in flight — reuse it
+
+  const send = _mutationChain.then(async () => {
+    const wait = MIN_MUTATION_INTERVAL_MS - (Date.now() - _lastMutationAt);
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    _lastMutationAt = Date.now();
+    return _rawApi(method, path, body);
+  });
+  // Keep the chain advancing whether the request succeeds or fails, but do not let
+  // the chain swallow the caller's error.
+  _mutationChain = send.then(() => {}, () => {});
+  const tracked = send.finally(() => { _inFlightMutations.delete(key); });
+  _inFlightMutations.set(key, tracked);
+  return tracked;
 }
 
 function serverNowEpoch() {

@@ -18,6 +18,7 @@ from game.economy import (
     effective_cloaking,
     effective_defense_value,
     effective_sensors,
+    effective_terraform,
     energy_consumption,
     engine_speed,
     generator_production,
@@ -34,6 +35,7 @@ from game.ticks import apply_decay, apply_ship_energy
 from models import Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
+from api.services.concurrency import lock_ship
 from api.notification_messages import (
     deposit_full_notice,
     planet_decay_notice,
@@ -73,7 +75,7 @@ def _planet_payload(planet) -> dict:
     }
 
 
-def _ship_payload(ship) -> dict:
+def _ship_payload(db, ship) -> dict:
     equipped = [m for m in (
         ship.generator, ship.battery, ship.engine, ship.terraform,
         ship.weapon, ship.shields, ship.sensors, ship.cloaking,
@@ -144,6 +146,9 @@ def _apply_travel_power(db, ship: Ship, now: int) -> bool:
 
 def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
     """Advance a ship through all overdue hops in one pass and run arrival side effects."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        return False
     if ship.arrival_epoch_seconds == 0:
         return False
     now = int(time.time()) if now is None else now
@@ -192,7 +197,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
 
     arriving_cloaking = effective_cloaking(db, ship)
     mark_onboarding_voyage_if_arrived(db, ship)
-    ship_payload = _ship_payload(ship)
+    ship_payload = _ship_payload(db, ship)
     for watcher in db.query(Ship).all():
         if (
             watcher.id != ship.id
@@ -213,6 +218,9 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
 
 def update_ship_travel(db, ship: Ship, now: int | None = None) -> bool:
     """Advance movement and complete arrival for one ship."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        return False
     now = int(time.time()) if now is None else now
     apply_ship_energy(db, ship, now)
     return finalize_ship_arrival(db, ship, now)
@@ -310,7 +318,7 @@ def _tick_ships(now: int):
                 if (ship.energy or 0) != old_energy and ship.owner_id:
                     try:
                         from api.sse_bus import publish
-                        publish(ship.owner_id, "ship", _ship_payload(ship))
+                        publish(ship.owner_id, "ship", _ship_payload(db, ship))
                     except Exception:
                         pass
         except Exception:
@@ -346,7 +354,7 @@ def _tick_arrivals(now: int):
                 if (arrived or was_paused != now_paused) and ship.owner_id:
                     try:
                         from api.sse_bus import publish
-                        publish(ship.owner_id, "ship", _ship_payload(ship))
+                        publish(ship.owner_id, "ship", _ship_payload(db, ship))
                     except Exception:
                         pass
         except Exception:

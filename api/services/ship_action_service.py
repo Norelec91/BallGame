@@ -23,6 +23,7 @@ from game.economy import (
 )
 from game.graph import dijkstra_path, edge_weight
 from models import Planet, Player, Ship, Item, SpaceNode
+from api.services.concurrency import lock_ship, lock_ships
 from repositories.inventory import loot_ship_hold, pay_ship_balls
 from repositories.events import record_event
 from repositories.notifications import add_notification
@@ -200,6 +201,9 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
 
 
 def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> MoveResult:
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     dest_node = db.get(SpaceNode, destination_node_id)
     if dest_node is None:
         raise HTTPException(status_code=404, detail="Destination node not found")
@@ -318,6 +322,10 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
 
 
 def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral") -> AttackShipResult:
+    locked = lock_ships(db, ship.id, target_ship_id)
+    ship = locked.get(int(ship.id))
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     require_ready_to_fight(ship, "attack")
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
@@ -331,9 +339,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         try:
             from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(ship))
+            publish(ship.owner_id, "ship", _ship_payload(db, ship))
             if target.owner_id is not None:
-                publish(target.owner_id, "ship", _ship_payload(target))
+                publish(target.owner_id, "ship", _ship_payload(db, target))
         except Exception:
             pass
         return AttackShipResult(
@@ -392,9 +400,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
     try:
         from api.sse_bus import publish
         from api.services.tick_service import _ship_payload
-        publish(ship.owner_id, "ship", _ship_payload(ship))
+        publish(ship.owner_id, "ship", _ship_payload(db, ship))
         if target.owner_id is not None:
-            publish(target.owner_id, "ship", _ship_payload(target))
+            publish(target.owner_id, "ship", _ship_payload(db, target))
     except Exception:
         pass
     record_event(db, ship.owner_id, "first_combat")
@@ -417,6 +425,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
 
 def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
     """Raise the ship one level, paying from the ship hold."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     if ship.level >= MAX_SHIP_LEVEL:
         raise HTTPException(status_code=400, detail=f"Ship already at max level {MAX_SHIP_LEVEL}")
 
@@ -429,7 +440,7 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
         try:
             from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(ship))
+            publish(ship.owner_id, "ship", _ship_payload(db, ship))
         except Exception:
             pass
     next_cost = next_ship_upgrade_cost(ship.level)
@@ -445,6 +456,9 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
 
 def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     """Restore the ship to full HP, paying from the ship hold."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     if ship.hp >= ship.hull:
         raise HTTPException(status_code=400, detail="Ship is already at full HP")
 
@@ -457,13 +471,16 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
         try:
             from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
-            publish(ship.owner_id, "ship", _ship_payload(ship))
+            publish(ship.owner_id, "ship", _ship_payload(db, ship))
         except Exception:
             pass
     return ShipRepairResult(hp=ship.hp, hull=ship.hull, cost=cost)
 
 
 def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     from models import ItemCatalog as ItemModel
     item = db.get(ItemModel, item_id)
     if item is None:
@@ -479,6 +496,9 @@ def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
 
 def recall_ship(db, ship: Ship) -> RecallResult:
     """Reverse a traveling ship's current hop, sending it back toward its departure node."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     if ship.arrival_epoch_seconds == 0:
         raise HTTPException(status_code=400, detail="Ship is not traveling")
     if ship.next_hop_node_id is None or ship.next_hop_node_id == ship.current_node_id:

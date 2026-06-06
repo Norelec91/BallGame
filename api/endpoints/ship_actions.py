@@ -128,7 +128,7 @@ def move(ship_id: int, body: MoveRequest, db=Depends(get_db), current_player=Dep
 
 @router.post("/{ship_id}/set-stance")
 def set_stance(ship_id: int, body: SetStanceRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
-    ship = get_ship_or_404(ship_id, db)
+    ship = get_ship_or_404(ship_id, db, for_update=True)
     _require_ship_owner(ship, current_player)
     ship.stance = body.stance
     db.commit()

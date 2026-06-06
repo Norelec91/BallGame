@@ -17,18 +17,19 @@ from game.economy import (
 )
 from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
+from api.services.concurrency import lock_ship
 from repositories.events import record_event
 from repositories.inventory import adjust_ship_item, pay_ship_balls
 from repositories.items import item_by_name
 from repositories.ships import used_hold
 
-def _publish_ship(ship):
+def _publish_ship(db, ship):
     if not ship.owner_id:
         return
     try:
         from api.sse_bus import publish
         from api.services.tick_service import _ship_payload
-        publish(ship.owner_id, "ship", _ship_payload(ship))
+        publish(ship.owner_id, "ship", _ship_payload(db, ship))
     except Exception:
         pass
 
@@ -93,6 +94,9 @@ def _stow_module(db, ship: Ship, catalog: ItemCatalog, stored_energy: int) -> No
 
 def equip_module(db, ship: Ship, item_id: Optional[int] = None, slot: Optional[str] = None) -> EquipResult:
     """Equip a specific hold instance (item_id = an Item row), or unequip a slot."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     if slot is not None:
         return _unequip_slot(db, ship, slot)
     if item_id is None:
@@ -114,12 +118,12 @@ def _unequip_slot(db, ship: Ship, slot: str) -> EquipResult:
         ship.energy = 0
     setattr(ship, attr, None)
     _stow_module(db, ship, catalog, energy)
-    _publish_ship(ship)
+    _publish_ship(db, ship)
     return EquipResult(action="unmounted", slot=slot, item_id=catalog.id, item_name=catalog.name)
 
 
 def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
-    holding = db.get(Item, holding_id)
+    holding = db.query(Item).filter(Item.id == holding_id).with_for_update().one_or_none()
     if holding is None or holding.ship_id != ship.id:
         raise HTTPException(status_code=400, detail="Item is not in the ship hold")
     catalog = db.get(ItemCatalog, holding.catalog_id)
@@ -145,7 +149,7 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
     setattr(ship, attr, catalog.id)
     if is_battery:
         ship.energy = min(src_energy, ship_battery_capacity(db, ship))
-    _publish_ship(ship)
+    _publish_ship(db, ship)
     return EquipResult(
         action="replaced" if current_catalog else "mounted",
         slot=catalog.ship_slot,
@@ -157,6 +161,9 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
 
 def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemResult:
     """Create a generic (non-module) item into the ship hold, paying 1 ball from the ship hold."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     name = (name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Item name is required")
@@ -190,6 +197,9 @@ def upgrade_module(
     debug: bool = False,
 ) -> UpgradeModuleResult:
     """Craft a new module in the given slot using balls. A name is required."""
+    ship = lock_ship(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
     if slot not in _SLOT_MAP:
         raise HTTPException(
             status_code=400, detail=f"Unknown slot '{slot}'; expected one of {sorted(_SLOT_MAP)}"
@@ -197,7 +207,7 @@ def upgrade_module(
     if name is None:
         raise HTTPException(status_code=400, detail="A module name is required; use the Forge to craft a module")
     result = _create_module(db, ship, slot, name, red=red, yellow=yellow, orange=orange, blue=blue, green=green, debug=debug)
-    _publish_ship(ship)
+    _publish_ship(db, ship)
     return result
 
 

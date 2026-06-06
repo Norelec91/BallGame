@@ -100,7 +100,7 @@ def update_existing_ship(
             from api.sse_bus import publish
             from api.services.tick_service import _ship_payload
             from models import Ship as ShipModel
-            payload = _ship_payload(updated_ship)
+            payload = _ship_payload(db, updated_ship)
             notified = {updated_ship.owner_id}
             publish(updated_ship.owner_id, "ship", payload)
             for watcher in db.query(ShipModel).filter(

@@ -58,10 +58,10 @@ CLAIM_RED_BALL_COST = 3_600   # red balls to claim a planet = one hour of base p
 BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
 BALL_CAPACITY_PER_STABILITY = 100_000
 
-# New players start with a red-ball head start equal to 58 minutes of base production
-# (1/s), so they wait only ~2 minutes to reach CLAIM_RED_BALL_COST (60 minutes)
-# for their first claim.
-STARTER_RED_BALL_BONUS = 58 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_480
+# New players start with a red-ball head start equal to a full 60 minutes of base
+# production (1/s), so they already hold CLAIM_RED_BALL_COST and can make their first
+# claim without waiting.
+STARTER_RED_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_600 (= CLAIM_RED_BALL_COST)
 
 # --- Ship energy ---
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus

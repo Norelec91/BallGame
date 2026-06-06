@@ -21,27 +21,40 @@ def space_item_qty(db, node_id, item) -> int:
     return sum(r.quantity for r in db.query(Item).filter(Item.node_id == node_id, Item.catalog_id == item.id).all())
 
 
-def _adjust_qty(db, row, make_row, delta: int):
-    if row is None:
-        row = make_row()
-        db.add(row)
-    new_qty = (row.quantity or 0) + delta
-    if new_qty <= 0:
-        if (row.quantity or 0) > 0:
+def _locked_item_rows(db, *conditions):
+    return db.query(Item).filter(*conditions).order_by(Item.id).with_for_update().all()
+
+
+def _adjust_qty(db, rows, make_row, delta: int):
+    if delta == 0:
+        return
+    if delta > 0:
+        row = rows[0] if rows else make_row()
+        if not rows:
+            db.add(row)
+        row.quantity = (row.quantity or 0) + delta
+        return
+
+    remaining = -delta
+    for row in rows:
+        if remaining <= 0:
+            break
+        qty = row.quantity or 0
+        take = min(qty, remaining)
+        row.quantity = qty - take
+        remaining -= take
+        if row.quantity <= 0:
             db.delete(row)
-        row.quantity = 0
-    else:
-        row.quantity = new_qty
 
 
 def adjust_ship_item(db, ship, item, delta: int):
-    row = db.query(Item).filter(Item.ship_id == ship.id, Item.catalog_id == item.id).first()
-    _adjust_qty(db, row, lambda: Item(ship_id=ship.id, catalog_id=item.id, owner_id=ship.owner_id, quantity=0), delta)
+    rows = _locked_item_rows(db, Item.ship_id == ship.id, Item.catalog_id == item.id)
+    _adjust_qty(db, rows, lambda: Item(ship_id=ship.id, catalog_id=item.id, owner_id=ship.owner_id, quantity=0), delta)
 
 
 def adjust_planet_item(db, planet, item, delta: int):
-    row = db.query(Item).filter(Item.planet_id == planet.id, Item.catalog_id == item.id).first()
-    _adjust_qty(db, row, lambda: Item(planet_id=planet.id, catalog_id=item.id, owner_id=planet.owner_id, quantity=0), delta)
+    rows = _locked_item_rows(db, Item.planet_id == planet.id, Item.catalog_id == item.id)
+    _adjust_qty(db, rows, lambda: Item(planet_id=planet.id, catalog_id=item.id, owner_id=planet.owner_id, quantity=0), delta)
 
 
 def planet_balls(db, planet) -> int:
@@ -74,24 +87,30 @@ def store_balls_to_planet(db, planet, amount: int, capacity: int) -> int:
 
 
 def pay_planet_balls(db, planet, cost: int) -> bool:
+    if cost <= 0:
+        return True
     red_item = find_or_create_balls_item(db, "red")
-    if planet_item_qty(db, planet, red_item) < cost:
+    rows = _locked_item_rows(db, Item.planet_id == planet.id, Item.catalog_id == red_item.id)
+    if sum((row.quantity or 0) for row in rows) < cost:
         return False
-    adjust_planet_item(db, planet, red_item, -cost)
+    _adjust_qty(db, rows, lambda: Item(planet_id=planet.id, catalog_id=red_item.id, owner_id=planet.owner_id, quantity=0), -cost)
     return True
 
 
 def pay_ship_balls(db, ship, cost: int, color: str = "red") -> bool:
+    if cost <= 0:
+        return True
     ball_item = find_or_create_balls_item(db, color)
-    if ship_item_qty(db, ship, ball_item) < cost:
+    rows = _locked_item_rows(db, Item.ship_id == ship.id, Item.catalog_id == ball_item.id)
+    if sum((row.quantity or 0) for row in rows) < cost:
         return False
-    adjust_ship_item(db, ship, ball_item, -cost)
+    _adjust_qty(db, rows, lambda: Item(ship_id=ship.id, catalog_id=ball_item.id, owner_id=ship.owner_id, quantity=0), -cost)
     return True
 
 
 def adjust_space_item(db, node_id, item, delta: int):
-    row = db.query(Item).filter(Item.node_id == node_id, Item.catalog_id == item.id).first()
-    _adjust_qty(db, row, lambda: Item(node_id=node_id, catalog_id=item.id, quantity=0), delta)
+    rows = _locked_item_rows(db, Item.node_id == node_id, Item.catalog_id == item.id)
+    _adjust_qty(db, rows, lambda: Item(node_id=node_id, catalog_id=item.id, quantity=0), delta)
 
 
 def relocate_instances(db, catalog, quantity, *, from_ship=None, from_planet=None,
@@ -100,9 +119,9 @@ def relocate_instances(db, catalog, quantity, *, from_ship=None, from_planet=Non
     destination rows that preserve each source row's stored_energy. Used for modules
     so per-instance state (battery charge) travels with the item instead of merging."""
     if from_ship is not None:
-        rows = db.query(Item).filter(Item.ship_id == from_ship.id, Item.catalog_id == catalog.id).order_by(Item.id).all()
+        rows = _locked_item_rows(db, Item.ship_id == from_ship.id, Item.catalog_id == catalog.id)
     else:
-        rows = db.query(Item).filter(Item.planet_id == from_planet.id, Item.catalog_id == catalog.id).order_by(Item.id).all()
+        rows = _locked_item_rows(db, Item.planet_id == from_planet.id, Item.catalog_id == catalog.id)
     owner_id = to_ship.owner_id if to_ship is not None else (to_planet.owner_id if to_planet is not None else None)
     remaining = quantity
     for row in rows:
@@ -123,7 +142,7 @@ def relocate_instances(db, catalog, quantity, *, from_ship=None, from_planet=Non
 def loot_ship_hold(db, looter_ship, target_ship) -> list[tuple[object, int, int]]:
     loot = []
     free_hold = max(0, looter_ship.hold - used_hold(db, looter_ship))
-    for row in list(db.query(Item).filter(Item.ship_id == target_ship.id).all()):
+    for row in list(_locked_item_rows(db, Item.ship_id == target_ship.id)):
         catalog = db.get(ItemCatalog, row.catalog_id)
         if catalog is None:
             continue

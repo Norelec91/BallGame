@@ -48,12 +48,20 @@ def inventory_response(db, location_column, owner_id: int):
     return {"items": items, "count": len(items)}
 
 
-def get_ship_or_404(ship_id: int, db) -> Ship:
-    return or_404(db.get(Ship, ship_id), "Ship not found")
+def get_ship_or_404(ship_id: int, db, *, for_update: bool = False) -> Ship:
+    if for_update:
+        ship = db.query(Ship).filter(Ship.id == ship_id).with_for_update().one_or_none()
+    else:
+        ship = db.get(Ship, ship_id)
+    return or_404(ship, "Ship not found")
 
 
-def get_planet_or_404(planet_id: int, db) -> Planet:
-    return or_404(db.get(Planet, planet_id), "Planet not found")
+def get_planet_or_404(planet_id: int, db, *, for_update: bool = False) -> Planet:
+    if for_update:
+        planet = db.query(Planet).filter(Planet.id == planet_id).with_for_update().one_or_none()
+    else:
+        planet = db.get(Planet, planet_id)
+    return or_404(planet, "Planet not found")
 
 
 def get_current_player_dep(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):

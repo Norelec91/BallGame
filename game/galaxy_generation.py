@@ -24,9 +24,10 @@ from .constants import (
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
     DORONZO_PLANET_COUNT,
+    GALAXY_ARMS,
     MAX_PLANET_LEVEL,
 )
-from .galaxy_layout import edge_weight, nearest_nodes, node_positions
+from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
 from .planets import calculate_level
 
 logger = logging.getLogger(__name__)
@@ -114,31 +115,6 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
     while count < min_unassigned:
         generate_planet(db)
         count += 1
-        created = True
-    return created
-
-
-def _public_unassigned_count(db) -> int:
-    """Number of public unclaimed planets available to hand out at registration."""
-    return db.query(Planet).filter(
-        Planet.owner_id.is_(None),
-        Planet.tutorial_owner_id.is_(None),
-    ).count()
-
-
-def ensure_starter_planet_pair_available(db=None) -> bool:
-    """Ensure at least two public unclaimed planets exist for registration (capital + tutorial
-    colony). Returns True if it generated at least one planet."""
-    if db is None:
-        from database import get_db
-        with get_db() as owned_db:
-            return ensure_starter_planet_pair_available(owned_db)
-
-    free = _public_unassigned_count(db)
-    created = False
-    while free < 2:
-        generate_planet(db)
-        free += 1
         created = True
     return created
 
@@ -235,37 +211,48 @@ def pick_unassigned_planet(db) -> "Planet | None":
     return random.choice(candidates) if candidates else None
 
 
-def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
-    """Lock and return two public unclaimed planets for registration.
+def _connect_nodes(db, a_id: int, b_id: int, weight: int) -> None:
+    """Add an undirected edge unless the two nodes are already connected."""
+    if a_id == b_id:
+        return
+    lo, hi = (a_id, b_id) if a_id < b_id else (b_id, a_id)
+    if db.get(NodeConnection, (lo, hi)) is None:
+        db.add(NodeConnection(node_a_id=lo, node_b_id=hi, weight=max(1, weight)))
 
-    Registration consumes a double slot: one planet becomes the capital, the other is
-    reserved as that player's private tutorial colony. Only the two returned planets are
-    locked (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the
-    whole free-planet set.
+
+def create_starter_planet_pair(db) -> "tuple[Planet, Planet]":
+    """Mint a fresh capital + private tutorial colony for a new player, one short hop apart.
+
+    A node's position is a pure function of its id, and with GALAXY_ARMS arms consecutive ids
+    land on DIFFERENT arms (far apart in space); only ids on the SAME arm (equal id modulo
+    GALAXY_ARMS), one ring out, are spatially adjacent. So we keep minting until a newly
+    assigned id lands on the capital's arm and use that as the colony. We check the ACTUAL
+    assigned id rather than assume a fixed offset, because concurrent registrations interleave
+    the global id sequence — assuming "capital id + GALAXY_ARMS" would break under that race
+    and place the colony on the far arm. The ids we skip become ordinary public planets that
+    top up the free pool, and a direct edge between capital and colony is guaranteed, so the
+    tutorial's first voyage is a single nearest-neighbor hop rather than a cross-galaxy haul.
     """
-    planets = (
-        db.query(Planet)
-        .filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-        )
-        .with_for_update(skip_locked=True)
-        .limit(2)
-        .all()
+    capital = generate_planet(db)
+    arm = capital.node_id % GALAXY_ARMS
+
+    minted: list[Planet] = []
+    colony: "Planet | None" = None
+    for _ in range(2 * GALAXY_ARMS + 2):
+        planet = generate_planet(db)
+        minted.append(planet)
+        if planet.node_id % GALAXY_ARMS == arm:
+            colony = planet
+            break
+    if colony is None:
+        # Pathological id interleaving: fall back to the spatially nearest minted node, which
+        # the guaranteed edge below still makes a single (if slightly longer) hop.
+        pos = node_positions([capital.node_id, *(p.node_id for p in minted)])
+        colony = min(minted, key=lambda p: distance(pos[capital.node_id], pos[p.node_id]))
+
+    pos = node_positions([capital.node_id, colony.node_id])
+    _connect_nodes(
+        db, capital.node_id, colony.node_id,
+        edge_weight(pos[capital.node_id], pos[colony.node_id], capital.node_id, colony.node_id),
     )
-    if len(planets) >= 2:
-        random.shuffle(planets)
-        return planets[0], planets[1]
-    return None
-
-
-def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
-    """Generate a fresh public starter pair and return it.
-
-    Fallback for when pick_starter_planet_pair finds nothing free (every existing pair was
-    locked by a concurrent registration): both planets are created in this session, so they
-    are immediately usable without contending for row locks.
-    """
-    first = generate_planet(db)
-    second = generate_planet(db)
-    return first, second
+    return capital, colony

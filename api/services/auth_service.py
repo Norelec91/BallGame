@@ -16,10 +16,8 @@ from game.biology import clamp_bio_to_level
 from game.constants import CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
+    create_starter_planet_pair,
     ensure_planets_available,
-    ensure_starter_planet_pair_available,
-    grow_and_pick_starter_pair,
-    pick_starter_planet_pair,
 )
 from game.planets import calculate_level, init_planet_timestamps
 from models import ItemCatalog, Planet, Player, Ship, SpaceNode
@@ -173,30 +171,24 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
     planet.carnivore_names = []
     clamp_bio_to_level(planet, planet.level)
 
-    # Starter red-ball head start (58 minutes of base production) so the first
-    # claim (CLAIM_RED_BALL_COST = 60 minutes) is ~2 minutes of waiting away.
+    # Starter red-ball head start (a full 60 minutes of base production) so the
+    # planet already holds CLAIM_RED_BALL_COST and the first claim needs no waiting.
     store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.stability or 0))
 
 
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     """Assign a capital planet and a starter ship with base modules to a new player."""
-    # The galaxy is unbounded: these always succeed (they mint fresh planets if needed),
-    # so there is no "galaxy full" case — they run only to keep a free starter pair ready.
-    grew = ensure_planets_available(db)
-    grew = ensure_starter_planet_pair_available(db) or grew
-    if grew:
+    # Keep a small public free pool topped up for general colonization; the galaxy is
+    # unbounded so this always succeeds (it mints fresh planets if needed).
+    if ensure_planets_available(db):
         _broadcast_galaxy_updated()
     now = int(time.time())
     modules = _load_base_modules(db)
 
-    # Claim two free planets: one becomes the capital, the other the private tutorial colony.
-    # pick_* locks only those two rows; if a concurrent registration grabbed every free pair,
-    # grow a fresh one (created in this session, no contention).
-    pair = pick_starter_planet_pair(db)
-    if pair is None:
-        pair = grow_and_pick_starter_pair(db)
-        _broadcast_galaxy_updated()
-    capital, colony = pair
+    # Mint a fresh capital + private tutorial colony placed one short hop apart, so the
+    # tutorial's first voyage is a single nearest-neighbor trip rather than cross-galaxy.
+    capital, colony = create_starter_planet_pair(db)
+    _broadcast_galaxy_updated()
 
     if reserve_new_player_tutorial_colony(db, player, capital, colony, modules["engine"], now) is None:
         raise HTTPException(

@@ -2,6 +2,7 @@
 import time
 from dataclasses import dataclass
 
+from api.services.concurrency import lock_planet
 from game.economy import ball_capacity, ball_production_rate
 from repositories.inventory import planet_balls, store_balls_to_planet
 
@@ -16,6 +17,9 @@ class PlanetMiningResult:
 
 def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResult:
     """Materialize time-based native ball production for one planet."""
+    planet = lock_planet(db, planet)
+    if planet is None:
+        return PlanetMiningResult(0, 0, 0, False)
     now = int(time.time()) if now is None else now
     current_balls = planet_balls(db, planet)
 
