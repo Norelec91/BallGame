@@ -8,7 +8,7 @@ let leaderboardEntries = [];
 let leaderboardLoaded = false;
 let leaderboardLoading = false;
 
-const HIDDEN_LEADERBOARD_NAMES = new Set(['impero doronzo']);
+const HIDDEN_LEADERBOARD_NAMES = new Set(['doronzo empire', 'impero doronzo']);
 
 function isHiddenLeaderboardEntry(entry) {
   return HIDDEN_LEADERBOARD_NAMES.has(String(entry?.username || '').trim().toLowerCase());
