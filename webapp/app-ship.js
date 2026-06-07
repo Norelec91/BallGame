@@ -69,7 +69,7 @@ function startVitalsTimer(s) {
       const energyMeterEl  = el('vitals-energy-meter');
       if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))} / ${fmtNumber(energyMax)}`;
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
-      if (S.ship?.id === s.id) S.ship.energy = Math.round(energy);
+      if (S.ship?.id === s.id) { S.ship.energy = Math.round(energy); updateTopbarShipStats(); }
       if (S.missionObjective?.action === 'ship') {
         const requiredEnergy = Number(S.missionObjective.energyWait?.requiredEnergy || 0);
         if (requiredEnergy > 0 && energy >= requiredEnergy && !_energyWaitRefreshQueued) {

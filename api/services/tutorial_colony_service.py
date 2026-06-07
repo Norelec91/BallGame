@@ -1,15 +1,19 @@
 """Private tutorial colony provisioning."""
-import math
 import time
 from typing import Optional
 
-from game.constants import TRAVEL_SECS_PER_UNIT
-from models import Event, ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
-from repositories.items import get_or_create_base_item
+from sqlalchemy import or_
+
+from game.galaxy_generation import grow_colony_adjacent_to
+from game.galaxy_layout import edge_weight, node_positions
+from models import Event, NodeConnection, Planet, Player, SpaceNode
 from api.services.after_commit import broadcast_after_commit
 from api.services.onboarding_service import release_private_tutorial_colonies
 
-TUTORIAL_COLONY_TRAVEL_SECONDS = 10 * 60
+# How many of the capital's lightest edges to consider when looking for a free graph-neighbor to
+# reuse as the colony before minting a fresh adjacent one. The lightest neighbor is almost always
+# free and lockable; capping keeps the scan bounded.
+_COLONY_EDGE_CANDIDATES = 16
 
 
 def _first_owned_planet(db, player_id: int) -> Optional[Planet]:
@@ -34,17 +38,6 @@ def _active_tutorial_colony(db, player_id: int) -> Optional[Planet]:
     )
 
 
-def _engine_module_for_tutorial(db, player_id: int, fallback=None):
-    if fallback is not None:
-        return fallback
-    ship = db.query(Ship).filter(Ship.owner_id == player_id).order_by(Ship.id.asc()).first()
-    if ship and ship.engine_id:
-        module = db.get(ItemCatalog, ship.engine_id)
-        if module is not None:
-            return module
-    return get_or_create_base_item(db, "Basic Engine", "engine")
-
-
 def _first_move_recorded(db, player_id: int) -> bool:
     return db.query(Event.id).filter(
         Event.player_id == player_id,
@@ -52,15 +45,16 @@ def _first_move_recorded(db, player_id: int) -> bool:
     ).first() is not None
 
 
-def _tutorial_travel_weight(engine_module) -> int:
-    speed = max(1, int(engine_module.bonus or 1))
-    return max(1, math.ceil(TUTORIAL_COLONY_TRAVEL_SECONDS * speed / TRAVEL_SECS_PER_UNIT))
-
-
-def _ensure_tutorial_connection(db, capital: Planet, colony: Planet, travel_weight: int) -> None:
+def _ensure_tutorial_connection(db, capital: Planet, colony: Planet) -> None:
+    """Connect capital and colony with the normal geometric edge weight, so the drawn arc length
+    matches its weight like every other edge. The colony is chosen adjacent to the capital, so this
+    edge usually already exists from galaxy generation (with the same geometric weight); this just
+    guarantees it is present and normalized."""
     if capital.node_id == colony.node_id:
         return
     a, b = sorted((capital.node_id, colony.node_id))
+    pos = node_positions([a, b])
+    weight = edge_weight(pos[a], pos[b], a, b)
     connection = (
         db.query(NodeConnection)
         .filter(NodeConnection.node_a_id == a, NodeConnection.node_b_id == b)
@@ -68,9 +62,9 @@ def _ensure_tutorial_connection(db, capital: Planet, colony: Planet, travel_weig
         .first()
     )
     if connection is None:
-        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=travel_weight))
+        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=weight))
     else:
-        connection.weight = travel_weight
+        connection.weight = weight
 
 
 def _reserve_tutorial_colony_planet(
@@ -78,7 +72,6 @@ def _reserve_tutorial_colony_planet(
     player: Player,
     capital: Planet,
     colony: Planet,
-    engine_module,
     now: int,
 ) -> Optional[Planet]:
     if colony.owner_id is not None or colony.tutorial_owner_id is not None:
@@ -93,7 +86,7 @@ def _reserve_tutorial_colony_planet(
     colony.is_capital = False
     colony.node.name = ""
     colony.last_decay_check = now
-    _ensure_tutorial_connection(db, capital, colony, _tutorial_travel_weight(engine_module))
+    _ensure_tutorial_connection(db, capital, colony)
     db.flush()
     try:
         broadcast_after_commit(db, "galaxy_updated", {})
@@ -107,7 +100,6 @@ def reserve_new_player_tutorial_colony(
     player: Player,
     capital: Planet,
     colony: Planet,
-    engine_module,
     now: int,
 ) -> Optional[Planet]:
     """Reserve `colony` as a freshly registered player's private tutorial target.
@@ -117,20 +109,39 @@ def reserve_new_player_tutorial_colony(
     first-move checks) cannot trip and are skipped here. Only the neutral, unclaimed
     reservation rules in _reserve_tutorial_colony_planet apply.
     """
-    return _reserve_tutorial_colony_planet(db, player, capital, colony, engine_module, now)
+    return _reserve_tutorial_colony_planet(db, player, capital, colony, now)
 
 
-def _public_unassigned_planet(db, capital: Planet) -> Optional[Planet]:
-    return (
-        db.query(Planet)
-        .filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-            Planet.node_id != capital.node_id,
-        )
-        .with_for_update(skip_locked=True)
-        .first()
+def _adjacent_free_colony(db, capital: Planet) -> Optional[Planet]:
+    """A public unclaimed planet that is a graph-neighbor of the capital (a single short hop on the
+    map), lightest edge first, so the drawn arc length matches its weight. Returns None when no
+    free planet is directly adjacent — the caller then mints a guaranteed-adjacent fresh one rather
+    than handing out a planet across the galaxy."""
+    rows = (
+        db.query(NodeConnection.node_a_id, NodeConnection.node_b_id)
+        .filter(or_(
+            NodeConnection.node_a_id == capital.node_id,
+            NodeConnection.node_b_id == capital.node_id,
+        ))
+        .order_by(NodeConnection.weight.asc())
+        .limit(_COLONY_EDGE_CANDIDATES)
+        .all()
     )
+    neighbor_ids = [b if a == capital.node_id else a for (a, b) in rows]
+    for nid in neighbor_ids:
+        planet = (
+            db.query(Planet)
+            .filter(
+                Planet.node_id == nid,
+                Planet.owner_id.is_(None),
+                Planet.tutorial_owner_id.is_(None),
+            )
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if planet is not None:
+            return planet
+    return None
 
 
 def ensure_tutorial_colony_planet(
@@ -138,11 +149,12 @@ def ensure_tutorial_colony_planet(
     player: Player,
     *,
     capital: Planet = None,
-    engine_module=None,
     now: int = None,
     reserved_colony: Planet = None,
 ) -> Optional[Planet]:
-    """Reserve an existing public planet as the private tutorial target."""
+    """Reserve a public planet adjacent to the capital as the private tutorial target, minting a
+    fresh adjacent one when no free graph-neighbor exists, so the colony is always a single short
+    hop from home on the map."""
     locked_player = (
         db.query(Player)
         .filter(Player.id == player.id)
@@ -165,12 +177,11 @@ def ensure_tutorial_colony_planet(
     if home is None:
         return None
 
-    module = _engine_module_for_tutorial(db, locked_player.id, fallback=engine_module)
     now = now or int(time.time())
     if reserved_colony is not None:
-        return _reserve_tutorial_colony_planet(db, locked_player, home, reserved_colony, module, now)
+        return _reserve_tutorial_colony_planet(db, locked_player, home, reserved_colony, now)
 
-    public_colony = _public_unassigned_planet(db, home)
-    if public_colony is None:
-        return None
-    return _reserve_tutorial_colony_planet(db, locked_player, home, public_colony, module, now)
+    colony = _adjacent_free_colony(db, home)
+    if colony is None:
+        colony = grow_colony_adjacent_to(db, home.node_id)
+    return _reserve_tutorial_colony_planet(db, locked_player, home, colony, now)

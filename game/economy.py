@@ -23,6 +23,8 @@ from .constants import (
     ENGINE_ENERGY_PER_BONUS,
     MODULE_GREEN_MULTIPLIER_PER_BONUS,
     MODULE_BLUE_OVERCLOCK_PER_BONUS,
+    TRAVEL_SECS_PER_UNIT,
+    TRAVEL_TIME_MULTIPLIER,
 )
 
 
@@ -308,6 +310,15 @@ def engine_speed(db, ship) -> int:
         return 0
     orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship))
     return base + orange
+
+
+def hop_travel_seconds(weight: int, speed: int) -> int:
+    """Real-time seconds to traverse one edge of the given weight at engine speed.
+
+    TRAVEL_TIME_MULTIPLIER scales the result here (hop-time) rather than at weight
+    generation, so the stored graph weights stay untouched while every trip is sped up.
+    """
+    return max(1, int(weight * TRAVEL_SECS_PER_UNIT * TRAVEL_TIME_MULTIPLIER) // max(1, speed))
 
 
 def effective_terraform(db, ship) -> int:

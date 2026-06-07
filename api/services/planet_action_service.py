@@ -18,6 +18,7 @@ from game.combat import resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
     CLAIM_RED_BALL_COST,
+    GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_HP_PER_STABILITY,
@@ -28,6 +29,7 @@ from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship_and_planet
+from api.services.doronzo_state_service import is_doronzo_owner, record_doronzo_conquest
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
@@ -305,8 +307,8 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     level = max(0, planet.level or 0)
     stability = max(0, planet.stability or 0)
     garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY
-    garrison_atk = level
-    garrison_def = level
+    garrison_atk = level + GARRISON_ATK_DEF_BONUS
+    garrison_def = level + GARRISON_ATK_DEF_BONUS
 
     combat = resolve_ship_vs_garrison(
         ship,
@@ -341,8 +343,12 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         )
 
     old_owner_id = planet.owner_id
+    was_doronzo_planet = is_doronzo_owner(db, old_owner_id)
+    now = int(time.time())
     planet.owner_id = ship.owner_id
-    planet.last_mine_check = int(time.time())
+    planet.last_mine_check = now
+    if was_doronzo_planet:
+        record_doronzo_conquest(db, ship.owner_id, planet.id, now)
 
     add_notification(
         db, ship.owner_id,

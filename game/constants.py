@@ -73,9 +73,13 @@ ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only whil
 COMBAT_SCALE = 100
 COMBAT_DEFENSE_WEIGHT = 2
 
-GARRISON_BASE_HP          = 100
-GARRISON_HP_PER_LEVEL     = 150
-GARRISON_HP_PER_STABILITY = 3
+# Garrison HP scales with planet level, matching ship hull (1000 * level), plus a
+# base home-turf bonus of one level's worth so it stays ahead by +1 level: a level L
+# planet defends with HP 1000 * (L + 1) and attack/defense L + GARRISON_ATK_DEF_BONUS.
+GARRISON_BASE_HP          = 1000
+GARRISON_HP_PER_LEVEL     = 1000
+GARRISON_HP_PER_STABILITY = 0
+GARRISON_ATK_DEF_BONUS    = 1
 
 # --- Novice protection ---
 # Players below this ascension are shielded from PvP (attack, boarding, conquest,
@@ -85,6 +89,10 @@ GARRISON_HP_PER_STABILITY = 3
 NOVICE_ASCENSION_THRESHOLD = 25
 
 TRAVEL_SECS_PER_UNIT = 30
+# Global scale on real-time travel ETA, applied at hop-time only (not at weight
+# generation), so graph weights and Dijkstra paths stay unchanged while every trip
+# is sped up uniformly. 0.5 = all travel takes half as long.
+TRAVEL_TIME_MULTIPLIER = 0.5
 DEBUG_TRAVEL_SECS_PER_HOP = 10
 
 # Per-edge hop ETA: eta_minutes = G(dist) = truncated_bell_inverse_cdf(distance_cdf(dist))

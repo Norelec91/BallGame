@@ -44,14 +44,20 @@ async def lifespan(app: FastAPI):
     # Startup: create tables if needed
     import asyncio
     from database import create_tables
+    from migrations import run_migrations
     from api.scheduler import start_scheduler
+    from api.services.doronzo_state_service import ensure_global_game_state
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
     from game.galaxy_generation import ensure_doronzo_empire, ensure_planets_available
 
     set_loop(asyncio.get_running_loop())
     create_tables()
+    # create_all() only adds missing tables; apply forward-only migrations for changes to
+    # existing tables (e.g. new columns) that it cannot make.
+    run_migrations()
     logger.info("Database tables ready")
+    ensure_global_game_state()
     reset_timestamps()
     # Seed Doronzo first so the NPC core takes the lowest node ids (the galactic centre); the
     # free pool then fills outward. Free planets are bare junctions the map doesn't draw, so if

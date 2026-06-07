@@ -1235,6 +1235,7 @@ async function doConquer(p) {
     if (r?.success === false) {
       openConquerResultModal(r, p.name || 'planet');
     } else {
+      await refreshCurrentPlayer().catch(() => {});
       await refreshMissionObjective().catch(() => {});
       await refreshAndNavigateToPlanet(p.id);
       openConquerResultModal(r, p.name || 'planet');

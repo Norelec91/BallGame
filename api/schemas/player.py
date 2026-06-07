@@ -13,6 +13,7 @@ class PlayerBase(BaseModel):
     telegram_username: Optional[str] = Field(default=None, max_length=USERNAME_MAX_LENGTH)
     is_admin: bool = False
     ascension: int = 0
+    doronzo_planets_conquered: int = 0
     combat_unlocked: bool = False
     onboarding_version: int = 1
     onboarding_home_complete: bool = False
@@ -38,6 +39,7 @@ class PlayerPublicResponse(OrmBaseModel):
     id: int
     username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     ascension: int = 0
+    doronzo_planets_conquered: int = 0
     combat_unlocked: bool = Field(default=False, exclude=True)
 
     @computed_field
@@ -67,6 +69,7 @@ class LeaderboardEntry(BaseModel):
     player_id: int
     username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     ascension: int = 0
+    doronzo_planets_conquered: int = 0
 
 
 class LeaderboardResponse(BaseModel):

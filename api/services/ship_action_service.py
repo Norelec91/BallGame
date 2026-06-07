@@ -9,13 +9,13 @@ from game.combat import resolve_ship_duel
 from game.constants import (
     DEBUG_TRAVEL_SECS_PER_HOP,
     MAX_SHIP_LEVEL,
-    TRAVEL_SECS_PER_UNIT,
 )
 from game.economy import (
     apply_ship_upgrade,
     effective_attack,
     effective_defense,
     engine_speed,
+    hop_travel_seconds,
     next_ship_upgrade_cost,
     ship_powered,
     ship_repair_cost,
@@ -119,7 +119,7 @@ def _own_planet_in_orbit(db, ship: Ship) -> Planet:
 def _path_eta_seconds(db, path, speed: int) -> int:
     """Total travel seconds along a node path at the given engine speed (>= 1s per hop)."""
     return sum(
-        max(1, (edge_weight(db, path[i], path[i + 1]) or 1) * TRAVEL_SECS_PER_UNIT // speed)
+        hop_travel_seconds(edge_weight(db, path[i], path[i + 1]) or 1, speed)
         for i in range(len(path) - 1)
     )
 
@@ -261,7 +261,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
 
     next_hop_id = path[1]
     hop_weight = edge_weight(db, current_node_id, next_hop_id) or 1
-    eta_sec = DEBUG_TRAVEL_SECS_PER_HOP if debug else max(1, hop_weight * TRAVEL_SECS_PER_UNIT // speed)
+    eta_sec = DEBUG_TRAVEL_SECS_PER_HOP if debug else hop_travel_seconds(hop_weight, speed)
 
     hops = len(path) - 1
     total_weight = sum(

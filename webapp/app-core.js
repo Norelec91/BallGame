@@ -19,6 +19,7 @@ const S = {
   notifOpen: false,
   missionObjective: null,
   missionTargetPlanet: null,
+  doronzoStatus: null,
   pendingOnboardingModalObjective: null,
   pendingOnboardingModalRoute: null,
   onboardingModalGestureArmed: false,
@@ -41,6 +42,26 @@ const S = {
   navHistory: [],
   navParams: null,
 };
+
+// ── Safe storage ────────────────────────────────────────────────────────────────
+// localStorage writes can throw QuotaExceededError when storage is full or blocked
+// (notably iOS Safari private browsing, where the quota is 0). Swallow the failure
+// so the in-memory session keeps working, and warn the player once with a clear
+// message instead of leaking the browser's cryptic "The quota has been exceeded.".
+let _storageWarned = false;
+function safeSetItem(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (e) {
+    console.warn('localStorage write failed:', key, e);
+    if (!_storageWarned) {
+      _storageWarned = true;
+      showTopAlert('info', "Browser storage is full or blocked (private browsing?). Your session won't be remembered.");
+    }
+    return false;
+  }
+}
 
 // ── Game constants ────────────────────────────────────────────────────────────
 const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
@@ -315,13 +336,13 @@ function updateMusicButton() {
 }
 function toggleSound() {
   S.soundEnabled = !S.soundEnabled;
-  localStorage.setItem('sound_enabled', S.soundEnabled ? '1' : '0');
+  safeSetItem('sound_enabled', S.soundEnabled ? '1' : '0');
   updateSoundButton();
   if (S.soundEnabled) playUiSound('confirm');
 }
 function toggleMusic() {
   S.musicEnabled = !S.musicEnabled;
-  localStorage.setItem('music_enabled', S.musicEnabled ? '1' : '0');
+  safeSetItem('music_enabled', S.musicEnabled ? '1' : '0');
   updateMusicButton();
   if (S.musicEnabled) {
     _onboardingIntroTried = false;
@@ -698,9 +719,13 @@ const STANCE_LABELS = {
   defensive:  'Defensive',
   evasive:    'Evasive',
 };
-const GARRISON_BASE_HP          = 100;
-const GARRISON_HP_PER_LEVEL     = 150;
-const GARRISON_HP_PER_STABILITY = 3;
+// Garrison HP scales with planet level (1000 * level) plus a base home-turf bonus
+// of one level's worth; attack/defense get +GARRISON_ATK_DEF_BONUS. A level L planet
+// defends with HP 1000 * (L + 1) and attack/defense L + 1.
+const GARRISON_BASE_HP          = 1000;
+const GARRISON_HP_PER_LEVEL     = 1000;
+const GARRISON_HP_PER_STABILITY = 0;
+const GARRISON_ATK_DEF_BONUS    = 1;
 
 function esc(str) {
   if (str == null) return '';
@@ -784,15 +809,15 @@ function showTopAlert(type, msg, opts = {}) {
 function saveAuth(player, token) {
   S.token = token;
   S.player = player;
-  localStorage.setItem('auth_token', token);
-  localStorage.setItem('player', JSON.stringify(player));
+  safeSetItem('auth_token', token);
+  safeSetItem('player', JSON.stringify(player));
   updateAccountMenu();
 }
 
 function updateStoredPlayer(data) {
   if (!S.player || !data || S.player.id !== data.id) return;
   Object.assign(S.player, data);
-  localStorage.setItem('player', JSON.stringify(S.player));
+  safeSetItem('player', JSON.stringify(S.player));
   updateAccountMenu();
 }
 
@@ -898,6 +923,24 @@ function _doNavigate(route, params) {
   applyOnboardingGate();
 }
 
+function updateTopbarShipStats() {
+  const s = S.ship;
+  const hullEl = el('topbar-hull-text');
+  const energyEl = el('topbar-energy-text');
+  if (hullEl) {
+    hullEl.textContent = s ? `${fmtNumber(Math.round(s.hp || 0))} / ${fmtNumber(s.hull || 0)}` : '';
+  }
+  if (energyEl) {
+    if (s && s.battery_capacity > 0) {
+      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))} / ${fmtNumber(s.battery_capacity)}`;
+    } else if (s) {
+      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))} / 0`;
+    } else {
+      energyEl.textContent = '';
+    }
+  }
+}
+
 function navigate(route, params) {
   if (TAB_ROUTES.has(route)) {
     S.navHistory = [];
@@ -986,6 +1029,7 @@ function startSSE() {
     const data = JSON.parse(e.data);
     if (S.ship?.id === data.id) {
       S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
+      updateTopbarShipStats();
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
       if (S.missionObjective) refreshMissionObjective().catch(() => {});
     } else {
@@ -1006,6 +1050,12 @@ function startSSE() {
   // Named event: new planets added to galaxy
   src.addEventListener('galaxy_updated', () => {
     (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
+  });
+  // Named event: global Doronzo campaign state changed.
+  src.addEventListener('doronzo_status', (e) => {
+    const data = JSON.parse(e.data);
+    S.doronzoStatus = data;
+    (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
   });
   src.onerror = () => {
     src.close();
@@ -1184,7 +1234,7 @@ function maybeCelebrateOnboardingComplete() {
   if (S.lastOnboardingStep === '4/4' && S.player) {
     const key = `onboardingComplete:${S.player.id}`;
     if (!localStorage.getItem(key)) {
-      localStorage.setItem(key, '1');
+      safeSetItem(key, '1');
       openOnboardingCompleteModal();
     }
   }
@@ -1224,7 +1274,7 @@ function maybePlayOnboardingIntro() {
       playMusic();
     };
     audio.play()
-      .then(() => localStorage.setItem(key, '1'))
+      .then(() => safeSetItem(key, '1'))
       .catch(() => {
         _handleMusicPlayBlocked();
         playMusic();
@@ -2015,6 +2065,7 @@ async function loadShip() {
     const data = await api('GET', `/ships/?owner_id=${S.player.id}`);
     const ships = data.ships || [];
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
+    updateTopbarShipStats();
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
         const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
@@ -2511,7 +2562,8 @@ function planetGarrisonStats(planet) {
   const level    = Math.max(0, Number(planet?.level    || 0));
   const stability = Math.max(0, Number(planet?.stability || 0));
   const hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY;
-  return { powered: true, attack: level, defense: level, hp, hull: hp, level, stability };
+  const atkDef = level + GARRISON_ATK_DEF_BONUS;
+  return { powered: true, attack: atkDef, defense: atkDef, hp, hull: hp, level, stability };
 }
 
 function clampCombatChance(value) {
@@ -2525,40 +2577,58 @@ function stanceCombatPreviewModifiers(stance) {
   return { damage: 1, defense: 1, dodge: 0 };
 }
 
-function attackSuccessPreview(attacker, target, stance) {
+// Mirror of game/combat.py scaled_damage and constants, kept in sync with the backend.
+const COMBAT_SCALE = 100;
+const COMBAT_DEFENSE_WEIGHT = 2;
+const COMBAT_DAMAGE_SPREAD = 0.5; // matches random.uniform(0.5, 1.5)
+
+function combatScaledDamage(attack, defense) {
+  if (attack <= 0) return 1;
+  const mitigation = attack / (attack + COMBAT_DEFENSE_WEIGHT * defense);
+  const roll = 1 - COMBAT_DAMAGE_SPREAD + Math.random() * 2 * COMBAT_DAMAGE_SPREAD;
+  return Math.max(1, Math.round(attack * COMBAT_SCALE * mitigation * roll));
+}
+
+// Monte Carlo estimate of the win chance, replaying the real combat loop. When
+// defenderTiesWin is true (planet garrison), a round that destroys both sides
+// counts as a defender win (home turf advantage).
+function attackSuccessPreview(attacker, target, stance, { defenderTiesWin = false } = {}) {
   const mods = stanceCombatPreviewModifiers(stance);
   const attackerHp = Math.max(0, Number(attacker.hp || 0));
   const targetHp = Math.max(0, Number(target.hp || 0));
-  const attackerAttack = Math.max(0, Number(attacker.attack || 0) * mods.damage);
-  const attackerDefense = Math.max(0, Number(attacker.defense || 0) * mods.defense);
-  const targetAttack = Math.max(0, Number(target.attack || 0));
-  const targetDefense = Math.max(0, Number(target.defense || 0));
+  const sAtk = Math.max(0, Math.round(Number(attacker.attack || 0) * mods.damage));
+  const sDef = Math.max(0, Math.round(Number(attacker.defense || 0) * mods.defense));
+  const tAtk = Math.max(0, Number(target.attack || 0));
+  const tDef = Math.max(0, Number(target.defense || 0));
 
   if (!attackerHp || !targetHp) {
     return { label: 'UNKNOWN', tone: 'unknown', detail: 'Missing hull data' };
   }
 
-  const damageToTarget = Math.max(1, Math.round(attackerAttack - targetDefense));
-  const rawDamageToAttacker = Math.max(1, Math.round(targetAttack - attackerDefense));
-  const damageToAttacker = Math.max(1, Math.round(rawDamageToAttacker * (1 - mods.dodge)));
-  const roundsToWin = Math.ceil(targetHp / damageToTarget);
-  const roundsToLose = targetAttack <= 0 ? Infinity : Math.ceil(attackerHp / damageToAttacker);
-
-  let chance;
-  if (roundsToLose === Infinity) {
-    chance = attackerAttack <= 0 ? 50 : 92;
-  } else {
-    const roundMargin = roundsToLose - roundsToWin;
-    const powerRatio = (attackerAttack + attackerDefense + attackerHp / 10 + 1) / (targetAttack + targetDefense + targetHp / 10 + 1);
-    chance = 50 + (roundMargin * 12) + ((powerRatio - 1) * 18);
+  const TRIALS = 400;
+  let wins = 0;
+  let totalRounds = 0;
+  for (let i = 0; i < TRIALS; i++) {
+    let sh = attackerHp;
+    let gh = targetHp;
+    let rounds = 0;
+    while (sh > 1 && gh > 1 && rounds < 500) {
+      rounds++;
+      const dodges = Math.random() < mods.dodge;
+      gh -= combatScaledDamage(sAtk, tDef);
+      sh -= dodges ? 0 : combatScaledDamage(tAtk, sDef);
+    }
+    if (gh <= 1 && (!defenderTiesWin || sh > 1)) wins++;
+    totalRounds += rounds;
   }
 
-  const pct = clampCombatChance(chance);
+  const pct = clampCombatChance((100 * wins) / TRIALS);
+  const avgRounds = Math.max(1, Math.round(totalRounds / TRIALS));
   const tone = pct >= 70 ? 'good' : pct >= 45 ? 'even' : 'bad';
   return {
     label: `~${pct}%`,
     tone,
-    detail: `Est. ${roundsToWin} round${roundsToWin === 1 ? '' : 's'} to win${roundsToLose === Infinity ? '' : ` / ${roundsToLose} to lose`}`,
+    detail: `Est. ${avgRounds} round${avgRounds === 1 ? '' : 's'}`,
   };
 }
 
@@ -2572,6 +2642,7 @@ function openCombatPreviewModal({
   targetStats = null,
   targetRows = [],
   success = null,
+  defenderTiesWin = false,
   warnings = [],
   errorLabel = 'Action failed',
 }, onConfirm) {
@@ -2594,7 +2665,7 @@ function openCombatPreviewModal({
   const stanceLabel = STANCE_LABELS[stance] || 'Neutral';
   const attackerHp = attacker.hull > 0 ? `${fmtNumber(attacker.hp)}/${fmtNumber(attacker.hull)}` : (attacker.hp || '?');
   const targetHp = targetStats?.hull > 0 ? `${fmtNumber(targetStats.hp)}/${fmtNumber(targetStats.hull)}` : (targetStats?.hp || '?');
-  const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance);
+  const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance, { defenderTiesWin });
   const warningHtml = warnings.map(w => `<div class="attack-preview-warning">${esc(w)}</div>`).join('');
   const renderedTargetRows = targetRows.length ? targetRows : [
     ['Hull', targetHp],
@@ -2675,6 +2746,7 @@ function openConquerPreviewModal(planet, onConfirm) {
     targetOwner: ownerName(planet) || 'Unknown',
     targetSideTitle: 'Planet',
     targetStats: target,
+    defenderTiesWin: true,
     targetRows: [
       ['Garrison HP', `${fmtNumber(target.hp)}/${fmtNumber(target.hull)}`],
       ['Attack', fmtNumber(target.attack)],
@@ -2809,7 +2881,7 @@ function maybeShowOnboardingClimateModal(objective = S.missionObjective) {
   const climate = objective.climate || {};
   const key = `onboardingClimateModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
-  localStorage.setItem(key, '1');
+  safeSetItem(key, '1');
   openOnboardingClimateModal({
     ...climate,
     attribute,
@@ -2890,7 +2962,7 @@ function maybeShowOnboardingBioModal(objective = S.missionObjective) {
   if (!onboardingModalCanOpen(objective)) return;
   const key = `onboardingBioModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
-  localStorage.setItem(key, '1');
+  safeSetItem(key, '1');
   openOnboardingBioModal(objective.bio || {});
 }
 
@@ -2970,7 +3042,7 @@ function maybeShowOnboardingHarvestModal(objective = S.missionObjective) {
   if (!onboardingModalCanOpen(objective)) return;
   const key = `onboardingHarvestModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
-  localStorage.setItem(key, '1');
+  safeSetItem(key, '1');
   openOnboardingHarvestModal(objective.harvest || {});
 }
 
@@ -3047,7 +3119,7 @@ function maybeShowOnboardingClaimModal(objective = S.missionObjective) {
   if (!onboardingModalCanOpen(objective)) return;
   const key = `onboardingClaimModal:${S.player.id}`;
   if (localStorage.getItem(key)) return;
-  localStorage.setItem(key, '1');
+  safeSetItem(key, '1');
   openOnboardingClaimModal();
 }
 

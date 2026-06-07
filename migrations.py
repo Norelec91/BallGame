@@ -1,0 +1,163 @@
+"""Lightweight, forward-only schema migrations.
+
+database.create_tables() (Base.metadata.create_all) creates MISSING tables but never alters a
+table that already exists, so additive changes to an existing table — most commonly a new
+column — need an explicit step. This module is that mechanism: an ordered list of small,
+idempotent migrations applied on top of create_all(), with a `schema_migrations` bookkeeping
+table recording which ids have run so each is applied at most once.
+
+It is deliberately tiny — no Alembic, no autogenerate, no downgrades. PostgreSQL-only and
+forward-only, and every step is written idempotently (guard with `... IF NOT EXISTS`) so a
+half-applied or hand-patched database self-heals on the next run.
+
+Adding a migration:
+  - Append an entry to MIGRATIONS with a unique, monotonically-ordered id; never reorder or
+    rewrite an already-applied one.
+  - Keep the step idempotent so re-running is always safe.
+  - New TABLES still come from models.py via create_all(); use a migration only for changes
+    create_all() cannot make (e.g. ALTER TABLE on an existing table).
+
+Migrations run automatically at startup right after create_tables() (api/main.py), and can be
+applied manually with `python tools/migrate.py`.
+"""
+import logging
+import time
+from typing import Callable
+
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
+
+# Bookkeeping table recording which migrations have been applied (created on first run).
+_SCHEMA_MIGRATIONS_DDL = text(
+    "CREATE TABLE IF NOT EXISTS schema_migrations ("
+    "id VARCHAR(255) PRIMARY KEY, "
+    "applied_at BIGINT NOT NULL"
+    ")"
+)
+
+
+def _m_0001_players_doronzo_planets_conquered(db) -> None:
+    """Add the per-player Doronzo conquest counter to the existing players table."""
+    db.execute(text(
+        "ALTER TABLE players ADD COLUMN IF NOT EXISTS "
+        "doronzo_planets_conquered INTEGER NOT NULL DEFAULT 0"
+    ))
+
+
+def _m_0002_doronzo_combat_unlocked(db) -> None:
+    """Waive novice protection for the Doronzo Empire NPC: it is a hostile NPC and must never be
+    shielded. Idempotent: a no-op once already set, and 0 rows if the NPC is not seeded yet (a
+    fresh database seeds it as combat_unlocked=True directly)."""
+    db.execute(text(
+        "UPDATE players SET combat_unlocked = TRUE "
+        "WHERE username = 'Impero Doronzo' AND combat_unlocked = FALSE"
+    ))
+
+
+def _m_0004_rename_doronzo_empire(db) -> None:
+    """Rename the Doronzo Empire NPC from the old Italian username to its English name. The seeded
+    username is the source of truth elsewhere (DORONZO_EMPIRE_USERNAME is now "Doronzo Empire"), so
+    this realigns an existing database. Idempotent: a fresh database is seeded with the new name
+    directly and matches 0 rows; re-running after the rename also matches 0 rows."""
+    db.execute(text(
+        "UPDATE players SET username = 'Doronzo Empire' "
+        "WHERE username = 'Impero Doronzo'"
+    ))
+
+
+def _m_0003_normalize_tutorial_edge_weights(db) -> None:
+    """Repair tutorial-colony edges that were stored with a forced fixed travel weight instead of
+    the layout distance. Such edges always have a capital as one endpoint (and the capital persists
+    after the colony is released), so only capital-touching edges can be affected — no need to
+    rewrite the whole graph. Idempotent: edges already at their geometric weight are left untouched,
+    so a fresh database updates 0 rows."""
+    from game.galaxy_layout import edge_weight, node_positions
+
+    capital_nodes = [r[0] for r in db.execute(
+        text("SELECT node_id FROM planets WHERE is_capital = TRUE")
+    ).all()]
+    if not capital_nodes:
+        return
+
+    edges = db.execute(
+        text("SELECT node_a_id, node_b_id, weight FROM node_connections "
+             "WHERE node_a_id = ANY(:caps) OR node_b_id = ANY(:caps)"),
+        {"caps": capital_nodes},
+    ).all()
+    if not edges:
+        return
+
+    node_ids = {nid for a, b, _ in edges for nid in (a, b)}
+    pos = node_positions(node_ids)
+
+    updated = 0
+    for a, b, weight in edges:
+        target = edge_weight(pos[a], pos[b], a, b)
+        if target != weight:
+            db.execute(
+                text("UPDATE node_connections SET weight = :w "
+                     "WHERE node_a_id = :a AND node_b_id = :b"),
+                {"w": target, "a": a, "b": b},
+            )
+            updated += 1
+    logger.info("Migration 0003: normalized %d capital-edge weight(s) to layout geometry", updated)
+
+
+# Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
+# applied ones. Each apply_fn takes a session and must be idempotent.
+MIGRATIONS: list[tuple[str, str, Callable]] = [
+    (
+        "0001_players_doronzo_planets_conquered",
+        "Add players.doronzo_planets_conquered (INTEGER NOT NULL DEFAULT 0)",
+        _m_0001_players_doronzo_planets_conquered,
+    ),
+    (
+        "0002_doronzo_combat_unlocked",
+        "Waive novice protection for the Doronzo Empire NPC (combat_unlocked = TRUE)",
+        _m_0002_doronzo_combat_unlocked,
+    ),
+    (
+        "0003_normalize_tutorial_edge_weights",
+        "Re-normalize capital-touching node_connections.weight to layout geometry (repair forced tutorial-edge weights)",
+        _m_0003_normalize_tutorial_edge_weights,
+    ),
+    (
+        "0004_rename_doronzo_empire",
+        "Rename the Doronzo Empire NPC username from 'Impero Doronzo' to 'Doronzo Empire'",
+        _m_0004_rename_doronzo_empire,
+    ),
+]
+
+
+def applied_ids(db) -> set[str]:
+    """Return the already-applied migration ids, creating the bookkeeping table if missing."""
+    db.execute(_SCHEMA_MIGRATIONS_DDL)
+    db.commit()
+    return {row[0] for row in db.execute(text("SELECT id FROM schema_migrations")).all()}
+
+
+def run_migrations(db=None) -> int:
+    """Apply every pending migration in order, recording each in schema_migrations. Idempotent:
+    already-applied migrations are skipped. Returns the number applied."""
+    if db is None:
+        from database import get_db
+        with get_db() as owned_db:
+            return run_migrations(owned_db)
+
+    done = applied_ids(db)
+    todo = [m for m in MIGRATIONS if m[0] not in done]
+    if not todo:
+        logger.info("Schema migrations up to date")
+        return 0
+
+    for mid, description, fn in todo:
+        logger.info("Applying migration %s: %s", mid, description)
+        fn(db)
+        db.execute(
+            text("INSERT INTO schema_migrations (id, applied_at) VALUES (:id, :at)"),
+            {"id": mid, "at": int(time.time())},
+        )
+        db.commit()  # persist each migration with its record so a later failure can't undo it
+    logger.info("Applied %d migration(s)", len(todo))
+    return len(todo)

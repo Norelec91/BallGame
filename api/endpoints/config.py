@@ -4,8 +4,12 @@ Serves the cost/balance constants the webapp needs so the client never has to
 hardcode its own copy. The backend (`game/constants.py`) stays the single source
 of truth: players see exactly the costs the server enforces.
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
+from api.database import get_db
+from api.schemas.doronzo import DoronzoStatusResponse
+from api.services.doronzo_state_service import doronzo_status_payload
 from game import constants
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -44,3 +48,9 @@ def served_constants() -> dict:
 def get_game_constants():
     """Cost/balance constants the client mirrors in its UI labels."""
     return served_constants()
+
+
+@router.get("/doronzo-status", response_model=DoronzoStatusResponse)
+def get_doronzo_status(db: Session = Depends(get_db)):
+    """Global Doronzo campaign state."""
+    return DoronzoStatusResponse(**doronzo_status_payload(db))

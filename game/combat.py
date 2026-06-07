@@ -28,7 +28,7 @@ def scaled_damage(attack: int, defense: int = 0) -> int:
     if attack <= 0:
         return 1
     mitigation = attack / (attack + COMBAT_DEFENSE_WEIGHT * defense)
-    raw = attack * COMBAT_SCALE * mitigation * random.uniform(0.8, 1.2)
+    raw = attack * COMBAT_SCALE * mitigation * random.uniform(0.5, 1.5)
     return max(1, round(raw))
 
 
@@ -72,7 +72,9 @@ def resolve_ship_vs_garrison(
         g_hp -= d_garrison
         s_hp -= d_ship
         total_to_ship += d_ship
-    success = g_hp <= 1
+    # Home turf: ties go to the defender. A round that destroys both sides counts
+    # as a failed assault, so the ship must still be alive to take the planet.
+    success = g_hp <= 1 and s_hp > 1
     ship.hp = max(1, s_hp) if success else 1
     return GarrisonCombatResult(
         success=success,

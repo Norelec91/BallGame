@@ -88,9 +88,11 @@ Player-facing feedback is delivered by writing rows to the `notifications` table
 
 ## Database And Migrations
 
-There is no migration framework such as Alembic, and there are no startup migrations. `create_tables()` in `database.py` simply calls `Base.metadata.create_all()`, which creates any missing tables and their indexes from the ORM models. `models.py` is the single source of truth for the schema.
+`models.py` is the single source of truth for the schema. `create_tables()` in `database.py` calls `Base.metadata.create_all()`, which creates any missing tables and their indexes from the ORM models but **does not alter existing tables**. New tables therefore appear automatically; changes to a table that already exists (most commonly a new column) do not.
 
-`create_all()` only creates missing tables; it does not alter existing ones. The database is expected to be (re)created from scratch, so schema changes are made by editing `models.py` and recreating the database, not by writing in-place migrations. Keep constraints and indexes (partial unique indexes, check constraints, etc.) in each model's `__table_args__` so `create_all()` reproduces them on a fresh database.
+Those additive changes are handled by a tiny, forward-only migration runner in `migrations.py` (no Alembic): an ordered, idempotent `MIGRATIONS` list applied on top of `create_all()`, with a `schema_migrations` table tracking which ids have run so each applies at most once. `run_migrations()` runs automatically at startup right after `create_tables()` (`api/main.py`), and can be applied to an existing database without a restart via `python tools/migrate.py` (dry run by default; `--apply` to run pending ones).
+
+Schema changes are still made by editing `models.py` first (the source of truth for a fresh database). When the change is an `ALTER` on an existing table, also append an idempotent migration — guard each step with `... IF NOT EXISTS` so it is a safe no-op on a freshly created database. PostgreSQL-only and forward-only; there are no downgrades. Keep constraints and indexes (partial unique indexes, check constraints, etc.) in each model's `__table_args__` so `create_all()` reproduces them on a fresh database.
 
 The colored singleton ball items in `item_catalog` are pinned to fixed names by the `chk_items_singleton_names` check constraint in `models.py`; keep seeded/created item rows consistent with it.
 

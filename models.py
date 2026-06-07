@@ -37,6 +37,7 @@ class Player(Base):
     is_admin          = Column(Boolean,    default=False)
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
+    doronzo_planets_conquered = Column(Integer, default=0, nullable=False, server_default="0")
     combat_unlocked   = Column(Boolean,    default=False, nullable=False, server_default="false")
     onboarding_version = Column(Integer,   default=1,     nullable=False, server_default="1")
     onboarding_home_complete = Column(Boolean, default=False, nullable=False, server_default="false")
@@ -116,6 +117,27 @@ class Planet(Base):
     owner             = relationship("Player", foreign_keys=[owner_id])
     tutorial_owner    = relationship("Player", foreign_keys=[tutorial_owner_id])
     node              = relationship("SpaceNode", back_populates="planet")
+
+
+class GameState(Base):
+    __tablename__ = "game_state"
+
+    id = Column(Integer, primary_key=True)
+    last_doronzo_conqueror_id = Column(
+        BigInteger,
+        ForeignKey("players.id", name="fk_game_state_last_doronzo_conqueror", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    last_doronzo_conquered_planet_id = Column(
+        BigInteger,
+        ForeignKey("planets.id", name="fk_game_state_last_doronzo_planet", ondelete="SET NULL"),
+        nullable=True,
+    )
+    last_doronzo_conquest_at = Column(BigInteger, nullable=True)
+
+    last_doronzo_conqueror = relationship("Player", foreign_keys=[last_doronzo_conqueror_id])
+    last_doronzo_conquered_planet = relationship("Planet", foreign_keys=[last_doronzo_conquered_planet_id])
 
 
 class Ship(Base):

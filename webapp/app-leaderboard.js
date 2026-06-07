@@ -1,6 +1,7 @@
 import {
   S, api, errorMessage, el, esc, register, navigate, navigateBack, sortPlanets,
   capitalBadge, row, main, rtsIcon, alert_, closeAccountMenu, fmtNumber,
+  onSSEEvent,
 } from './app-core.js';
 
 let leaderboardEntries = [];
@@ -18,6 +19,22 @@ function leaderboardBody() { return el('leaderboard-body'); }
 
 function closeLeaderboardDrawer() {
   leaderboardDrawer()?.classList.remove('open');
+}
+
+function renderDoronzoStatus(status = S.doronzoStatus) {
+  const box = el('leaderboard-doronzo-status');
+  if (!box) return;
+  if (!status?.last_conqueror_id) {
+    box.innerHTML = '<div class="leaderboard-doronzo-empty">NO DORONZO CONQUESTS</div>';
+    return;
+  }
+  const name = status.last_conqueror_username || 'Unknown';
+  box.innerHTML = `
+    <div class="leaderboard-doronzo-label">Last Doronzo conquest</div>
+    <button class="leaderboard-doronzo-last" type="button"
+      data-profile-id="${status.last_conqueror_id}" data-profile-name="${esc(name)}">
+      ${rtsIcon('flag')} ${esc(name)}
+    </button>`;
 }
 
 function renderLeaderboardList(filter = '') {
@@ -38,6 +55,7 @@ function renderLeaderboardList(filter = '') {
     const displayRank = index + 1;
     const rank = displayRank <= 3 ? `${rtsIcon('medal')} ${fmtNumber(displayRank)}` : `#${fmtNumber(displayRank)}`;
     const asc = e.ascension ?? 0;
+    const doronzo = e.doronzo_planets_conquered ?? 0;
     return `
       <div class="leaderboard-row">
         <span class="leaderboard-rank">${rank}</span>
@@ -49,13 +67,14 @@ function renderLeaderboardList(filter = '') {
           </button>
         </span>
         <span class="leaderboard-ascension">${rtsIcon('asc')} ${fmtNumber(asc)}</span>
+        <span class="leaderboard-doronzo">${rtsIcon('planet')} ${fmtNumber(doronzo)}</span>
       </div>`;
   }).join('');
 
   list.innerHTML = `
     <div class="leaderboard-table inventory-table">
       <div class="leaderboard-head inventory-head">
-        <span>Rank</span><span>Player</span><span>Ascension</span>
+        <span>Rank</span><span>Player</span><span>Asc</span><span>Doronzo</span>
       </div>
       ${rows}
     </div>`;
@@ -66,15 +85,30 @@ async function loadLeaderboard() {
   leaderboardLoading = true;
   leaderboardBody().innerHTML = '<div class="leaderboard-drawer-state">LOADING RANKINGS...</div>';
   try {
-    const data = await api('GET', '/players/leaderboard');
+    const [data, doronzoStatus] = await Promise.all([
+      api('GET', '/players/leaderboard'),
+      api('GET', '/config/doronzo-status').catch(() => null),
+    ]);
     leaderboardEntries = data.entries || [];
+    if (doronzoStatus) S.doronzoStatus = doronzoStatus;
     leaderboardLoaded = true;
     leaderboardBody().innerHTML = `
+      <div id="leaderboard-doronzo-status" class="leaderboard-doronzo-status"></div>
       <div class="form-group leaderboard-search-group">
         <input type="search" id="lb-search" autocomplete="off" placeholder="Search player..." style="width:100%">
       </div>
       <div id="leaderboard-list"></div>
     `;
+    renderDoronzoStatus(S.doronzoStatus);
+    el('leaderboard-doronzo-status')?.addEventListener('click', e => {
+      const btn = e.target.closest('[data-profile-id]');
+      if (!btn) return;
+      closeLeaderboardDrawer();
+      navigate('player-profile', {
+        player_id: parseInt(btn.dataset.profileId, 10),
+        username: btn.dataset.profileName,
+      });
+    });
     renderLeaderboardList('');
     el('lb-search').addEventListener('input', e => renderLeaderboardList(e.target.value));
     el('leaderboard-list').addEventListener('click', e => {
@@ -95,6 +129,7 @@ async function loadLeaderboard() {
 
 async function openLeaderboardDrawer() {
   leaderboardDrawer()?.classList.add('open');
+  if (!leaderboardLoading) leaderboardLoaded = false;
   await loadLeaderboard();
   setTimeout(() => el('lb-search')?.focus(), 80);
 }
@@ -123,6 +158,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
   const isMe = S.player && player_id === S.player.id;
   const capital = planets.find(p => p.is_capital);
   const ascension = playerData?.ascension ?? (isMe ? S.player?.ascension : null);
+  const doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? S.player?.doronzo_planets_conquered : null);
 
   const planetRows = sortPlanets(planets)
     .map(p => {
@@ -138,6 +174,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
       ${row('Planets', fmtNumber(planets.length))}
       ${capital ? row('Capital', esc(capital.name)) : ''}
       ${ascension !== null ? row('Ascension', `${rtsIcon('asc')} ${fmtNumber(ascension)}`) : ''}
+      ${doronzoCount !== null ? row('Doronzo planets', fmtNumber(doronzoCount)) : ''}
     </div>
     ${planets.length ? `
     <div class="section">
@@ -150,4 +187,17 @@ register('player-profile', async ({ player_id, username } = {}) => {
   `;
 
   el('back-to-lb').addEventListener('click', () => navigateBack());
+});
+
+onSSEEvent('doronzo_status', (data) => {
+  if (!leaderboardLoaded) return;
+  renderDoronzoStatus(data);
+});
+
+onSSEEvent('player', (data) => {
+  if (!leaderboardLoaded || data?.doronzo_planets_conquered === undefined) return;
+  const entry = leaderboardEntries.find(e => e.player_id === data.id);
+  if (!entry) return;
+  entry.doronzo_planets_conquered = data.doronzo_planets_conquered;
+  renderLeaderboardList(el('lb-search')?.value || '');
 });

@@ -32,7 +32,7 @@ from .planets import calculate_level
 
 logger = logging.getLogger(__name__)
 
-DORONZO_EMPIRE_USERNAME = "Impero Doronzo"
+DORONZO_EMPIRE_USERNAME = "Doronzo Empire"
 
 
 def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
@@ -210,7 +210,9 @@ def ensure_doronzo_empire(db=None) -> Player:
 
     npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
     if npc is None:
-        npc = Player(username=DORONZO_EMPIRE_USERNAME, is_owner=False, is_admin=False)
+        # combat_unlocked=True: the Doronzo Empire is a hostile NPC, never novice-protected.
+        npc = Player(username=DORONZO_EMPIRE_USERNAME, is_owner=False, is_admin=False,
+                     combat_unlocked=True)
         db.add(npc)
         db.flush()
 
@@ -345,3 +347,39 @@ def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
         edge_weight(pos[anchor.node_id], pos[mate.node_id], anchor.node_id, mate.node_id),
     )
     return anchor, mate
+
+
+def grow_colony_adjacent_to(db, anchor_node_id: int) -> Planet:
+    """Mint a fresh public planet spatially adjacent to an existing node and connect them with the
+    normal geometric edge weight. Used when no free planet is a graph-neighbor of a player's
+    capital, so the tutorial colony is never placed across the galaxy regardless of how many
+    neutral planets have been claimed.
+
+    Mirrors grow_and_pick_starter_pair but anchors to an already-existing node instead of minting
+    the anchor too: a node's position is a pure function of its id, and with GALAXY_ARMS arms only
+    ids on the SAME arm (equal id modulo GALAXY_ARMS) are spatially adjacent, so we mint until a
+    newly assigned id lands on the anchor's arm. The skipped ids become ordinary public planets
+    that top up the free pool, and a direct edge is guaranteed.
+    """
+    arm = anchor_node_id % GALAXY_ARMS
+
+    minted: list[Planet] = []
+    mate: "Planet | None" = None
+    for _ in range(2 * GALAXY_ARMS + 2):
+        planet = generate_planet(db)
+        minted.append(planet)
+        if planet.node_id % GALAXY_ARMS == arm:
+            mate = planet
+            break
+    if mate is None:
+        # Pathological id interleaving: fall back to the spatially nearest minted node, which the
+        # guaranteed edge below still makes a single (if slightly longer) hop.
+        pos = node_positions([anchor_node_id, *(p.node_id for p in minted)])
+        mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
+
+    pos = node_positions([anchor_node_id, mate.node_id])
+    _connect_nodes(
+        db, anchor_node_id, mate.node_id,
+        edge_weight(pos[anchor_node_id], pos[mate.node_id], anchor_node_id, mate.node_id),
+    )
+    return mate

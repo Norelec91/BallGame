@@ -9,7 +9,7 @@ import time
 from sqlalchemy import text
 
 from database import get_db, get_engine
-from game.constants import DEBUG_TRAVEL_SECS_PER_HOP, TRAVEL_SECS_PER_UNIT
+from game.constants import DEBUG_TRAVEL_SECS_PER_HOP
 from game.economy import (
     ball_capacity,
     ball_production_rate,
@@ -21,6 +21,7 @@ from game.economy import (
     effective_terraform,
     energy_consumption,
     engine_speed,
+    hop_travel_seconds,
     generator_production,
     is_powered,
     next_ship_upgrade_cost,
@@ -29,13 +30,14 @@ from game.economy import (
     ship_powered,
     ship_repair_cost,
 )
+from game.galaxy_generation import ensure_planets_available
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_decay, apply_ship_energy
 from models import Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
-from api.services.after_commit import publish_after_commit
+from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship
 from api.notification_messages import (
     deposit_full_notice,
@@ -51,6 +53,10 @@ logger = logging.getLogger(__name__)
 _NO_TICK_LOCK = object()
 _TICK_ADVISORY_LOCK_KEY = 42004200
 _RESET_TIMESTAMPS_ADVISORY_LOCK_KEY = 42004201
+# Buffer of unclaimed neutral planets the tick keeps available during play, matching the
+# startup bootstrap in api/main.py so the galaxy keeps growing as players claim planets
+# between registrations, not only at startup and registration.
+_MIN_UNASSIGNED_PLANETS = 10
 
 
 def _planet_payload(planet) -> dict:
@@ -188,7 +194,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                     # engine_speed is guaranteed > 0 here: _apply_travel_power pauses
                     # any ship without a working engine before reaching this point.
                     speed = engine_speed(db, ship)
-                    hop_eta = max(1, w * TRAVEL_SECS_PER_UNIT // speed)
+                    hop_eta = hop_travel_seconds(w, speed)
                 ship.departure_epoch_seconds = prev_arrival
                 ship.arrival_epoch_seconds = prev_arrival + hop_eta
             else:
@@ -399,6 +405,17 @@ def _release_tick_lock(lock):
         lock.close()
 
 
+def _tick_replenish_planets():
+    """Top up the pool of unclaimed neutral planets so it never runs dry as players claim
+    planets during normal play. claim_planet consumes from the pool without refilling it, and
+    only startup and registration mint planets otherwise; this keeps a buffer ready between
+    registrations. Idempotent and threshold-based, so it generates nothing when the pool is
+    already full. Nudges connected clients to refresh the galaxy map when it mints planets."""
+    with get_db() as db:
+        if ensure_planets_available(db, min_unassigned=_MIN_UNASSIGNED_PLANETS):
+            broadcast_after_commit(db, "galaxy_updated", {})
+
+
 def run_tick():
     """Apply one full background tick. Safe to call repeatedly."""
     tick_lock = _acquire_tick_lock()
@@ -424,6 +441,10 @@ def run_tick():
             _tick_arrivals(now)
         except Exception:
             logger.exception("Error ticking ship arrivals")
+        try:
+            _tick_replenish_planets()
+        except Exception:
+            logger.exception("Error replenishing neutral planets")
     finally:
         _release_tick_lock(tick_lock)
         logger.info("Tick completed in %.2fs", time.perf_counter() - started)

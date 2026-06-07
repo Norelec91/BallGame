@@ -208,7 +208,7 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         _broadcast_galaxy_updated(db)
     capital, colony = pair
 
-    if reserve_new_player_tutorial_colony(db, player, capital, colony, modules["engine"], now) is None:
+    if reserve_new_player_tutorial_colony(db, player, capital, colony, now) is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not provision a starter planet",
