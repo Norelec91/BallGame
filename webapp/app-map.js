@@ -986,9 +986,9 @@ function drawMap() {
     drawShipNameLabel(ctx, mx, my + 10, name, pal);
   };
 
-  const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false) => {
+  const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false, color = null) => {
     if (!isSelected && !showAlways) return;
-    ctx.fillStyle = (isSelected || bold) ? pal.textBright : pal.textMuted;
+    ctx.fillStyle = color || ((isSelected || bold) ? pal.textBright : pal.textMuted);
     ctx.font = `${bold ? 'bold ' : ''}${isSelected ? 10 : 9}px ${pal.mono}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -1039,7 +1039,7 @@ function drawMap() {
     }
 
     const showLabel = isSelected || ((isOwned || isShipHere) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
-    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital);
+    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
   });
 
   // Non-planet nodes
