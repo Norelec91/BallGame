@@ -110,7 +110,7 @@ def apply_ship_upgrade(ship) -> None:
     old_hull = ship.hull
     ship.level += 1
     ship.hull = 1000 * ship.level
-    ship.hold = 10000 * ship.level
+    ship.hold = 10000 * ship.level * 2
     ship.hp = max(1, round(ship.hp * ship.hull / old_hull))
 
 

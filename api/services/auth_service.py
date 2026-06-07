@@ -219,7 +219,7 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
         owner_id=player.id,
         name=f"{player.username}'s Ship",
         level=1,
-        hold=10000,
+        hold=20000,
         hull=1000,
         hp=1000,
         current_node_id=capital.node_id,
