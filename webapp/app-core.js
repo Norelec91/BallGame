@@ -2574,10 +2574,39 @@ const COMBAT_SCALE = 100;
 const COMBAT_DEFENSE_WEIGHT = 2;
 const COMBAT_DAMAGE_SPREAD = 0.5; // matches random.uniform(0.5, 1.5)
 
-function combatScaledDamage(attack, defense) {
+// Seeded PRNG (xmur3 hash -> mulberry32) so the win-chance preview is a pure
+// function of the matchup: the same fight always shows the same percentage, and
+// the number only moves when the underlying stats actually change. Re-rolling
+// Math.random() on every render made an unchanged fight flicker by several points
+// per open, which read as the preview being "random".
+function xmur3(str) {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return () => {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return h >>> 0;
+  };
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function combatScaledDamage(attack, defense, rng) {
   if (attack <= 0) return 1;
   const mitigation = attack / (attack + COMBAT_DEFENSE_WEIGHT * defense);
-  const roll = 1 - COMBAT_DAMAGE_SPREAD + Math.random() * 2 * COMBAT_DAMAGE_SPREAD;
+  const roll = 1 - COMBAT_DAMAGE_SPREAD + rng() * 2 * COMBAT_DAMAGE_SPREAD;
   return Math.max(1, Math.round(attack * COMBAT_SCALE * mitigation * roll));
 }
 
@@ -2597,7 +2626,12 @@ function attackSuccessPreview(attacker, target, stance, { defenderTiesWin = fals
     return { label: 'UNKNOWN', tone: 'unknown', detail: 'Missing hull data' };
   }
 
-  const TRIALS = 400;
+  // Seed the Monte Carlo from the matchup itself so reopening the same fight shows
+  // the same estimate; 2000 trials keep the sampling error to ~1 point.
+  const seedKey = `${attackerHp}|${sAtk}|${sDef}|${targetHp}|${tAtk}|${tDef}|${mods.dodge}|${defenderTiesWin ? 1 : 0}`;
+  const rng = mulberry32(xmur3(seedKey)());
+
+  const TRIALS = 2000;
   let wins = 0;
   let totalRounds = 0;
   for (let i = 0; i < TRIALS; i++) {
@@ -2606,9 +2640,9 @@ function attackSuccessPreview(attacker, target, stance, { defenderTiesWin = fals
     let rounds = 0;
     while (sh > 1 && gh > 1 && rounds < 500) {
       rounds++;
-      const dodges = Math.random() < mods.dodge;
-      gh -= combatScaledDamage(sAtk, tDef);
-      sh -= dodges ? 0 : combatScaledDamage(tAtk, sDef);
+      const dodges = rng() < mods.dodge;
+      gh -= combatScaledDamage(sAtk, tDef, rng);
+      sh -= dodges ? 0 : combatScaledDamage(tAtk, sDef, rng);
     }
     if (gh <= 1 && (!defenderTiesWin || sh > 1)) wins++;
     totalRounds += rounds;
