@@ -2184,7 +2184,7 @@ display:none;
 display:grid;align-items:center;gap:6px;
 }
 .inventory-inline-transfer-row{
-grid-template-columns:auto 32px minmax(30px,auto)32px minmax(52px,auto);
+grid-template-columns:auto minmax(0,1fr)minmax(52px,auto);
 }
 .inventory-inline-transfer-actions{
 grid-template-columns:minmax(0,1fr)auto;
@@ -2193,13 +2193,16 @@ grid-template-columns:minmax(0,1fr)auto;
 color:var(--text-muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;
 }
 .inventory-inline-transfer-value{
-min-width:30px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-accent);font-weight:800;font-size:12px;background:rgba(2,10,18,.42);border:1px solid rgba(68,208,191,.22);box-shadow:inset 0 0 8px rgba(0,0,0,.35);
+width:100%;min-width:30px;min-height:26px;text-align:center;color:var(--text-accent);font-weight:800;font-size:12px;background:rgba(2,10,18,.42);border:1px solid rgba(68,208,191,.22);box-shadow:inset 0 0 8px rgba(0,0,0,.35);-moz-appearance:textfield;appearance:textfield;outline:none;
 }
-.inventory-qty-btn,.inventory-qty-max,.inventory-transfer-confirm,.inventory-transfer-cancel{
+.inventory-inline-transfer-value:focus{
+border-color:rgba(68,208,191,.55);
+}
+.inventory-inline-transfer-value::-webkit-outer-spin-button,.inventory-inline-transfer-value::-webkit-inner-spin-button{
+-webkit-appearance:none;margin:0;
+}
+.inventory-qty-max,.inventory-transfer-confirm,.inventory-transfer-cancel{
 min-height:28px !important;justify-content:center;font-size:9px !important;white-space:nowrap;
-}
-.inventory-qty-btn{
-padding-left:0 !important;padding-right:0 !important;font-size:13px !important;
 }
 .inventory-transfer-confirm .rts-icon{
 width:12px;height:12px;

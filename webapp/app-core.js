@@ -1566,7 +1566,7 @@ function onboardingPlanetTarget(kind, arg1, arg2) {
       const currentQty = getInventoryInlineTransferQty(row);
       // Target is a minimum: guide to MAX (one tap fills the hold) rather than stepping
       // +1; once at least the target is queued, point at Confirm.
-      if (targetQty && currentQty < targetQty) return row.querySelector('[data-transfer-qty-max]') || row.querySelector('[data-transfer-qty-step="1"]') || row.querySelector('.inventory-inline-transfer-row') || row;
+      if (targetQty && currentQty < targetQty) return row.querySelector('[data-transfer-qty-max]') || row.querySelector('[data-transfer-qty-value]') || row.querySelector('.inventory-inline-transfer-row') || row;
       return row.querySelector('[data-transfer-confirm]') || row;
     }
     if (row.classList.contains('is-expanded')) return row;
@@ -2158,9 +2158,7 @@ function renderInventoryInlineTransfer({ source, max, targetQty = 0 }) {
     <div class="inventory-inline-transfer" aria-label="${directionLabel} quantity">
       <div class="inventory-inline-transfer-row">
         <span class="inventory-inline-transfer-label">${qtyLabel}</span>
-        <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="-1" aria-label="Decrease quantity">−</button>
-        <span class="inventory-inline-transfer-value" data-transfer-qty-value data-qty="${initialQty}">${fmtNumber(initialQty)}</span>
-        <button type="button" class="btn btn-ghost btn-sm inventory-qty-btn" data-transfer-qty-step="1" aria-label="Increase quantity">+</button>
+        <input type="text" inputmode="numeric" class="inventory-inline-transfer-value" data-transfer-qty-value value="${initialQty}" aria-label="${directionLabel} quantity">
         <button type="button" class="btn btn-ghost btn-sm inventory-qty-max" data-transfer-qty-max>MAX</button>
       </div>
       <div class="inventory-inline-transfer-actions">
@@ -2347,7 +2345,7 @@ function getInventoryInlineTransferQty(row) {
   const valueEl = row?.querySelector('[data-transfer-qty-value]');
   const maxQty = parseInt(row?.dataset.max, 10) || 0;
   if (maxQty <= 0) return 0;
-  const rawQty = parseInt(valueEl?.dataset.qty || '1', 10) || 1;
+  const rawQty = parseInt(valueEl?.value || '1', 10) || 1;
   return Math.max(1, Math.min(maxQty, rawQty));
 }
 
@@ -2356,55 +2354,8 @@ function setInventoryInlineTransferQty(row, qty) {
   if (!valueEl) return;
   const maxQty = parseInt(row.dataset.max, 10) || 0;
   const nextQty = maxQty > 0 ? Math.max(1, Math.min(maxQty, qty || 1)) : 0;
-  valueEl.dataset.qty = String(nextQty);
-  valueEl.textContent = fmtNumber(nextQty);
+  valueEl.value = String(nextQty);
   if (isOnboardingLoadBallsRow(row)) scheduleMissionObjectiveRender();
-}
-
-function stepInventoryInlineTransferQty(row, step) {
-  const delta = parseInt(step, 10) || 0;
-  if (!delta) return;
-  setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row) + delta);
-}
-
-function stopInventoryQtyRepeat(btn) {
-  if (!btn) return;
-  if (btn._inventoryQtyRepeatDelay) {
-    clearTimeout(btn._inventoryQtyRepeatDelay);
-    btn._inventoryQtyRepeatDelay = null;
-  }
-  if (btn._inventoryQtyRepeatInterval) {
-    clearInterval(btn._inventoryQtyRepeatInterval);
-    btn._inventoryQtyRepeatInterval = null;
-  }
-  btn.classList.remove('is-repeating');
-  if (btn._inventoryQtySuppressTimer) clearTimeout(btn._inventoryQtySuppressTimer);
-  btn._inventoryQtySuppressClick = true;
-  btn._inventoryQtySuppressTimer = setTimeout(() => {
-    btn._inventoryQtySuppressClick = false;
-    btn._inventoryQtySuppressTimer = null;
-  }, 250);
-}
-
-function startInventoryQtyRepeat(row, btn, event) {
-  if (!row || !btn || btn.disabled) return;
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-
-  const step = btn.dataset.transferQtyStep;
-  stopInventoryQtyRepeat(btn);
-  stepInventoryInlineTransferQty(row, step);
-  btn._inventoryQtySuppressClick = true;
-  btn.classList.add('is-repeating');
-
-  try { btn.setPointerCapture?.(event.pointerId); } catch (_) {}
-
-  const repeat = () => stepInventoryInlineTransferQty(row, step);
-  btn._inventoryQtyRepeatDelay = setTimeout(() => {
-    repeat();
-    btn._inventoryQtyRepeatInterval = setInterval(repeat, 70);
-  }, 360);
 }
 
 function openInventoryInlineTransfer(row) {
@@ -2482,31 +2433,26 @@ function wireInventoryItemMenus(container, handlers = {}) {
         runInventoryItemAction(row, btn.dataset.inventoryAction, handlers);
       };
     });
-    row.querySelectorAll('[data-transfer-qty-step]').forEach(btn => {
-      btn.onclick = e => {
+    const qtyInput = row.querySelector('[data-transfer-qty-value]');
+    if (qtyInput) {
+      qtyInput.onclick = e => e.stopPropagation();
+      // Allow free typing: strip non-digits but defer clamping until blur/Enter so
+      // partial input (and a temporarily empty field) isn't snapped back mid-edit.
+      qtyInput.oninput = () => {
+        const digits = qtyInput.value.replace(/\D+/g, '');
+        if (digits !== qtyInput.value) qtyInput.value = digits;
+        if (isOnboardingLoadBallsRow(row)) scheduleMissionObjectiveRender();
+      };
+      qtyInput.onchange = () => setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row));
+      qtyInput.onblur = () => setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row));
+      qtyInput.onkeydown = e => {
+        if (e.key !== 'Enter') return;
         e.preventDefault();
         e.stopPropagation();
-        if (btn._inventoryQtySuppressClick) {
-          if (btn._inventoryQtySuppressTimer) {
-            clearTimeout(btn._inventoryQtySuppressTimer);
-            btn._inventoryQtySuppressTimer = null;
-          }
-          btn._inventoryQtySuppressClick = false;
-          return;
-        }
-        stepInventoryInlineTransferQty(row, btn.dataset.transferQtyStep);
+        setInventoryInlineTransferQty(row, getInventoryInlineTransferQty(row));
+        confirmInventoryInlineTransfer(row);
       };
-      btn.onpointerdown = e => startInventoryQtyRepeat(row, btn, e);
-      btn.onpointerup = () => stopInventoryQtyRepeat(btn);
-      btn.onpointercancel = () => stopInventoryQtyRepeat(btn);
-      btn.onpointerleave = () => stopInventoryQtyRepeat(btn);
-      btn.onlostpointercapture = () => stopInventoryQtyRepeat(btn);
-      btn.onblur = () => stopInventoryQtyRepeat(btn);
-      btn.oncontextmenu = e => {
-        stopInventoryQtyRepeat(btn);
-        e.preventDefault();
-      };
-    });
+    }
     const maxBtn = row.querySelector('[data-transfer-qty-max]');
     if (maxBtn) {
       maxBtn.onclick = async e => {
