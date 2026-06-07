@@ -1039,7 +1039,7 @@ function drawMap() {
     }
 
     const showLabel = isSelected || ((isOwned || isShipHere) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
-    drawMapLabel(px, py, r, p.name, isSelected, showLabel, isOwned && p.is_capital);
+    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital);
   });
 
   // Non-planet nodes
