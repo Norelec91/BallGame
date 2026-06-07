@@ -83,12 +83,9 @@
 
 <script>
 (function () {
-  // The game is mobile-only. Block desktop hosts instead of rendering the app.
+  // Desktop play is enabled: the device gate is disabled, so no host is ever blocked.
   function isDesktopHost() {
-    var hasTouch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches;
-    var desktopPointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
-    var largeViewport = matchMedia('(min-width: 700px)').matches;
-    return desktopPointer && (!hasTouch || largeViewport);
+    return false;
   }
   function applyDeviceGate() {
     document.documentElement.classList.toggle('desktop-blocked', isDesktopHost());
