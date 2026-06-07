@@ -117,6 +117,7 @@ register('map', async () => {
         </div>
         <div id="map-sensor-list" class="map-sensor-list"><div class="empty-muted">SCANNING...</div></div>
       </div>
+      <button id="map-recenter-btn" class="map-recenter-btn" type="button" title="Center on ship" aria-label="Center map on your ship">${rtsIcon('crosshair')}</button>
       <div id="map-panel" class="is-empty">
         <div id="map-panel-handle"></div>
         <div id="map-context" class="section">
@@ -175,6 +176,7 @@ register('map', async () => {
       S.mapOffset.y = _map.targetOffset.y;
     }
     drawMap();
+    positionMapRecenterBtn();
     if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
         (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
         !_map.shipArrivalRefreshing) {
@@ -197,6 +199,9 @@ register('map', async () => {
 
   initMapPanelSwipe();
   initMapSensors();
+  const recenterBtn = el('map-recenter-btn');
+  if (recenterBtn) recenterBtn.onclick = () => centerMapOnShip();
+  positionMapRecenterBtn();
   document.dispatchEvent(new CustomEvent('map:rendered'));
 
   const canvas = el('map-canvas');
@@ -759,18 +764,23 @@ function fitMapView() {
 // CAP_WINDOW game-units). In a large galaxy, fitting the whole thing leaves the player as an
 // unfindable speck; this drops them at home with their neighbourhood in view. Falls back to
 // the whole-galaxy fit when there's no capital yet.
+// The player's ship position in layout space: its current node if known, else its mirrored
+// position while traveling. Null when there's no ship or no layout for its node yet.
+function shipFocus() {
+  if (!S.ship) return null;
+  if (S.ship.current_node_id && _map.nodeCoords[S.ship.current_node_id]) {
+    return _map.nodeCoords[S.ship.current_node_id];
+  }
+  if (Number.isFinite(S.ship.x) && Number.isFinite(S.ship.y)) {
+    return { x: S.ship.x, y: S.ship.y };
+  }
+  return null;
+}
+
 function fitPlayerView() {
   if (!_map.proj || !_map.bounds) return;
-  // Center on the player's ship: its current node if known, else its mirrored position while
-  // traveling. Fall back to the capital, then to fitting the whole galaxy.
-  let focus = null;
-  if (S.ship) {
-    if (S.ship.current_node_id && _map.nodeCoords[S.ship.current_node_id]) {
-      focus = _map.nodeCoords[S.ship.current_node_id];
-    } else if (Number.isFinite(S.ship.x) && Number.isFinite(S.ship.y)) {
-      focus = { x: S.ship.x, y: S.ship.y };
-    }
-  }
+  // Center on the player's ship, falling back to the capital, then to fitting the whole galaxy.
+  let focus = shipFocus();
   if (!focus) {
     const capital = S.planets.find(p => p.is_capital && p.owner_id === S.player?.id);
     focus = capital ? _map.nodeCoords[capital.node_id] : null;
@@ -779,6 +789,29 @@ function fitPlayerView() {
   // Open at maximum zoom, centered on the ship.
   S.mapScale = MAP_MAX_SCALE;
   centerOn(focus.x, focus.y);
+}
+
+// Pan (keeping the current zoom) to re-center on the player's ship. Backs the bottom-right
+// recenter button.
+function centerMapOnShip() {
+  if (!_map.proj) return;
+  const focus = shipFocus();
+  if (!focus) { showTopAlert('info', 'No ship to center on.'); return; }
+  centerOn(focus.x, focus.y);
+}
+
+// Keep the recenter button sitting just above the hideable selection panel, which grows from
+// 0 (empty) up to ~38vh: track its height each frame and lift the button to match. Hidden during
+// the scripted onboarding, where the camera framing is locked.
+function positionMapRecenterBtn() {
+  const btn = el('map-recenter-btn');
+  const panel = el('map-panel');
+  if (!btn || !panel) return;
+  const visible = onboardingIsComplete();
+  if (btn.hidden !== !visible) btn.hidden = !visible;
+  if (!visible) return;
+  const bottom = `${panel.offsetHeight + 12}px`;
+  if (btn.style.bottom !== bottom) btn.style.bottom = bottom;
 }
 
 function applyZoom(cx, cy, factor) {
@@ -937,9 +970,14 @@ function drawMap() {
   // route already does), so the route reads as "yours" and the accent hue stays free for players.
   const routeColor = S.player ? playerColor(S.player.id) : pal.accent;
 
-  const drawOrbit = (px, py, r) => {
+  const drawOrbit = (px, py, r, name) => {
     const angle = (Date.now() / 1200) % (Math.PI * 2);
-    drawShipMarker(ctx, px + Math.cos(angle) * (r + 7), py + Math.sin(angle) * (r + 7), angle + Math.PI / 2, 5, pal);
+    const mx = px + Math.cos(angle) * (r + 7);
+    const my = py + Math.sin(angle) * (r + 7);
+    drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal);
+    // Keep the name glued just below the orbiting marker so it travels around with the ship
+    // (upright, not tilted, so it stays readable).
+    drawShipNameLabel(ctx, mx, my + 10, name, pal);
   };
 
   const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false) => {
@@ -1106,9 +1144,7 @@ function drawMap() {
     if (nc) {
       const [px, py] = projectCanvas(nc.x, nc.y);
       const r = (selectedNodeId === shipNodeId) ? 8 : (S.mapScale < 1.2 ? 3.5 : 5);
-      drawOrbit(px, py, r);
-      // Anchor the name under the node (not the rotating marker) and below the planet label.
-      drawShipNameLabel(ctx, px, py + r + 16, S.ship.name, pal);
+      drawOrbit(px, py, r, S.ship.name);
     } else {
       const [sx, sy] = projectCanvas(S.ship.x, S.ship.y, S.ship.z ?? 0);
       const [dx, dy] = projectCanvas(S.ship.dest_x ?? S.ship.x + 1, S.ship.dest_y ?? S.ship.y, S.ship.dest_z ?? S.ship.z ?? 0);
