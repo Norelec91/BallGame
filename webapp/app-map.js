@@ -843,13 +843,13 @@ function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
   ctx.restore();
 }
 
-// Caption with the player's own ship name, drawn centered at (px, py) under its marker so the
-// ship is easy to find on a crowded map. Matches drawMapLabel's font and is tinted in the
-// player's color so it reads as "your ship".
-function drawShipNameLabel(ctx, px, py, name, pal) {
+// Caption with a ship's name, drawn centered at (px, py) under its marker so ships are easy to
+// pick out on a crowded map. Matches drawMapLabel's font and is tinted in the ship's color
+// (defaults to the player's own color). No-op for unnamed ships (anonymous 'contact' blips).
+function drawShipNameLabel(ctx, px, py, name, pal, color = null) {
   if (!name) return;
   ctx.save();
-  ctx.fillStyle = S.player ? playerColor(S.player.id) : pal.textBright;
+  ctx.fillStyle = color || (S.player ? playerColor(S.player.id) : pal.textBright);
   ctx.font = `9px ${pal.mono}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -878,14 +878,20 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
       }
       const [ox, oy] = project(cur.x, cur.y);
       const [dx, dy] = project(next.x, next.y);
-      drawShipMarker(ctx, ox + (dx - ox) * frac, oy + (dy - oy) * frac, Math.atan2(dy - oy, dx - ox), 6, pal, color);
+      const mx = ox + (dx - ox) * frac;
+      const my = oy + (dy - oy) * frac;
+      drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
+      drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
     } else {
       // Orbiting/stationary: circle the node like our own ship does. A per-id phase offset
       // spreads co-orbiting ships around the node instead of stacking them.
       const [px, py] = project(cur.x, cur.y);
       const r = (S.mapScale < 1.2 ? 3.5 : 5) + 7;
       const angle = (Date.now() / 1200 + (m.id % 12) * (Math.PI / 6)) % (Math.PI * 2);
-      drawShipMarker(ctx, px + Math.cos(angle) * r, py + Math.sin(angle) * r, angle + Math.PI / 2, 5, pal, color);
+      const mx = px + Math.cos(angle) * r;
+      const my = py + Math.sin(angle) * r;
+      drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal, color);
+      drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
     }
   }
 }
