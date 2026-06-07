@@ -942,6 +942,49 @@ function updateTopbarShipStats() {
   }
 }
 
+// Live energy projection. Ship energy regenerates/drains continuously server-side, but off the
+// ship screen the topbar only learns the new value from the 30s tick SSE or an explicit reload —
+// so it looks frozen between ticks. We project it client-side from the last authoritative snapshot
+// (re-anchored on loadShip and on the SSE 'ship' event), keeping the topbar live on every screen.
+// The ship screen runs its own vitals timer that owns projection while it is open, so this global
+// one steps aside there. hp does not passively regenerate, so only energy is projected.
+let _energyAnchor = null;          // { shipId, base, atMs, ratePerSec, cap }
+let _energyProjectionTimer = null;
+
+function _shipEnergyRatePerSec(s) {
+  const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
+  const consumption = moving ? (s.energy_consumption_moving ?? 0) : (s.energy_consumption_idle ?? 0);
+  return (s.generator_production ?? 0) - consumption;
+}
+
+function anchorShipEnergy() {
+  const s = S.ship;
+  if (!s || !(s.battery_capacity > 0)) { _energyAnchor = null; return; }
+  _energyAnchor = {
+    shipId: s.id,
+    base: Number(s.energy || 0),
+    atMs: Date.now(),
+    ratePerSec: _shipEnergyRatePerSec(s),
+    cap: Math.max(0, s.battery_capacity ?? 0),
+  };
+  startEnergyProjection();
+}
+
+function _projectShipEnergy() {
+  if (S.route === 'ship') return;  // the ship screen's vitals timer owns projection while open
+  const s = S.ship;
+  const a = _energyAnchor;
+  if (!s || !a || s.id !== a.shipId || a.ratePerSec === 0) return;
+  const elapsed = (Date.now() - a.atMs) / 1000;
+  s.energy = Math.round(Math.max(0, Math.min(a.cap, a.base + a.ratePerSec * elapsed)));
+  updateTopbarShipStats();
+}
+
+function startEnergyProjection() {
+  if (_energyProjectionTimer) return;
+  _energyProjectionTimer = setInterval(_projectShipEnergy, 1000);
+}
+
 function navigate(route, params) {
   if (TAB_ROUTES.has(route)) {
     S.navHistory = [];
@@ -1031,6 +1074,7 @@ function startSSE() {
     if (S.ship?.id === data.id) {
       S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
       updateTopbarShipStats();
+      anchorShipEnergy();
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
       if (S.missionObjective) refreshMissionObjective().catch(() => {});
     } else {
@@ -2067,6 +2111,7 @@ async function loadShip() {
     const ships = data.ships || [];
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
     updateTopbarShipStats();
+    anchorShipEnergy();
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
         const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);

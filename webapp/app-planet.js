@@ -1097,6 +1097,10 @@ async function doTerraform(p, attribute, increase) {
     Object.assign(p, fresh);
     if (S.currentPlanet) Object.assign(S.currentPlanet, fresh);
 
+    // Refresh ship energy first (terraforming just spent some) so the energy-gated terraform/
+    // biosphere controls re-render against the new value instead of staying stale until the tick.
+    if (S.ship?.id) await loadShip();
+
     refreshBiospherePanel(fresh);
     const nextLevel = Number(fresh.level ?? r.new_level ?? calculatePlanetLevel(fresh.atmosphere, fresh.temperature) ?? 0);
     if (nextLevel > previousLevel) triggerPlanetSensoryFeedback('level', nextLevel - previousLevel);
@@ -1112,7 +1116,6 @@ async function doTerraform(p, attribute, increase) {
       });
     }
 
-    if (S.ship?.id) await loadShip();
     await refreshMissionObjective().catch(() => {});
   } catch (e) {
     showTopAlert('err', errorMessage(e));
