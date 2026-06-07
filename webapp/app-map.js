@@ -810,6 +810,20 @@ function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
   ctx.restore();
 }
 
+// Caption with the player's own ship name, drawn centered at (px, py) under its marker so the
+// ship is easy to find on a crowded map. Matches drawMapLabel's font and is tinted in the
+// player's color so it reads as "your ship".
+function drawShipNameLabel(ctx, px, py, name, pal) {
+  if (!name) return;
+  ctx.save();
+  ctx.fillStyle = S.player ? playerColor(S.player.id) : pal.textBright;
+  ctx.font = `9px ${pal.mono}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(name, px, py);
+  ctx.restore();
+}
+
 // Draw markers for other players' detectable ships. 'intel' ships use their owner's color;
 // 'contact' ships are anonymous neutral blips. Travelling ships interpolate along their current
 // hop from the server's epochs (no route line is drawn).
@@ -1083,6 +1097,7 @@ function drawMap() {
     const sx = ox + (dx - ox) * frac;
     const sy = oy + (dy - oy) * frac;
     drawShipMarker(ctx, sx, sy, Math.atan2(dy - oy, dx - ox), 7, pal);
+    drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
   } else if (shipVisuallyArrived(S.ship)) {
     // Draw the orbiting ship LAST so it sits on top of the planets and is never occluded by a
     // later-drawn neighbor. Use the ship's current node position (the full topology has it).
@@ -1092,10 +1107,13 @@ function drawMap() {
       const [px, py] = projectCanvas(nc.x, nc.y);
       const r = (selectedNodeId === shipNodeId) ? 8 : (S.mapScale < 1.2 ? 3.5 : 5);
       drawOrbit(px, py, r);
+      // Anchor the name under the node (not the rotating marker) and below the planet label.
+      drawShipNameLabel(ctx, px, py + r + 16, S.ship.name, pal);
     } else {
       const [sx, sy] = projectCanvas(S.ship.x, S.ship.y, S.ship.z ?? 0);
       const [dx, dy] = projectCanvas(S.ship.dest_x ?? S.ship.x + 1, S.ship.dest_y ?? S.ship.y, S.ship.dest_z ?? S.ship.z ?? 0);
       drawShipMarker(ctx, sx, sy, Math.atan2(dy - sy, dx - sx), 7, pal);
+      drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
     }
   }
   updateMapOnboardingTarget();
