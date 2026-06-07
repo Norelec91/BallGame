@@ -7,6 +7,7 @@ from models import NodeConnection, Planet, Ship, SpaceNode
 from api.services import crud
 from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
+from repositories.players import onboarding_owner_ids
 
 
 def _planet_query(db: Session):
@@ -75,11 +76,20 @@ def visible_planets_query(db: Session, player) -> object:
     if restricted is not None:
         return query.filter(Planet.node_id.in_(restricted))
 
-    return query.filter(or_(
+    query = query.filter(or_(
         Planet.tutorial_owner_id.is_(None),
         Planet.tutorial_owner_id == player_id,
         Planet.owner_id == player_id,
     ))
+    # Hide the capital of players still in onboarding (their unclaimed tutorial colony is already
+    # hidden above); it goes public once they finish onboarding. The viewer keeps their own capital.
+    hidden_owner_ids = onboarding_owner_ids(db) - {player_id}
+    if hidden_owner_ids:
+        query = query.filter(or_(
+            Planet.owner_id.is_(None),
+            Planet.owner_id.notin_(hidden_owner_ids),
+        ))
+    return query
 
 
 def get_visible_planets(db: Session, player, skip: int = 0, limit: int = 10000) -> List[Planet]:
@@ -215,8 +225,9 @@ def count_planets(db: Session) -> int:
 
 def planet_detected_ships(db: Session, planet: Planet) -> List[tuple[Ship, str]]:
     """Co-orbiting ships visible from the planet. Non-cloaked ships are always contact-visible.
-    Ships belonging to the planet owner are excluded.
+    Ships belonging to the planet owner are excluded, as are ships of players still in onboarding.
     """
+    hidden_owner_ids = onboarding_owner_ids(db)
     ships = (
         db.query(Ship)
         .options(selectinload(Ship.owner))
@@ -230,6 +241,8 @@ def planet_detected_ships(db: Session, planet: Planet) -> List[tuple[Ship, str]]
     rows = []
     for s in ships:
         if s.owner_id == planet.owner_id:
+            continue
+        if s.owner_id in hidden_owner_ids:
             continue
         tier = detection_tier(0, effective_cloaking(db, s))
         if tier == "hidden":

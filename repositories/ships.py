@@ -2,6 +2,7 @@ from typing import Optional
 
 from game.economy import detection_tier, effective_cloaking, effective_sensors
 from models import Planet, Ship, Item, Player, SpaceNode
+from repositories.players import onboarding_owner_ids
 
 
 def ship_for_user(db, player: Player) -> Optional[Ship]:
@@ -30,6 +31,7 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
     if ship.arrival_epoch_seconds != 0:
         return []
     sensors = effective_sensors(db, ship)
+    hidden_owner_ids = onboarding_owner_ids(db)
     rows = []
     for s in db.query(Ship).all():
         if s.id == ship.id:
@@ -41,6 +43,8 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
         if s.owner_id == ship.owner_id:
             tier = "intel"
         else:
+            if s.owner_id in hidden_owner_ids:
+                continue
             tier = detection_tier(sensors, effective_cloaking(db, s))
             if tier == "hidden":
                 continue
@@ -59,9 +63,12 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
     refreshing it on every poll.
     """
     sensors = effective_sensors(db, observer_ship)
+    hidden_owner_ids = onboarding_owner_ids(db)
     rows = []
     for s in db.query(Ship).all():
         if s.owner_id == observer_ship.owner_id:
+            continue
+        if s.owner_id in hidden_owner_ids:
             continue
         tier = detection_tier(sensors, effective_cloaking(db, s))
         if tier == "hidden":
