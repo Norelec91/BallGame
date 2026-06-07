@@ -48,6 +48,28 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
     return rows
 
 
+def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
+    """Every other player's ship the observer can detect anywhere on the map, with its
+    detection tier ('intel' or 'contact'); 'hidden' ones are excluded.
+
+    Unlike ships_in_orbit_with_tier this ignores co-orbit/range entirely (the only gate is
+    sensors vs cloaking) and includes ships that are travelling, so the map can show enemy
+    movement. The observer's own ships are skipped (the client draws those itself). This is a
+    pure read: it relies on the tick to keep travelling ships' hop state current rather than
+    refreshing it on every poll.
+    """
+    sensors = effective_sensors(db, observer_ship)
+    rows = []
+    for s in db.query(Ship).all():
+        if s.owner_id == observer_ship.owner_id:
+            continue
+        tier = detection_tier(sensors, effective_cloaking(db, s))
+        if tier == "hidden":
+            continue
+        rows.append((s, tier))
+    return rows
+
+
 def player_ids_at_node(db, node_id: int) -> list[int]:
     """Return distinct owner IDs for ships docked at the given node."""
     rows = (

@@ -3235,6 +3235,13 @@ async function getDetectedShips(shipId) {
   return safeFetch(`/ships/${shipId}/detected-ships`, 'ships');
 }
 
+// Other players' ships visible to us anywhere on the map (sensors vs cloaking), drawn as
+// markers. 'contact'-tier entries are anonymous (no owner_id/name); travelling ships carry
+// hop fields so the map can interpolate their position.
+async function getVisibleShips() {
+  return safeFetch('/ships/visible', 'ships');
+}
+
 // The galaxy has no coordinates: a ship's position is the layout position of its
 // current node, and its destination the layout position of its destination node
 // (S.nodeCoords is the map layout, keyed by node id). Distinct nodes get distinct
@@ -3279,7 +3286,7 @@ export {
   refreshMissionObjective,
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
-  getShipInventory, getPlanetInventory, renderItemList, getDetectedShips,
+  getShipInventory, getPlanetInventory, renderItemList, getDetectedShips, getVisibleShips,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
   openAttackResultModal, openConquerResultModal, openOnboardingCompleteModal,
   syncShipTravelAnimation, onSSEEvent,

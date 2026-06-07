@@ -216,6 +216,26 @@ class ShipListResponse(BaseModel):
     count: int
 
 
+class MapShipMarker(BaseModel):
+    """Minimal data to draw another ship on the map: position/hop fields for placement and
+    interpolation, plus the detection tier. Identity (owner_id, name) is withheld for the
+    'contact' tier, which renders as an anonymous blip."""
+    id: int
+    tier: str
+    owner_id: Optional[int] = None
+    name: Optional[str] = None
+    current_node_id: Optional[int] = None
+    next_hop_node_id: Optional[int] = None
+    departure_epoch_seconds: int = 0
+    arrival_epoch_seconds: int = 0
+    paused_epoch_seconds: int = 0
+
+
+class MapShipListResponse(BaseModel):
+    ships: List[MapShipMarker]
+    count: int
+
+
 class DetectedShipResponse(BaseModel):
     ship: ShipResponse
     tier: str

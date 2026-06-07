@@ -11,6 +11,7 @@ from api.schemas.limits import SHIP_NAME_MAX_LENGTH
 from api.schemas.ship import (
     DetectedShipListResponse,
     DetectedShipResponse,
+    MapShipListResponse,
     ShipResponse,
     ShipCreate,
     ShipUpdate,
@@ -21,6 +22,7 @@ from api.services.ship_service import (
     get_ship_by_name,
     get_ships_by_owner,
     get_all_ships,
+    get_visible_ship_markers,
     create_ship,
     update_ship,
     delete_ship,
@@ -72,6 +74,18 @@ def read_ship_by_name(name: str, db: Session = Depends(get_db), current_player=D
     ship = or_404(get_ship_by_name(db, name), "Ship not found")
     _require_ship_view(ship, current_player)
     return ship
+
+
+@router.get("/visible", response_model=MapShipListResponse)
+def read_visible_ships(
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    """Other players' ships the current player can detect across the whole map (sensors vs
+    cloaking), for drawing as markers. Travelling ships are included; the player's own ships
+    are not (the client draws those itself)."""
+    markers = get_visible_ship_markers(db, current_player)
+    return MapShipListResponse(ships=markers, count=len(markers))
 
 
 @router.get("/{ship_id}/detected-ships", response_model=DetectedShipListResponse)

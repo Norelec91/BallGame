@@ -5,7 +5,7 @@ import {
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
   syncShipTravelAnimation,
-  getDetectedShips, STANCE_LABELS,
+  getDetectedShips, getVisibleShips, STANCE_LABELS,
   openAttackPreviewModal, openAttackResultModal,
   refreshMissionObjective,
   fmtNumber,
@@ -188,6 +188,9 @@ register('map', async () => {
           await refreshMissionObjective().catch(() => null);
         })
         .finally(() => { _map.shipArrivalRefreshing = false; });
+    }
+    if (Date.now() - _map.visibleShipsFetchedAt >= MAP_VISIBLE_SHIPS_INTERVAL_MS) {
+      refreshVisibleShips();
     }
     _map.animFrame = requestAnimationFrame(loop);
   })();
@@ -636,7 +639,20 @@ async function reloadMapData() {
     _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ: 0, rangeZ: 1 };
   }
   if (S.ship) syncShipTravelAnimation(S.ship);
+  await refreshVisibleShips();
   if (S.route === 'map') drawMap();
+}
+
+// Other players' ships we can detect, refreshed on map open, on galaxy_updated, and throttled
+// from the animation loop. Their positions are interpolated per frame from the hop epochs, so
+// this only needs to run often enough to pick up ships that started/finished a trip.
+async function refreshVisibleShips() {
+  try {
+    _map.visibleShipsFetchedAt = Date.now();
+    S.mapVisibleShips = await getVisibleShips();
+  } catch {
+    // Leave the previous set in place on a transient failure.
+  }
 }
 
 const _map = {
@@ -650,6 +666,7 @@ const _map = {
   pinchDist: null,
   targetOffset: { x: 0, y: 0 },
   shipArrivalRefreshing: false,
+  visibleShipsFetchedAt: 0,
   nodeCoords: {},
   nodeOwnerMap: {},
   palette: null,
@@ -658,6 +675,7 @@ const _map = {
   travelPathKey: null,
   pathRequestFor: null,
 };
+const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;  // how often to re-poll detectable enemy ships
 const MAP_INITIAL_SCALE = 2.1;
 const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1.2 : 0.7;
 const MAP_MAX_SCALE = 50;
@@ -790,6 +808,36 @@ function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
   ctx.fillStyle = color || (S.player ? playerColor(S.player.id) : p.warn);
   ctx.fill();
   ctx.restore();
+}
+
+// Draw markers for other players' detectable ships. 'intel' ships use their owner's color;
+// 'contact' ships are anonymous neutral blips. Travelling ships interpolate along their current
+// hop from the server's epochs (no route line is drawn).
+function drawVisibleShips(ctx, pal, nodeCoords, project) {
+  const ships = S.mapVisibleShips;
+  if (!ships || !ships.length) return;
+  for (const m of ships) {
+    const cur = nodeCoords[m.current_node_id];
+    if (!cur) continue;
+    const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
+    const next = (m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null) ? nodeCoords[m.next_hop_node_id] : null;
+    if (next) {
+      const dep = m.departure_epoch_seconds, arr = m.arrival_epoch_seconds;
+      let frac;
+      if (m.paused_epoch_seconds) {
+        frac = arr > dep ? clamp01((m.paused_epoch_seconds - dep) / (arr - dep)) : 0;
+      } else {
+        frac = arr > dep ? clamp01((serverNowEpoch() - dep) / (arr - dep)) : 1;
+      }
+      const [ox, oy] = project(cur.x, cur.y);
+      const [dx, dy] = project(next.x, next.y);
+      drawShipMarker(ctx, ox + (dx - ox) * frac, oy + (dy - oy) * frac, Math.atan2(dy - oy, dx - ox), 6, pal, color);
+    } else {
+      // Orbiting/stationary: sit just above the node dot so the marker isn't hidden behind it.
+      const [px, py] = project(cur.x, cur.y);
+      drawShipMarker(ctx, px, py - 9, 0, 6, pal, color);
+    }
+  }
 }
 
 function drawMap() {
@@ -968,6 +1016,10 @@ function drawMap() {
     ctx.stroke();
     ctx.restore();
   }
+
+  // Other players' detectable ships (orbiting or travelling), drawn before our own ship so it
+  // stays on top. Only the markers are shown — never their routes.
+  drawVisibleShips(ctx, pal, nodeCoords, projectCanvas);
 
   if (shipVisuallyTraveling(S.ship)) {
     const anim = activeTravelAnim(S.ship);

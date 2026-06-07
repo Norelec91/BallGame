@@ -3,8 +3,10 @@ from typing import Optional, List
 from sqlalchemy.orm import Session, selectinload
 
 from models import Ship, SpaceNode
+from api.schemas.ship import MapShipMarker
 from api.services import crud
 from api.services.tick_service import update_ship_travel
+from repositories.ships import ship_for_user, visible_ships_for_player
 
 
 def _refresh_ship(db: Session, ship: Optional[Ship]) -> Optional[Ship]:
@@ -70,3 +72,27 @@ def delete_ship(db: Session, ship_id: int) -> bool:
 
 def count_ships(db: Session) -> int:
     return crud.count(db, Ship)
+
+
+def get_visible_ship_markers(db: Session, player) -> List[MapShipMarker]:
+    """Map markers for every other ship the player's ship can detect (sensors vs cloaking),
+    anywhere on the map. Returns an empty list when the player has no ship. Identity is
+    withheld for the 'contact' tier so it renders as an anonymous blip."""
+    observer = ship_for_user(db, player)
+    if observer is None:
+        return []
+    markers = []
+    for ship, tier in visible_ships_for_player(db, observer):
+        identified = tier == "intel"
+        markers.append(MapShipMarker(
+            id=ship.id,
+            tier=tier,
+            owner_id=ship.owner_id if identified else None,
+            name=ship.name if identified else None,
+            current_node_id=ship.current_node_id,
+            next_hop_node_id=ship.next_hop_node_id,
+            departure_epoch_seconds=ship.departure_epoch_seconds,
+            arrival_epoch_seconds=ship.arrival_epoch_seconds,
+            paused_epoch_seconds=ship.paused_epoch_seconds,
+        ))
+    return markers
