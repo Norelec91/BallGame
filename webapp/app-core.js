@@ -370,15 +370,16 @@ function errorMessage(err, fallback = 'Something went wrong.') {
   return msg || fallback;
 }
 
-// Mutating requests are throttled client-side so a user mashing a button cannot
+// Mutating requests are smoothed client-side so a user mashing a button cannot
 // spam the server: identical in-flight mutations share one request (dedup), and
-// distinct mutations are serialized at least MIN_MUTATION_INTERVAL_MS apart. Reads
-// (GET) are never delayed and may still run in parallel. The server enforces its
-// own authoritative limit; this is for UX and to avoid accidental double-submits.
+// distinct mutations are serialized in order so they never overlap. There is no
+// fixed delay between them by default (MIN_MUTATION_INTERVAL_MS = 0) — the server's
+// token bucket is the authoritative rate limit; raise the constant to reintroduce a
+// minimum spacing. Reads (GET) are never delayed and may still run in parallel.
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const MIN_MUTATION_INTERVAL_MS = 1000;
+const MIN_MUTATION_INTERVAL_MS = 0;
 const _inFlightMutations = new Map();    // key -> Promise, collapses duplicate clicks
-let _mutationChain = Promise.resolve();  // serializes mutations to >=1/sec
+let _mutationChain = Promise.resolve();  // serializes mutations in order (no overlap)
 let _lastMutationAt = 0;
 
 async function _rawApi(method, path, body) {
