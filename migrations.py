@@ -104,6 +104,16 @@ def _m_0003_normalize_tutorial_edge_weights(db) -> None:
     logger.info("Migration 0003: normalized %d capital-edge weight(s) to layout geometry", updated)
 
 
+def _m_0005_backfill_ship_hold_capacity(db) -> None:
+    """Backfill existing ships to the doubled cargo formula (10000 * level * 2). New ships and
+    upgrades already use it (auth_service.create / game.economy.apply_ship_upgrade), so this
+    realigns ships created before the change. Idempotent: ships already at the target capacity are
+    left untouched, so a fresh database and re-runs update 0 rows."""
+    db.execute(text(
+        "UPDATE ships SET hold = level * 20000 WHERE hold <> level * 20000"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -126,6 +136,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0004_rename_doronzo_empire",
         "Rename the Doronzo Empire NPC username from 'Impero Doronzo' to 'Doronzo Empire'",
         _m_0004_rename_doronzo_empire,
+    ),
+    (
+        "0005_backfill_ship_hold_capacity",
+        "Backfill ships.hold to the doubled cargo formula (level * 20000)",
+        _m_0005_backfill_ship_hold_capacity,
     ),
 ]
 
