@@ -3235,7 +3235,7 @@ export {
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips, getVisibleShips,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
   openAttackResultModal, openConquerResultModal, openOnboardingCompleteModal,
-  syncShipTravelAnimation, onSSEEvent,
+  syncShipTravelAnimation, onSSEEvent, updateTopbarShipStats,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
   GAME, loadGameConfig, PLAYER_COLORS,

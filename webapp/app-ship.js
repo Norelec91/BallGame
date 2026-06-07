@@ -5,7 +5,7 @@ import {
   startEtaTimer,
   GAME,
   wireInventoryItemMenus,
-  getShipOrbitPlanet, navigate, onSSEEvent, rtsIcon, ballColorSwatch,
+  getShipOrbitPlanet, navigate, onSSEEvent, updateTopbarShipStats, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
   refreshMissionObjective,
   fmtNumber,
