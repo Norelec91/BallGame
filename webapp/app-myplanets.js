@@ -2,6 +2,7 @@ import {
   S, api, errorMessage, navigate, el, main, register, sortPlanets, esc,
   rtsIcon, alert_, closeAccountMenu, fmtNumber,
 } from './app-core.js';
+import { moveShipTo } from './app-map.js';
 
 let myPlanets = [];
 let myPlanetsLoaded = false;
@@ -28,16 +29,30 @@ function updateMyPlanetsCount() {
   badges.forEach(badge => { badge.textContent = fmtNumber(count); });
 }
 
+function canMoveShipTo(p) {
+  const ship = S.ship;
+  if (!ship || p.node_id == null) return false;
+  // Already docked at this planet's node (not traveling) — nowhere to move to.
+  if (ship.arrival_epoch_seconds === 0 && ship.current_node_id === p.node_id) return false;
+  return true;
+}
+
 function renderMyPlanetsRows(planets) {
   return planets.map(p => {
     const bio = (p.grass || 0) + (p.plants || 0) + (p.trees || 0) + (p.herbivores || 0) + (p.carnivores || 0);
     const capital = p.is_capital ? rtsIcon('capital', 'myplanets-capital-icon') : '';
+    const moveBtn = canMoveShipTo(p)
+      ? `<button class="myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}</button>`
+      : '';
     return `
       <div class="myplanets-row map-myplanets-row">
         <span class="myplanets-planet">
-          <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
-            ${esc(p.name)}
-          </button>
+          <span class="myplanets-planet-line">
+            <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
+              ${esc(p.name)}
+            </button>
+            ${moveBtn}
+          </span>
         </span>
         <span class="myplanets-capital" aria-label="${p.is_capital ? 'Capital' : ''}" title="${p.is_capital ? 'Capital' : ''}">${capital}</span>
         <span class="myplanets-level">${fmtNumber(p.level || 0)}</span>
@@ -76,6 +91,16 @@ function wireMyPlanetsList(container) {
   if (!container || container.dataset.wired === '1') return;
   container.dataset.wired = '1';
   container.addEventListener('click', e => {
+    const moveBtn = e.target.closest('[data-move-planet-id]');
+    if (moveBtn) {
+      const planet = myPlanets.find(p => p.id === parseInt(moveBtn.dataset.movePlanetId, 10));
+      if (!planet) return;
+      closeMyPlanetsPanel();
+      closeMyPlanetsDrawer();
+      if (S.route !== 'map') navigate('map');
+      moveShipTo(planet);
+      return;
+    }
     const btn = e.target.closest('[data-planet-id]');
     if (!btn) return;
     const planet = myPlanets.find(p => p.id === parseInt(btn.dataset.planetId, 10));
