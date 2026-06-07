@@ -190,13 +190,23 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 w = edge_weight(db, ship.current_node_id, path[1]) or 1
                 if owner and getattr(owner, "debug_mode", False):
                     hop_eta = DEBUG_TRAVEL_SECS_PER_HOP
+                    onward_eta = DEBUG_TRAVEL_SECS_PER_HOP * (len(path) - 2)
                 else:
                     # engine_speed is guaranteed > 0 here: _apply_travel_power pauses
                     # any ship without a working engine before reaching this point.
                     speed = engine_speed(db, ship)
                     hop_eta = hop_travel_seconds(w, speed)
+                    onward_eta = sum(
+                        hop_travel_seconds(edge_weight(db, path[i], path[i + 1]) or 1, speed)
+                        for i in range(1, len(path) - 1)
+                    )
                 ship.departure_epoch_seconds = prev_arrival
                 ship.arrival_epoch_seconds = prev_arrival + hop_eta
+                # Keep the whole-trip ETA in sync with the live per-hop schedule: the
+                # estimate made at departure drifts if engine speed or the route changed
+                # mid-trip, leaving final_arrival in the past while the ship is still
+                # traveling (the client would show "Arrived" before the real arrival).
+                ship.final_arrival_epoch_seconds = ship.arrival_epoch_seconds + onward_eta
             else:
                 ship.arrival_epoch_seconds = 0
                 ship.next_hop_node_id = None
