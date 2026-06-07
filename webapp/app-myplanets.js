@@ -37,28 +37,91 @@ function canMoveShipTo(p) {
   return true;
 }
 
+function planetBioTotal(p) {
+  return (p.grass || 0) + (p.plants || 0) + (p.trees || 0) + (p.herbivores || 0) + (p.carnivores || 0);
+}
+
+function planetProgress(value, max = 5) {
+  const n = Math.max(0, Math.min(max, Number(value || 0)));
+  return Math.round((n / max) * 100);
+}
+
+function avgOwnedStability(planets) {
+  if (!planets.length) return 0;
+  return planets.reduce((sum, p) => sum + Number(p.stability || 0), 0) / planets.length;
+}
+
+function climateValue(p, key) {
+  const n = Number(p?.[key] || 0);
+  return Math.max(0, Math.min(100, n));
+}
+
+function renderMyPlanetsSummary(planets) {
+  const avgStability = avgOwnedStability(planets);
+  return `
+    <div class="myplanets-summary-grid">
+      <div class="myplanets-summary-tile">
+        <span class="myplanets-summary-label">Owned planets</span>
+        <strong>${fmtNumber(planets.length)}</strong>
+      </div>
+      <div class="myplanets-summary-tile">
+        <span class="myplanets-summary-label">Average stability</span>
+        <strong>${fmtNumber(avgStability.toFixed(1))}/5</strong>
+      </div>
+    </div>
+  `;
+}
+
 function renderMyPlanetsRows(planets) {
   return planets.map(p => {
-    const bio = (p.grass || 0) + (p.plants || 0) + (p.trees || 0) + (p.herbivores || 0) + (p.carnivores || 0);
-    const capital = p.is_capital ? rtsIcon('capital', 'myplanets-capital-icon') : '';
+    const bio = planetBioTotal(p);
+    const stability = Math.max(0, Math.min(5, Number(p.stability || 0)));
+    const level = Number(p.level || 0);
+    const atmo = climateValue(p, 'atmosphere');
+    const temp = climateValue(p, 'temperature');
+    const isHere = S.ship && S.ship.arrival_epoch_seconds === 0 && S.ship.current_node_id === p.node_id;
     const moveBtn = canMoveShipTo(p)
-      ? `<button class="myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}</button>`
-      : '';
+      ? `<button class="myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}<span>Move</span></button>`
+      : `<span class="myplanets-location-chip ${isHere ? 'is-here' : ''}">${isHere ? 'YOU ARE HERE' : 'No route'}</span>`;
     return `
-      <div class="myplanets-row map-myplanets-row">
-        <span class="myplanets-planet">
-          <span class="myplanets-planet-line">
-            <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
-              ${esc(p.name)}
-            </button>
-            ${moveBtn}
-          </span>
-        </span>
-        <span class="myplanets-capital" aria-label="${p.is_capital ? 'Capital' : ''}" title="${p.is_capital ? 'Capital' : ''}">${capital}</span>
-        <span class="myplanets-level">${fmtNumber(p.level || 0)}</span>
-        <span class="myplanets-bio">${fmtNumber(bio)}</span>
-        <span class="myplanets-stability">${fmtNumber(p.stability || 0)}</span>
-      </div>`;
+      <article class="myplanets-card map-myplanets-row">
+        <div class="myplanets-card-main">
+          <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
+            ${rtsIcon('planet')}
+            <span>${esc(p.name)}</span>
+          </button>
+          <div class="myplanets-card-badges">
+            ${p.is_capital ? `<span class="chip chip-warn myplanets-capital-chip">${rtsIcon('capital')} Capital</span>` : ''}
+            <span class="chip chip-accent">Level ${fmtNumber(level)}</span>
+          </div>
+        </div>
+
+        <div class="myplanets-card-stats" aria-label="Planet stats">
+          <div class="myplanets-stat">
+            <span>Biology</span>
+            <strong>${fmtNumber(bio)}/25</strong>
+            <em><i style="width:${planetProgress(bio, 25)}%"></i></em>
+          </div>
+          <div class="myplanets-stat">
+            <span>Stability</span>
+            <strong>${fmtNumber(stability)}/5</strong>
+            <em><i style="width:${planetProgress(stability, 5)}%"></i></em>
+          </div>
+          <div class="myplanets-stat myplanets-climate-stat">
+            <span>${rtsIcon('atmo')} Atmosphere</span>
+            <strong>${fmtNumber(atmo)}</strong>
+          </div>
+          <div class="myplanets-stat myplanets-climate-stat">
+            <span>${rtsIcon('temp')} Temperature</span>
+            <strong>${fmtNumber(temp)}</strong>
+          </div>
+        </div>
+
+        <div class="myplanets-card-actions">
+          ${moveBtn}
+          <button class="btn btn-sm myplanets-open-btn" data-planet-id="${p.id}" type="button">Open</button>
+        </div>
+      </article>`;
   }).join('');
 }
 
@@ -72,15 +135,16 @@ function renderMyPlanetsList(query = '') {
     : myPlanets;
 
   if (!filtered.length) {
-    list.innerHTML = '<div class="empty-muted">NO PLANETS FOUND</div>';
+    list.innerHTML = `
+      ${myPlanets.length ? renderMyPlanetsSummary(myPlanets) : ''}
+      <div class="empty-muted myplanets-empty">NO PLANETS FOUND</div>
+    `;
     return;
   }
 
   list.innerHTML = `
-    <div class="myplanets-table inventory-table map-myplanets-table">
-      <div class="myplanets-head inventory-head">
-        <span>Planet</span><span class="myplanets-capital-head" aria-hidden="true"></span><span>Level</span><span>Biology</span><span>Stability</span>
-      </div>
+    ${renderMyPlanetsSummary(myPlanets)}
+    <div class="myplanets-card-list">
       ${renderMyPlanetsRows(filtered)}
     </div>
   `;
@@ -194,10 +258,10 @@ register('myplanets', async () => {
   main().innerHTML = `
     <div class="section myplanets-view-section">
       <div class="card-title">MY PLANETS</div>
-      <div class="form-group myplanets-search-group">
-        <input type="search" id="myplanets-screen-search" autocomplete="off" placeholder="Search planet..." style="width:100%">
+      <div class="form-group leaderboard-search-group myplanets-search-group">
+        <input class="myplanets-screen-search" type="search" id="myplanets-screen-search" autocomplete="off" placeholder="Search planet...">
       </div>
-      <div id="myplanets-screen-list"><div class="myplanets-drawer-state">LOADING PLANETS...</div></div>
+      <div id="myplanets-screen-list" class="myplanets-screen-list"><div class="myplanets-drawer-state">LOADING PLANETS...</div></div>
     </div>
   `;
 

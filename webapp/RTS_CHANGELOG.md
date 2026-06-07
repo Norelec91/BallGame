@@ -290,3 +290,30 @@
 - Integrated RTS UI sound pack, added persistent Sound/Music toggles in the account menu, and wired button/alert/notification sound hooks.
 
 - Repositioned My Planets on the Space Map into its own left-side territory dock, separated from the Sensor control on the right, with the owned-planets panel opening from the same side.
+
+- Restyled My Planets as a territory dashboard with summary tiles, searchable planet cards, compact vitals, climate readouts, and aligned Open/Move actions.
+
+## My Planets label polish
+- Replaced abbreviated labels with full `Atmosphere`, `Temperature`, and `Level` copy.
+- Removed the ambiguous `Visible` summary tile from My Planets.
+- Replaced `Here` with `Current planet` for the ship-location state.
+- Tightened the My Planets search input sizing so the field background stays inside its frame.
+
+
+## My Planets search containment polish
+- Fixed the My Planets search input using border-box sizing and strict panel containment, avoiding visual overflow on mobile.
+- Kept the current-location label as "YOU ARE HERE".
+
+
+## My Planets search aligned to Leaderboard
+- Reused the Leaderboard form-group/search structure for the My Planets screen.
+- Removed local search-field overrides and previous width/height exceptions.
+- Kept the current-location label as YOU ARE HERE.
+
+## My Planets search spacing cleanup
+- Removed the extra My Planets grid gap above the search field.
+- Kept the Leaderboard search form structure without adding new `!important` rules or input-specific exceptions.
+
+
+## My Planets summary cleanup
+- Removed the redundant Capital Planet summary tile; capital is still shown directly on the capital planet card.

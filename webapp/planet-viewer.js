@@ -355,8 +355,8 @@ function _seaLevel(atmosphere) {
 }
 
 // ── Atmosphere builder (used by init and update) ──────────────────────────────────
-function buildAtmo(bp, scene, lightDir, cloudTex, mobile = false) {
-  const count = mobile ? Math.round(bp.atmoParticles * 0.65) : bp.atmoParticles;
+function buildAtmo(bp, scene, lightDir, cloudTex) {
+  const count = bp.atmoParticles;
   if (count <= 0) return { atmoPoints: null, atmoTimeRef: null, aUni: null };
 
   const timeU = { value: 0 };
@@ -381,7 +381,7 @@ function buildAtmo(bp, scene, lightDir, cloudTex, mobile = false) {
     tmp.set(2 * Math.random() - 1, 2 * Math.random() - 1, 2 * Math.random() - 1)
        .normalize().multiplyScalar(r);
     verts[i * 3] = tmp.x; verts[i * 3 + 1] = tmp.y; verts[i * 3 + 2] = tmp.z;
-    sizes[i] = (mobile ? 65 : 55) + Math.random() * (mobile ? 75 : 65);
+    sizes[i] = 55 + Math.random() * 65;
   }
 
   const aGeo = new THREE.BufferGeometry();
@@ -433,10 +433,9 @@ window.initPlanetViewer = function(canvas, {
 
   window.destroyPlanetViewer();
 
-  const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   const SIZE = 250;
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isMobile });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1 : 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(SIZE, SIZE);
 
   const scene = new THREE.Scene();
@@ -481,7 +480,7 @@ window.initPlanetViewer = function(canvas, {
     period:           { value: seed.period    },
     persistence:      { value: seed.persistence },
     lacunarity:       { value: seed.lacunarity  },
-    octaves:          { value: isMobile ? 6 : 10 },
+    octaves:          { value: 6 },
     bumpStrength:     { value: 1.0   },
     bumpOffset:       { value: 0.001 },
     uOff:             { value: uOff  },
@@ -510,7 +509,7 @@ window.initPlanetViewer = function(canvas, {
     time:             { value: 0.0          },
   };
 
-  const pGeo = new THREE.SphereGeometry(1, isMobile ? 32 : 64, isMobile ? 32 : 64);
+  const pGeo = new THREE.SphereGeometry(1, 64, 64);
   pGeo.computeTangents();
   const pMat = new THREE.ShaderMaterial({
     vertexShader: PLANET_VERT,
@@ -525,8 +524,9 @@ window.initPlanetViewer = function(canvas, {
     if (!_viewer) return;
     rafId = requestAnimationFrame(animate);
     _viewer.rafId = rafId;
+    // Throttle to half the refresh rate to cut GPU load; time-based uniforms stay correct
     _frameCount++;
-    if (isMobile && _frameCount % 2 !== 0) return;
+    if (_frameCount % 2 !== 0) return;
     controls.update();
     const _t = clock.getElapsedTime();
     if (_viewer.atmoPoints) {
@@ -537,10 +537,10 @@ window.initPlanetViewer = function(canvas, {
     renderer.render(scene, camera);
   }
 
-  _viewer = { renderer, controls, rafId: null, scene, pUni, pGeo, pMat, lightDir, cloudTex, clock, animate, atmoPoints: null, atmoTimeRef: null, aUni: null, atmoParticleCount: 0, planetId, hues, isMobile };
+  _viewer = { renderer, controls, rafId: null, scene, pUni, pGeo, pMat, lightDir, cloudTex, clock, animate, atmoPoints: null, atmoTimeRef: null, aUni: null, atmoParticleCount: 0, planetId, hues };
 
   if (atmosphere > 5) {
-    const atmo = buildAtmo(bp, scene, lightDir, cloudTex, isMobile);
+    const atmo = buildAtmo(bp, scene, lightDir, cloudTex);
     _viewer.atmoPoints       = atmo.atmoPoints;
     _viewer.atmoTimeRef      = atmo.atmoTimeRef;
     _viewer.aUni             = atmo.aUni;
@@ -556,7 +556,7 @@ window.updatePlanetViewer = function({
   hue = null, hue2 = null, hue3 = null,
 } = {}) {
   if (!_viewer) return;
-  const { scene, pUni, lightDir, cloudTex, isMobile } = _viewer;
+  const { scene, pUni, lightDir, cloudTex } = _viewer;
 
   if (planetId !== null && planetId !== _viewer.planetId) {
     const sid = Math.abs(planetId) % 1000;
@@ -609,7 +609,7 @@ window.updatePlanetViewer = function({
   if (hadAtmo !== hasAtmo) {
     removeAtmo(scene);
     if (hasAtmo) {
-      const atmo = buildAtmo(bp, scene, lightDir, cloudTex, isMobile);
+      const atmo = buildAtmo(bp, scene, lightDir, cloudTex);
       _viewer.atmoPoints       = atmo.atmoPoints;
       _viewer.atmoTimeRef      = atmo.atmoTimeRef;
       _viewer.aUni             = atmo.aUni;
