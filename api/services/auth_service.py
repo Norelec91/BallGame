@@ -27,6 +27,8 @@ from repositories.events import record_event
 from repositories.inventory import store_balls_to_planet
 from repositories.items import get_or_create_base_item
 from api.services.after_commit import broadcast_after_commit
+from api.services.telegram_announce_service import announce
+from api.announcement_messages import commander_joined
 from api.schemas.limits import (
     PASSWORD_MAX_LENGTH,
     PLANET_NAME_MAX_LENGTH,
@@ -264,6 +266,7 @@ def register_player(
     db.flush()
     _provision_starter_assets(db, player, planet_name)
     record_event(db, player.id, "register")
+    announce(db, commander_joined(player.username))
     token = create_token(player.id)
     return player, token
 

@@ -35,6 +35,8 @@ from api.notification_messages import (
     ship_attacked_notice,
     ship_boarded_notice,
 )
+from api.announcement_messages import ship_boarded, ship_defeated
+from api.services.telegram_announce_service import announce
 from api.services.combat_helpers import (
     forfeit_protection,
     require_ready_to_fight,
@@ -319,6 +321,15 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
         add_notification(
             db, target.owner_id, ship_boarded_notice(target.name, attacker_name, True)
         )
+        target_owner = db.get(Player, target.owner_id)
+        announce(
+            db,
+            ship_boarded(
+                attacker_name,
+                target_owner.username if target_owner else "a commander",
+                target.name,
+            ),
+        )
     return loot
 
 
@@ -390,6 +401,20 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
     if target.owner_id is not None:
         add_notification(
             db, target.owner_id, ship_attacked_notice(target.name, ship.name, attacker_wins)
+        )
+
+    # Announce only decisive duels (the loser left disabled), not every exchange of fire.
+    if result.loser.hp <= 1:
+        winner_owner = db.get(Player, result.winner.owner_id) if result.winner.owner_id else None
+        loser_owner = db.get(Player, result.loser.owner_id) if result.loser.owner_id else None
+        announce(
+            db,
+            ship_defeated(
+                winner_owner.username if winner_owner else "A commander",
+                result.winner.name,
+                loser_owner.username if loser_owner else "a commander",
+                result.loser.name,
+            ),
         )
 
     boarded = False

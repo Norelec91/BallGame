@@ -5,6 +5,8 @@ from game.protection import is_novice_protected
 from models import Player, Ship
 from repositories.notifications import add_notification
 from api.notification_messages import novice_protection_ended_notice
+from api.announcement_messages import novice_protection_ended
+from api.services.telegram_announce_service import announce
 
 
 def require_ready_to_fight(ship: Ship, verb: str) -> None:
@@ -39,3 +41,4 @@ def forfeit_protection(db, attacker_owner_id) -> None:
     if attacker is not None and not attacker.combat_unlocked and is_novice_protected(attacker):
         attacker.combat_unlocked = True
         add_notification(db, attacker.id, novice_protection_ended_notice())
+        announce(db, novice_protection_ended(attacker.username))

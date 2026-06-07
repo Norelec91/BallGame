@@ -51,6 +51,13 @@ from api.notification_messages import (
     planet_conquest_report,
     terraform_attacked_notice,
 )
+from api.announcement_messages import (
+    doronzo_planet_conquered,
+    planet_claimed,
+    planet_conquered,
+    planet_conquest_repelled,
+)
+from api.services.telegram_announce_service import announce
 from api.services.combat_helpers import (
     forfeit_protection,
     require_ready_to_fight,
@@ -334,6 +341,15 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
                 db, planet.owner_id,
                 planet_conquest_repelled_notice(_planet_name(planet), attacker_name),
             )
+            defender = db.get(Player, planet.owner_id)
+            announce(
+                db,
+                planet_conquest_repelled(
+                    defender.username if defender else "A commander",
+                    _planet_name(planet),
+                    attacker_name,
+                ),
+            )
         return ConquerPlanetResult(
             success=False,
             new_owner_id=None,
@@ -358,6 +374,19 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     if old_owner_id is not None:
         add_notification(
             db, old_owner_id, planet_conquered_notice(_planet_name(planet), attacker_name)
+        )
+
+    if was_doronzo_planet:
+        announce(db, doronzo_planet_conquered(attacker_name, _planet_name(planet)))
+    else:
+        defender = db.get(Player, old_owner_id) if old_owner_id is not None else None
+        announce(
+            db,
+            planet_conquered(
+                attacker_name,
+                _planet_name(planet),
+                defender.username if defender else "an unknown commander",
+            ),
         )
 
     try:
@@ -469,6 +498,9 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
         pass
 
     mark_onboarding_step_complete(db, ship.owner_id, "claim")
+
+    owner = db.get(Player, ship.owner_id)
+    announce(db, planet_claimed(owner.username if owner else "A commander", node.name))
 
     return ClaimResult(
         planet_id=planet.id,

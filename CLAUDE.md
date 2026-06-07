@@ -114,3 +114,26 @@ The webapp is a browser/PWA client; push is delivered via Firebase Cloud Messagi
 **API server URL** — `BALL_SERVER_URL` in `webapp/server-config.js` is empty for
 same-origin hosting (URL derived from `window.location`); set it only when the API
 is served from a different origin than the webapp.
+
+## Telegram Announcer (Public Feed)
+
+A one-way public feed that posts notable game events (new commanders, conquests,
+combat outcomes) to a single Telegram channel/group. It runs inside the API
+process and is modeled on the FCM push path: fire-and-forget in a daemon thread,
+a no-op when unconfigured, and it never raises into the caller.
+
+- `api/services/telegram_announce_service.py` sends the messages. `announce(db, text)`
+  queues a post via `enqueue_after_commit`, so it only fires when the game action
+  commits (and is dropped on rollback); delivery POSTs to the Telegram Bot API with
+  the stdlib `urllib` (no extra dependency).
+- `api/announcement_messages.py` holds the public, third-person message templates —
+  the world-facing counterpart to the per-player strings in
+  `api/notification_messages.py`.
+- Event hooks live at the game-action sites in `api/services/` (registration in
+  `auth_service.py`, conquests/claims in `planet_action_service.py`, ship combat in
+  `ship_action_service.py`, novice-protection end in `combat_helpers.py`). Messages are
+  sent as plain text so player-chosen planet/ship names cannot break formatting.
+- Configured by `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_ANNOUNCE_CHAT_ID`
+  (the target channel/group, e.g. `@myballgame` or a numeric `-100…` id). Both empty
+  in `.env.example`; the feed stays off until both are set. High-frequency tick events
+  (ship arrivals, deposit-full, planet decay) are intentionally not announced.
