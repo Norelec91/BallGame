@@ -833,9 +833,12 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
       const [dx, dy] = project(next.x, next.y);
       drawShipMarker(ctx, ox + (dx - ox) * frac, oy + (dy - oy) * frac, Math.atan2(dy - oy, dx - ox), 6, pal, color);
     } else {
-      // Orbiting/stationary: sit just above the node dot so the marker isn't hidden behind it.
+      // Orbiting/stationary: circle the node like our own ship does. A per-id phase offset
+      // spreads co-orbiting ships around the node instead of stacking them.
       const [px, py] = project(cur.x, cur.y);
-      drawShipMarker(ctx, px, py - 9, 0, 6, pal, color);
+      const r = (S.mapScale < 1.2 ? 3.5 : 5) + 7;
+      const angle = (Date.now() / 1200 + (m.id % 12) * (Math.PI / 6)) % (Math.PI * 2);
+      drawShipMarker(ctx, px + Math.cos(angle) * r, py + Math.sin(angle) * r, angle + Math.PI / 2, 5, pal, color);
     }
   }
 }
