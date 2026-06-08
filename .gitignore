@@ -27,6 +27,9 @@ review_artifacts/*.out
 *.pdf
 tools/build_game_review_pdf.py
 
+# Archives
+*.zip
+
 # IDE
 .idea/
 .vscode/
