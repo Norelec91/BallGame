@@ -114,6 +114,30 @@ def _m_0005_backfill_ship_hold_capacity(db) -> None:
     ))
 
 
+def _m_0006_name_doronzo_planets(db) -> None:
+    """Give every Doronzo Empire planet a fixed progressive name (DORONZO-1, DORONZO-2, ...),
+    ordered by node id, so the NPC core planets are named consistently with the seeder. Two-phase
+    to avoid transient collisions on the partial unique index space_nodes(name) WHERE name <> '':
+    first blank the Doronzo node names (dropping them out of the index), then assign the numbered
+    names. No-op when the NPC or its planets are absent (a fresh database is seeded with these names
+    directly), and stable on re-run."""
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = '' "
+        "FROM planets p JOIN players pl ON pl.id = p.owner_id "
+        "WHERE sn.id = p.node_id AND pl.username = 'Doronzo Empire' AND sn.name <> ''"
+    ))
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = 'DORONZO-' || t.rn::text "
+        "FROM ("
+        "  SELECT p.node_id AS node_id, "
+        "         ROW_NUMBER() OVER (ORDER BY p.node_id) AS rn "
+        "  FROM planets p JOIN players pl ON pl.id = p.owner_id "
+        "  WHERE pl.username = 'Doronzo Empire'"
+        ") t "
+        "WHERE sn.id = t.node_id"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -141,6 +165,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0005_backfill_ship_hold_capacity",
         "Backfill ships.hold to the doubled cargo formula (level * 20000)",
         _m_0005_backfill_ship_hold_capacity,
+    ),
+    (
+        "0006_name_doronzo_planets",
+        "Name Doronzo Empire planets DORONZO-1, DORONZO-2, ... (ordered by node id)",
+        _m_0006_name_doronzo_planets,
     ),
 ]
 

@@ -185,12 +185,14 @@ def _make_maxed_planet(node_id: int, owner_id: int, now: int) -> Planet:
 def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
     """Create maxed planets owned by the Doronzo NPC up to DORONZO_PLANET_COUNT, wiring each new
     node to its nearest neighbors in space like any other node (seeded first at startup, so they
-    take the lowest ids and form the dense galactic core). Idempotent: only the missing planets
-    are created. Returns the number of planets added."""
+    take the lowest ids and form the dense galactic core). Each gets a fixed progressive name
+    (DORONZO-1, DORONZO-2, ...); the index continues after any already-seeded Doronzo planets, and
+    since these take the lowest ids in creation order it matches a node-id ordering (and migration
+    0006). Idempotent: only the missing planets are created. Returns the number of planets added."""
     existing = db.query(Planet).filter(Planet.owner_id == npc.id).count()
     added = 0
     for _ in range(DORONZO_PLANET_COUNT - existing):
-        node = SpaceNode(type="planet", name="")
+        node = SpaceNode(type="planet", name=f"DORONZO-{existing + added + 1}")
         db.add(node)
         db.flush()
         db.add(_make_maxed_planet(node.id, npc.id, now))

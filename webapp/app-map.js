@@ -1038,8 +1038,12 @@ function drawMap() {
       ctx.stroke();
     }
 
-    const showLabel = isSelected || ((isOwned || isShipHere) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
-    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
+    // Doronzo (NPC core) planets are deliberately unlabeled on the map; their DORONZO-N name still
+    // exists for the detail panel and backend, it's just never drawn as a map label.
+    if (!p.is_doronzo) {
+      const showLabel = isSelected || ((isOwned || isShipHere) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
+      drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
+    }
   });
 
   // Non-planet nodes
