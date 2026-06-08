@@ -141,3 +141,23 @@ a no-op when unconfigured, and it never raises into the caller.
   are written in **Italian** — the project's only intentionally non-English
   user-facing text. Everything else (code, comments, docs, and the per-player
   notifications in `api/notification_messages.py`) stays in English.
+
+## Telegram Conquister Minigame
+
+`api/services/telegram_conquister_service.py` is a self-contained, Telegram-only
+"king of the hill" minigame, fully **decoupled** from the game: no DB, no `Player`,
+no economy. Players seize the throne by writing the trigger phrase (default
+`We @TheConquister37`) in the group; whoever is dethroned banks one "palla" (point)
+per second they reigned. Throne state and the leaderboard live in a small JSON text
+file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
+
+- Inbound messages are read by a long-polling `getUpdates` loop in a background
+  daemon thread, started from the `api/main.py` lifespan. It runs only when
+  `TELEGRAM_CONQUISTER_ENABLED` is truthy and `TELEGRAM_BOT_TOKEN` is set, and skips
+  any backlog on startup so a stale claim is not replayed with the wrong timing.
+- Commands: the trigger phrase claims the throne; `/classifica` prints the top scores.
+- Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal
+  group messages (the trigger is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`.
+- Like the announcer, the player-facing replies are intentionally in **Italian**.
+  `PLACE`/`TRIGGER` are overridable via `TELEGRAM_CONQUISTER_PLACE` /
+  `TELEGRAM_CONQUISTER_TRIGGER` if the group handle changes.

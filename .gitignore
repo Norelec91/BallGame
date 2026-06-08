@@ -36,3 +36,7 @@ tools/build_game_review_pdf.py
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Telegram conquister minigame runtime state
+conquister.json
+conquister.json.tmp

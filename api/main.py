@@ -49,6 +49,7 @@ async def lifespan(app: FastAPI):
     from api.services.doronzo_state_service import ensure_global_game_state
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
+    from api.services.telegram_conquister_service import start as start_conquister, stop as stop_conquister
     from game.galaxy_generation import ensure_doronzo_empire, ensure_planets_available
 
     set_loop(asyncio.get_running_loop())
@@ -75,9 +76,11 @@ async def lifespan(app: FastAPI):
             )
     tick_task = start_scheduler()
     logger.info("Background tick scheduler started")
+    start_conquister()
     yield
     # Shutdown
     tick_task.cancel()
+    stop_conquister()
     logger.info("Shutting down API")
 
 
