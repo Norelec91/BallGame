@@ -126,6 +126,9 @@ a no-op when unconfigured, and it never raises into the caller.
   queues a post via `enqueue_after_commit`, so it only fires when the game action
   commits (and is dropped on rollback); delivery POSTs to the Telegram Bot API with
   the stdlib `urllib` (no extra dependency).
+- Every announcement has a random flavor quote appended (message, blank line, quote),
+  loaded once from `api/services/announcer_quotes.json` (ported from the former bot, so
+  intentionally Italian); a missing or empty file is a silent no-op.
 - `api/announcement_messages.py` holds the public, third-person message templates —
   the world-facing counterpart to the per-player strings in
   `api/notification_messages.py`.

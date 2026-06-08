@@ -8,8 +8,10 @@ and it never raises into the caller.
 The game once delivered per-player messages over Telegram directly (see
 api/notification_messages.py); this is a separate, public broadcast feed.
 """
+import json
 import logging
 import os
+import random
 import threading
 import urllib.error
 import urllib.parse
@@ -21,6 +23,36 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_ANNOUNCE_CHAT_ID = os.getenv("TELEGRAM_ANNOUNCE_CHAT_ID", "")
 
 _API_TIMEOUT_SECONDS = 10
+
+# A random flavor quote is appended to every announcement. Loaded once from the JSON file next
+# to this module (ported from the former bot, intentionally Italian); a missing or empty file
+# is a silent no-op.
+_QUOTES_FILE = os.path.join(os.path.dirname(__file__), "announcer_quotes.json")
+_quotes_cache: list | None = None
+_quotes_lock = threading.Lock()
+
+
+def _load_quotes() -> list:
+    global _quotes_cache
+    if _quotes_cache is None:
+        with _quotes_lock:
+            if _quotes_cache is None:
+                try:
+                    with open(_QUOTES_FILE, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                    _quotes_cache = [q for q in data if isinstance(q, str) and q.strip()]
+                except Exception as exc:
+                    logger.warning("Announcer quotes load failed: %s", exc)
+                    _quotes_cache = []
+    return _quotes_cache
+
+
+def _with_quote(text: str) -> str:
+    """Append a random flavor quote, separated by a blank line. No-op if none are loaded."""
+    quotes = _load_quotes()
+    if not quotes:
+        return text
+    return f"{text}\n\n{random.choice(quotes)}"
 
 
 def is_configured() -> bool:
@@ -52,10 +84,10 @@ def _do_send(text: str) -> None:
 
 
 def dispatch_announcement(text: str) -> None:
-    """Fire-and-forget: post a public announcement to the Telegram channel."""
+    """Fire-and-forget: post a public announcement (with a random quote appended)."""
     if not is_configured():
         return
-    t = threading.Thread(target=_do_send, args=(text,), daemon=True)
+    t = threading.Thread(target=_do_send, args=(_with_quote(text),), daemon=True)
     t.start()
 
 
