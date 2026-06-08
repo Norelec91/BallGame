@@ -25,6 +25,7 @@ from game.constants import (
     TERRAFORM_ENERGY_COST,
 )
 from game.economy import effective_attack, effective_defense, ship_powered
+from game.galaxy_generation import is_reserved_planet_name
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
@@ -462,6 +463,8 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
             status_code=400,
             detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
         )
+    if is_reserved_planet_name(name):
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved")
     from models import SpaceNode
     existing_node = db.query(SpaceNode).filter(
         SpaceNode.name == name, SpaceNode.id != planet.node_id

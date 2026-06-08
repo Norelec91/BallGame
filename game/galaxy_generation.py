@@ -13,6 +13,7 @@ owner (the NPC), not by any grouping.
 
 import logging
 import random
+import re
 import time
 
 from models import NodeConnection, Planet, Player, SpaceNode
@@ -33,6 +34,15 @@ from .planets import calculate_level
 logger = logging.getLogger(__name__)
 
 DORONZO_EMPIRE_USERNAME = "Doronzo Empire"
+
+# DORONZO-<n> names are reserved for the NPC core (the seeder owns this namespace): players cannot
+# claim, rename, or register a planet to one of them.
+_DORONZO_NAME_RE = re.compile(r"^DORONZO-\d+$", re.IGNORECASE)
+
+
+def is_reserved_planet_name(name: str) -> bool:
+    """True for names matching the reserved Doronzo core pattern (DORONZO-<n>)."""
+    return bool(_DORONZO_NAME_RE.match((name or "").strip()))
 
 
 def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
@@ -182,17 +192,31 @@ def _make_maxed_planet(node_id: int, owner_id: int, now: int) -> Planet:
     )
 
 
+def _next_doronzo_index(db) -> int:
+    """Next free DORONZO-<n> suffix, derived from existing node names rather than the count of
+    Doronzo-owned planets. A planet since conquered by a player keeps its DORONZO-<n> name while no
+    longer counting as owned, so a count-based index would collide with it on the partial unique
+    index over space_nodes.name. Scanning the names also steps past any player-made DORONZO-<n>."""
+    max_idx = 0
+    for (name,) in db.query(SpaceNode.name).filter(SpaceNode.name.like("DORONZO-%")).all():
+        suffix = name[len("DORONZO-"):]
+        if suffix.isdigit():
+            max_idx = max(max_idx, int(suffix))
+    return max_idx + 1
+
+
 def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
     """Create maxed planets owned by the Doronzo NPC up to DORONZO_PLANET_COUNT, wiring each new
     node to its nearest neighbors in space like any other node (seeded first at startup, so they
     take the lowest ids and form the dense galactic core). Each gets a fixed progressive name
-    (DORONZO-1, DORONZO-2, ...); the index continues after any already-seeded Doronzo planets, and
-    since these take the lowest ids in creation order it matches a node-id ordering (and migration
-    0006). Idempotent: only the missing planets are created. Returns the number of planets added."""
+    (DORONZO-1, DORONZO-2, ...) continuing past the highest existing DORONZO-<n>, so it never
+    collides with a planet since conquered (which keeps its name). Idempotent: only the missing
+    planets are created. Returns the number of planets added."""
     existing = db.query(Planet).filter(Planet.owner_id == npc.id).count()
+    next_index = _next_doronzo_index(db)
     added = 0
     for _ in range(DORONZO_PLANET_COUNT - existing):
-        node = SpaceNode(type="planet", name=f"DORONZO-{existing + added + 1}")
+        node = SpaceNode(type="planet", name=f"DORONZO-{next_index + added}")
         db.add(node)
         db.flush()
         db.add(_make_maxed_planet(node.id, npc.id, now))

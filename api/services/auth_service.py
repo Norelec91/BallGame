@@ -19,6 +19,7 @@ from game.galaxy_generation import (
     ensure_planets_available,
     ensure_starter_planet_pair_available,
     grow_and_pick_starter_pair,
+    is_reserved_planet_name,
     pick_starter_planet_pair,
 )
 from game.planets import calculate_level, init_planet_timestamps
@@ -251,6 +252,8 @@ def register_player(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name is required")
     if len(planet_name) > PLANET_NAME_MAX_LENGTH:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Initial planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer")
+    if is_reserved_planet_name(planet_name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Name '{planet_name}' is reserved")
     if get_player_by_username(db, username) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     name_taken = (

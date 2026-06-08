@@ -7,6 +7,7 @@ from models import NodeConnection, Planet, Ship, SpaceNode
 from api.services import crud
 from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
+from game.galaxy_generation import is_reserved_planet_name
 from repositories.players import onboarding_owner_ids
 
 
@@ -203,6 +204,9 @@ def update_planet(db: Session, planet_id: int, update_data: dict) -> Optional[Pl
                     status_code=400,
                     detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
                 )
+            if is_reserved_planet_name(clean):
+                from fastapi import HTTPException
+                raise HTTPException(status_code=400, detail=f"Name '{clean}' is reserved")
             dup = db.query(SpaceNode).filter(
                 SpaceNode.name == clean, SpaceNode.id != planet.node_id
             ).first()
