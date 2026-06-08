@@ -38,6 +38,10 @@ from collections import defaultdict, deque
 # Allow running as a plain script from the repo root.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from dotenv import load_dotenv
+
+load_dotenv()  # read DB_*/DATABASE_URL from .env, like the other tools (reset_db, simulate_players)
+
 from sqlalchemy import func, text
 
 from database import get_db
