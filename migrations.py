@@ -138,6 +138,41 @@ def _m_0006_name_doronzo_planets(db) -> None:
     ))
 
 
+def _m_0007_name_owned_unnamed_planets(db) -> None:
+    """Give every player-owned planet that has a blank node name a generated unique name. Owned
+    planets should always be named (claim requires a name and rename cannot blank it), but legacy
+    rows predating those checks can be blank; this backfills them so no occupied planet is nameless.
+    The Doronzo NPC is excluded (its planets are named by 0006). Names are assigned as
+    'Lost Colony <n>', skipping any name already in use so the partial unique index over
+    space_nodes(name) WHERE name <> '' is never violated. Idempotent: only blank owned nodes are
+    selected, so a fresh database and re-runs touch 0 rows."""
+    rows = db.execute(text(
+        "SELECT sn.id FROM space_nodes sn "
+        "JOIN planets p ON p.node_id = sn.id "
+        "JOIN players pl ON pl.id = p.owner_id "
+        "WHERE sn.name = '' AND pl.username <> 'Doronzo Empire' "
+        "ORDER BY sn.id"
+    )).all()
+    if not rows:
+        return
+    taken = {n for (n,) in db.execute(
+        text("SELECT name FROM space_nodes WHERE name <> ''")
+    ).all()}
+    counter = 0
+    for (node_id,) in rows:
+        while True:
+            counter += 1
+            candidate = f"Lost Colony {counter}"
+            if candidate not in taken and len(candidate) <= 32:
+                break
+        taken.add(candidate)
+        db.execute(
+            text("UPDATE space_nodes SET name = :n WHERE id = :id"),
+            {"n": candidate, "id": node_id},
+        )
+    logger.info("Migration 0007: named %d previously-unnamed owned planet(s)", len(rows))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -170,6 +205,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0006_name_doronzo_planets",
         "Name Doronzo Empire planets DORONZO-1, DORONZO-2, ... (ordered by node id)",
         _m_0006_name_doronzo_planets,
+    ),
+    (
+        "0007_name_owned_unnamed_planets",
+        "Name player-owned planets that have a blank node name ('Lost Colony N')",
+        _m_0007_name_owned_unnamed_planets,
     ),
 ]
 
