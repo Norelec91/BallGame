@@ -16,6 +16,8 @@ import random
 import re
 import time
 
+from sqlalchemy import text
+
 from models import NodeConnection, Planet, Player, SpaceNode
 
 from .biology import sync_names
@@ -68,12 +70,32 @@ def _wire_new_node(db, node: SpaceNode) -> None:
         _add_edge(db, node.id, pid, edge_weight(pos[node.id], pos[pid], node.id, pid))
 
 
+# Node ids drive the map position (r = sqrt(id) in game/galaxy_layout.py), so they must stay packed
+# from 1: a node minted with an id far above the live maximum renders OUTSIDE the disk, joined to
+# the rim by a single long edge. The autoincrement sequence can't guarantee that — it never rolls
+# back, so deletes and aborted inserts leave it pointing well past MAX(id). We assign ids ourselves
+# as MAX(id)+1 under a transaction-scoped advisory lock (so concurrent minters can't grab the same
+# id); after a delete the next id refills the freed top of the range, and an aborted transaction
+# frees its id again (the lock is held to commit), keeping the id space dense so no node ever lands
+# off the disk.
+_NODE_ALLOC_LOCK = 0x42414C4C  # arbitrary key ("BALL") for pg_advisory_xact_lock
+
+
+def _allocate_node(db, name: str) -> SpaceNode:
+    """Create a planet SpaceNode with the next dense id (MAX(id)+1) instead of the autoincrement
+    sequence, so its map position never lands outside the spiral disk (see note above)."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _NODE_ALLOC_LOCK})
+    next_id = db.execute(text("SELECT COALESCE(MAX(id), 0) + 1 FROM space_nodes")).scalar()
+    node = SpaceNode(id=next_id, type="planet", name=name)
+    db.add(node)
+    db.flush()
+    return node
+
+
 def generate_planet(db) -> Planet:
     """Generate a new unclaimed neutral planet and wire it into the graph."""
     now = int(time.time())
-    node = SpaceNode(type="planet", name="")
-    db.add(node)
-    db.flush()
+    node = _allocate_node(db, "")
 
     atm  = random.choice([0, 100])
     temp = random.choice([0, 100])
@@ -216,9 +238,7 @@ def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
     next_index = _next_doronzo_index(db)
     added = 0
     for _ in range(DORONZO_PLANET_COUNT - existing):
-        node = SpaceNode(type="planet", name=f"DORONZO-{next_index + added}")
-        db.add(node)
-        db.flush()
+        node = _allocate_node(db, f"DORONZO-{next_index + added}")
         db.add(_make_maxed_planet(node.id, npc.id, now))
         db.flush()
         _wire_new_node(db, node)
