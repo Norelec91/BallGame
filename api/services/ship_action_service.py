@@ -24,7 +24,7 @@ from game.economy import (
 from game.graph import dijkstra_path, edge_weight
 from models import Planet, Player, Ship, Item, SpaceNode
 from api.services.after_commit import publish_after_commit
-from api.services.concurrency import lock_ship, lock_ships
+from api.services.concurrency import lock_for_action
 from repositories.inventory import loot_ship_hold, pay_ship_balls
 from repositories.events import record_event
 from repositories.notifications import add_notification
@@ -204,7 +204,7 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
 
 
 def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> MoveResult:
-    ship = lock_ship(db, ship)
+    ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     dest_node = db.get(SpaceNode, destination_node_id)
@@ -219,6 +219,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         raise HTTPException(status_code=400, detail="Ship has no engine")
 
     # The engine needs power to run: an unpowered ship cannot start or redirect travel.
+    # (lock_for_action already refreshed energy and finalized any pending arrival.)
     if not debug and not ship_powered(db, ship):
         raise HTTPException(status_code=400, detail="Insufficient energy to travel")
 
@@ -334,8 +335,13 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
 
 
 def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral") -> AttackShipResult:
-    locked = lock_ships(db, ship.id, target_ship_id)
-    ship = locked.get(int(ship.id))
+    target = db.get(Ship, target_ship_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Target ship not found")
+    # Lock both combatants (deadlock-safe order) and materialize their energy/arrival, so the
+    # duel reads the real powered state — the target especially, a passive third party whose
+    # snapshot is otherwise stale until its next tick or read.
+    ship, target = lock_for_action(db, ship, target)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     require_ready_to_fight(ship, "attack")
@@ -451,7 +457,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
 
 def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
     """Raise the ship one level, paying from the ship hold."""
-    ship = lock_ship(db, ship)
+    ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     if ship.level >= MAX_SHIP_LEVEL:
@@ -482,7 +488,7 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
 
 def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     """Restore the ship to full HP, paying from the ship hold."""
-    ship = lock_ship(db, ship)
+    ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     if ship.hp >= ship.hull:
@@ -504,7 +510,7 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
 
 
 def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
-    ship = lock_ship(db, ship)
+    ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     from models import ItemCatalog as ItemModel
@@ -522,7 +528,7 @@ def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
 
 def recall_ship(db, ship: Ship) -> RecallResult:
     """Reverse a traveling ship's current hop, sending it back toward its departure node."""
-    ship = lock_ship(db, ship)
+    ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     if ship.arrival_epoch_seconds == 0:

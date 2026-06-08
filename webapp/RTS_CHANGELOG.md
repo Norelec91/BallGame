@@ -317,3 +317,7 @@
 
 ## My Planets summary cleanup
 - Removed the redundant Capital Planet summary tile; capital is still shown directly on the capital planet card.
+
+## My Planets collapsible rows
+- Made each My Planets planet card behave like the Ship/Planet Inventory disclosure rows: details and actions are hidden by default, rows toggle open/closed, and only one row stays expanded at a time.
+- Reused the existing inventory expand indicator and `item-row-actionable`/`is-expanded` interaction language for visual consistency.

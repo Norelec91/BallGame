@@ -1,6 +1,6 @@
 import {
   S, api, errorMessage, navigate, el, main, register, sortPlanets, esc,
-  rtsIcon, alert_, closeAccountMenu, fmtNumber,
+  rtsIcon, ballColorSwatch, alert_, closeAccountMenu, fmtNumber,
 } from './app-core.js';
 import { moveShipTo } from './app-map.js';
 
@@ -56,6 +56,23 @@ function climateValue(p, key) {
   return Math.max(0, Math.min(100, n));
 }
 
+function climateCenterRatio(value) {
+  const numericValue = climateValue({ value }, 'value');
+  return 1 - (Math.abs(numericValue - 50) / 50);
+}
+
+function climateMeterColor(value) {
+  const t = Math.max(0, Math.min(1, climateCenterRatio(value)));
+  const red = [224, 64, 64];
+  const yellow = [214, 182, 66];
+  const green = [48, 208, 96];
+  const mix = (from, to, amount) => from.map((channel, index) => Math.round(channel + ((to[index] - channel) * amount)));
+  const rgb = t < 0.5
+    ? mix(red, yellow, t / 0.5)
+    : mix(yellow, green, (t - 0.5) / 0.5);
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
 function renderMyPlanetsSummary(planets) {
   const avgStability = avgOwnedStability(planets);
   return `
@@ -80,49 +97,79 @@ function renderMyPlanetsRows(planets) {
     const atmo = climateValue(p, 'atmosphere');
     const temp = climateValue(p, 'temperature');
     const isHere = S.ship && S.ship.arrival_epoch_seconds === 0 && S.ship.current_node_id === p.node_id;
+    const productionColor = p.ball_color || 'red';
     const moveBtn = canMoveShipTo(p)
-      ? `<button class="myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}<span>Move</span></button>`
-      : `<span class="myplanets-location-chip ${isHere ? 'is-here' : ''}">${isHere ? 'YOU ARE HERE' : 'No route'}</span>`;
+      ? `<button class="btn btn-sm myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}<span>Move</span></button>`
+      : `<span class="btn btn-sm myplanets-location-chip ${isHere ? 'is-here' : ''}" role="status">${isHere ? 'YOU ARE HERE' : 'No route'}</span>`;
     return `
-      <article class="myplanets-card map-myplanets-row">
+      <article class="myplanets-card map-myplanets-row item-row-actionable"
+        role="button"
+        tabindex="0"
+        aria-expanded="false"
+        title="Toggle planet details"
+        data-myplanets-row="1"
+        data-planet-row-id="${p.id}">
         <div class="myplanets-card-main">
-          <button class="myplanets-planet-name" data-planet-id="${p.id}" type="button" aria-label="Open ${esc(p.name)} planet">
-            ${rtsIcon('planet')}
-            <span>${esc(p.name)}</span>
-          </button>
+          <div class="myplanets-planet-name" aria-label="${esc(p.name)}">
+            ${ballColorSwatch(productionColor, 'myplanets-production-ball')}
+            <span class="myplanets-planet-name-text">${esc(p.name)}</span>
+            ${p.is_capital ? `<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip">${rtsIcon('capital')} Capital</span>` : ''}
+            <span class="chip chip-accent myplanets-name-tag">Level ${fmtNumber(level)}</span>
+          </div>
           <div class="myplanets-card-badges">
-            ${p.is_capital ? `<span class="chip chip-warn myplanets-capital-chip">${rtsIcon('capital')} Capital</span>` : ''}
-            <span class="chip chip-accent">Level ${fmtNumber(level)}</span>
+            ${moveBtn}
+            <span class="inventory-item-expand-indicator myplanets-expand-indicator" aria-hidden="true">▾</span>
           </div>
         </div>
 
-        <div class="myplanets-card-stats" aria-label="Planet stats">
-          <div class="myplanets-stat">
-            <span>Biology</span>
-            <strong>${fmtNumber(bio)}/25</strong>
-            <em><i style="width:${planetProgress(bio, 25)}%"></i></em>
+        <div class="myplanets-row-details" aria-label="Planet details">
+          <div class="myplanets-card-stats" aria-label="Planet stats">
+            <div class="myplanets-stat">
+              <span>Stability</span>
+              <strong>${fmtNumber(stability)}/5</strong>
+              <em class="myplanets-positive-meter"><i style="width:${planetProgress(stability, 5)}%"></i></em>
+            </div>
+            <div class="myplanets-stat">
+              <span>Biology</span>
+              <strong>${fmtNumber(bio)}/25</strong>
+              <em class="myplanets-positive-meter"><i style="width:${planetProgress(bio, 25)}%"></i></em>
+            </div>
+            <div class="myplanets-stat myplanets-climate-stat">
+              <span>${rtsIcon('atmo')} Atmosphere</span>
+              <strong>${fmtNumber(atmo)}</strong>
+              <em class="myplanets-climate-meter"><i style="width:${planetProgress(atmo, 100)}%;background:${climateMeterColor(atmo)}"></i></em>
+            </div>
+            <div class="myplanets-stat myplanets-climate-stat">
+              <span>${rtsIcon('temp')} Temperature</span>
+              <strong>${fmtNumber(temp)}</strong>
+              <em class="myplanets-climate-meter"><i style="width:${planetProgress(temp, 100)}%;background:${climateMeterColor(temp)}"></i></em>
+            </div>
           </div>
-          <div class="myplanets-stat">
-            <span>Stability</span>
-            <strong>${fmtNumber(stability)}/5</strong>
-            <em><i style="width:${planetProgress(stability, 5)}%"></i></em>
-          </div>
-          <div class="myplanets-stat myplanets-climate-stat">
-            <span>${rtsIcon('atmo')} Atmosphere</span>
-            <strong>${fmtNumber(atmo)}</strong>
-          </div>
-          <div class="myplanets-stat myplanets-climate-stat">
-            <span>${rtsIcon('temp')} Temperature</span>
-            <strong>${fmtNumber(temp)}</strong>
-          </div>
-        </div>
 
-        <div class="myplanets-card-actions">
-          ${moveBtn}
-          <button class="btn btn-sm myplanets-open-btn" data-planet-id="${p.id}" type="button">Open</button>
+          <div class="myplanets-card-actions">
+            <button class="btn btn-sm myplanets-open-btn" data-planet-id="${p.id}" type="button">Open</button>
+          </div>
         </div>
       </article>`;
   }).join('');
+}
+
+function setMyPlanetsRowExpanded(row, expanded) {
+  if (!row) return;
+  row.classList.toggle('is-expanded', !!expanded);
+  row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+}
+
+function toggleMyPlanetsRow(row) {
+  if (!row) return;
+  const willExpand = !row.classList.contains('is-expanded');
+  const container = row.closest('.myplanets-card-list');
+  if (container) {
+    container.querySelectorAll('[data-myplanets-row].is-expanded').forEach(openRow => {
+      if (openRow !== row) setMyPlanetsRowExpanded(openRow, false);
+    });
+  }
+  setMyPlanetsRowExpanded(row, willExpand);
 }
 
 function renderMyPlanetsList(query = '') {
@@ -165,14 +212,27 @@ function wireMyPlanetsList(container) {
       moveShipTo(planet);
       return;
     }
-    const btn = e.target.closest('[data-planet-id]');
-    if (!btn) return;
-    const planet = myPlanets.find(p => p.id === parseInt(btn.dataset.planetId, 10));
-    if (!planet) return;
-    S.currentPlanet = planet;
-    closeMyPlanetsPanel();
-    closeMyPlanetsDrawer();
-    navigate('planet', { planet });
+    const openBtn = e.target.closest('.myplanets-open-btn[data-planet-id]');
+    if (openBtn) {
+      const planet = myPlanets.find(p => p.id === parseInt(openBtn.dataset.planetId, 10));
+      if (!planet) return;
+      S.currentPlanet = planet;
+      closeMyPlanetsPanel();
+      closeMyPlanetsDrawer();
+      navigate('planet', { planet });
+      return;
+    }
+    const row = e.target.closest('[data-myplanets-row]');
+    if (!row || !container.contains(row)) return;
+    toggleMyPlanetsRow(row);
+  });
+  container.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.closest('button, input, a')) return;
+    const row = e.target.closest('[data-myplanets-row]');
+    if (!row || !container.contains(row)) return;
+    e.preventDefault();
+    toggleMyPlanetsRow(row);
   });
 }
 

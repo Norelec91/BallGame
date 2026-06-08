@@ -1,6 +1,6 @@
 import {
   S, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
-  register, loadShip, shipAtNode, shipVisuallyTraveling,
+  register, loadShip, shipAtNode, shipEtaSecs, shipVisuallyTraveling,
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
@@ -98,12 +98,47 @@ function updateMapOnboardingTarget() {
   };
 }
 
+
+function mapDestinationName(ship) {
+  const nodeId = ship?.destination_node_id ?? ship?.next_hop_node_id;
+  if (!nodeId) return '';
+  const planet = S.planets.find(p => Number(p.node_id) === Number(nodeId));
+  return planet?.name || `Node ${nodeId}`;
+}
+
+function updateMapEtaOverlay() {
+  const box = el('map-eta-overlay');
+  if (!box) return;
+
+  const traveling = shipVisuallyTraveling(S.ship);
+  if (!traveling) {
+    box.hidden = true;
+    box.innerHTML = '';
+    _map.lastEtaText = '';
+    return;
+  }
+
+  const etaText = S.ship.paused_epoch_seconds ? 'Stranded' : eta(Math.max(0, shipEtaSecs(S.ship)));
+  const destination = mapDestinationName(S.ship);
+  const textKey = `${etaText}|${destination}|${S.ship.paused_epoch_seconds ? 'paused' : 'traveling'}`;
+  if (_map.lastEtaText === textKey && !box.hidden) return;
+
+  _map.lastEtaText = textKey;
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="map-eta-kicker">${rtsIcon('ship')} ETA</div>
+    <div class="map-eta-value">${esc(etaText)}</div>
+    ${destination ? `<div class="map-eta-destination">TO ${esc(destination)}</div>` : ''}
+  `;
+}
+
 // Screen: Map
 register('map', async () => {
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-canvas"></canvas>
       <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
+      <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
       <div class="map-tools">
         <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
           <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
@@ -176,6 +211,7 @@ register('map', async () => {
       S.mapOffset.y = _map.targetOffset.y;
     }
     drawMap();
+    updateMapEtaOverlay();
     positionMapRecenterBtn();
     if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
         (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
@@ -202,6 +238,7 @@ register('map', async () => {
   const recenterBtn = el('map-recenter-btn');
   if (recenterBtn) recenterBtn.onclick = () => centerMapOnShip();
   positionMapRecenterBtn();
+  updateMapEtaOverlay();
   document.dispatchEvent(new CustomEvent('map:rendered'));
 
   const canvas = el('map-canvas');
@@ -678,6 +715,7 @@ const _map = {
   bounds: null,
   travelPath: [],
   travelPathKey: null,
+  lastEtaText: '',
   pathRequestFor: null,
 };
 const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;  // how often to re-poll detectable enemy ships
@@ -1340,9 +1378,6 @@ async function moveShipTo(dest) {
     S.ship.departure_epoch_seconds = result.departure_epoch_seconds;
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
     S.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
-    const label = dest.name || 'selected node';
-    const hopsLabel = result.hops > 1 ? ` (${fmtNumber(result.hops)} hops)` : '';
-    showTopAlert('ok', `Traveling to ${label} - ETA: ${eta(result.total_eta_seconds)}${hopsLabel}`);
     _map.selected = null;
     drawMap();
     updateMapInfo(null);

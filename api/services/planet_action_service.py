@@ -29,10 +29,9 @@ from game.galaxy_generation import is_reserved_planet_name
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
-from api.services.concurrency import lock_ship_and_planet
+from api.services.concurrency import lock_for_action
 from api.services.doronzo_state_service import is_doronzo_owner, record_doronzo_conquest
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
-from api.services.mining_service import apply_planet_mining
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
@@ -141,7 +140,7 @@ def terraform(
     steps: int = 1,
     debug: bool = False,
 ) -> TerraformResult:
-    ship, planet = lock_ship_and_planet(db, ship, planet)
+    ship, planet = lock_for_action(db, ship, planet)
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     if attribute not in ("atmosphere", "temperature"):
@@ -219,7 +218,7 @@ def terraform(
 
 
 def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, *, to_ship: bool) -> LoadUnloadResult:
-    ship, planet = lock_ship_and_planet(db, ship, planet)
+    ship, planet = lock_for_action(db, ship, planet)
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     if quantity <= 0:
@@ -230,9 +229,6 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
     item = db.get(ItemCatalog, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
-
-    if to_ship:
-        apply_planet_mining(db, planet)
 
     if planet.owner_id != ship.owner_id:
         raise HTTPException(status_code=403, detail="Not your planet")
@@ -294,7 +290,7 @@ def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> 
 
 
 def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
-    ship, planet = lock_ship_and_planet(db, ship, planet)
+    ship, planet = lock_for_action(db, ship, planet)
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     require_ready_to_fight(ship, "conquer")
@@ -442,7 +438,7 @@ class BuyBioResult:
 
 def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False) -> ClaimResult:
     """Claim an unowned planet the ship is orbiting."""
-    ship, planet = lock_ship_and_planet(db, ship, planet)
+    ship, planet = lock_for_action(db, ship, planet)
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     if ship.arrival_epoch_seconds != 0:
@@ -526,7 +522,7 @@ def _generated_bio_name(db, planet: Planet, bio_type: str, next_count: int) -> s
 
 def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] = None, debug: bool = False) -> BuyBioResult:
     """Buy a flora/fauna species for a planet, consuming energy from the ship."""
-    ship, planet = lock_ship_and_planet(db, ship, planet)
+    ship, planet = lock_for_action(db, ship, planet)
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     _get_ship_at_planet(db, ship, planet)

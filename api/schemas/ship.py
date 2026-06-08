@@ -57,7 +57,6 @@ class ShipBase(BaseModel):
     arrival_epoch_seconds: int = 0
     final_arrival_epoch_seconds: int = 0
     paused_epoch_seconds: int = 0
-    last_regen_check: int = 0
     stance: str = Field(default="neutral", max_length=SHORT_CODE_MAX_LENGTH)
 
 

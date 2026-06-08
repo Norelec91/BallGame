@@ -171,8 +171,6 @@ class Ship(Base):
     arrival_epoch_seconds           = Column(BigInteger, default=0)
     final_arrival_epoch_seconds     = Column(BigInteger, default=0)
     paused_epoch_seconds            = Column(BigInteger, default=0)
-    last_regen_check        = Column(BigInteger, default=0)
-    last_move_check       = Column(BigInteger, default=0)
     stance                = Column(String(32), nullable=False, server_default="neutral")
     owner                 = relationship("Player",    foreign_keys=[owner_id])
     current_node          = relationship("SpaceNode", foreign_keys=[current_node_id])

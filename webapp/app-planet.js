@@ -417,6 +417,42 @@ function refreshBiospherePanel(p) {
   }
   refreshPlanetReadouts(p);
   updatePlanetViewerProgress(p);
+  _planetActionGateKey = planetActionGateKey(p);
+}
+
+// Live re-evaluation of the energy/presence-gated terraform & biosphere controls.
+// Their disabled state is derived from live ship state (orbit presence, terraform module,
+// energy >= BIO_ENERGY_COST), but the panel only re-renders on SSE 'ship'/'planet' events
+// or a view switch. Off-tick, app-core's client-side energy projection climbs in the topbar
+// while these buttons stay frozen, so the player has to bounce to the ship view and back to
+// terraform/add bio. While the planet screen is open we recompute the gate each second and
+// re-render only when it actually flips — mirroring the ship screen's vitals timer reacting
+// to projected energy crossing a threshold. Re-rendering only on a flip avoids resetting the
+// ball-production timer every second.
+let _planetActionTimer = null;
+let _planetActionGateKey = null;
+
+function planetActionGateKey(p) {
+  const s = S.ship;
+  if (!s || !p) return 'none';
+  const here = shipAtPlanet(s, p) ? 1 : 0;
+  const terraformer = (s.terraform_id || s.terraform) ? 1 : 0;
+  const energyOk = Number(s.energy || 0) >= GAME.BIO_ENERGY_COST ? 1 : 0;
+  return `${here}:${terraformer}:${energyOk}`;
+}
+
+function _stopPlanetActionTimer() {
+  if (_planetActionTimer) { clearInterval(_planetActionTimer); _planetActionTimer = null; }
+}
+
+function startPlanetActionTimer(p) {
+  _stopPlanetActionTimer();
+  if (!p) return;
+  _planetActionGateKey = planetActionGateKey(p);
+  _planetActionTimer = setInterval(() => {
+    if (S.route !== 'planet' || !S.currentPlanet || !el('biosphere-panel')) { _stopPlanetActionTimer(); return; }
+    if (planetActionGateKey(S.currentPlanet) !== _planetActionGateKey) refreshBiospherePanel(S.currentPlanet);
+  }, 1000);
 }
 
 async function refreshAndNavigateToPlanet(planetId) {
@@ -720,6 +756,7 @@ register('planet', async ({ planet } = {}) => {
   const _fpTotalBalls  = BALL_COLORS.reduce((s,c) => s + ballQty(planetItems, c), 0);
   S.planetNonNativeBalls = _fpTotalBalls - _fpNativeBalls;
   startPlanetBallTimer(fp, _fpTotalBalls);
+  startPlanetActionTimer(fp);
 });
 
 function applyPlanetSSEUpdate(data) {

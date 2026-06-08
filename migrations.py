@@ -173,6 +173,15 @@ def _m_0007_name_owned_unnamed_planets(db) -> None:
     logger.info("Migration 0007: named %d previously-unnamed owned planet(s)", len(rows))
 
 
+def _m_0008_drop_dead_ship_columns(db) -> None:
+    """Drop the vestigial ships.last_regen_check / last_move_check columns: dead snapshots left by a
+    removed feature (HP never passively regenerates, and travel is tracked by the movement epochs),
+    read or written by no current code. Idempotent via IF EXISTS, and a no-op on a fresh database
+    whose models.py no longer defines them."""
+    db.execute(text("ALTER TABLE ships DROP COLUMN IF EXISTS last_regen_check"))
+    db.execute(text("ALTER TABLE ships DROP COLUMN IF EXISTS last_move_check"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -210,6 +219,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0007_name_owned_unnamed_planets",
         "Name player-owned planets that have a blank node name ('Lost Colony N')",
         _m_0007_name_owned_unnamed_planets,
+    ),
+    (
+        "0008_drop_dead_ship_columns",
+        "Drop vestigial ships.last_regen_check / last_move_check (dead columns, never read or written)",
+        _m_0008_drop_dead_ship_columns,
     ),
 ]
 
