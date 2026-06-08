@@ -137,3 +137,7 @@ a no-op when unconfigured, and it never raises into the caller.
   (the target channel/group, e.g. `@myballgame` or a numeric `-100…` id). Both empty
   in `.env.example`; the feed stays off until both are set. High-frequency tick events
   (ship arrivals, deposit-full, planet decay) are intentionally not announced.
+- **Language exception:** the announcement strings in `api/announcement_messages.py`
+  are written in **Italian** — the project's only intentionally non-English
+  user-facing text. Everything else (code, comments, docs, and the per-player
+  notifications in `api/notification_messages.py`) stays in English.

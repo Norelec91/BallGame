@@ -3,36 +3,40 @@
 Third-person, world-facing wording for the public announcer feed
 (api/services/telegram_announce_service.py). Kept separate from the per-player
 strings in api/notification_messages.py, which are written in the second person.
+
+These announcement strings are intentionally written in Italian — the project's
+only non-English user-facing text (see CLAUDE.md). Keep code, comments, and every
+other string in English.
 """
 
 
 def commander_joined(username: str) -> str:
-    return f"🚀 A new commander has entered the galaxy: {username}!"
+    return f"🚀 Un nuovo comandante è entrato nella galassia: {username}!"
 
 
 def planet_conquered(attacker: str, planet_name: str, defender: str) -> str:
-    return f'⚔️ {attacker} conquered "{planet_name}" from {defender}!'
+    return f'⚔️ {attacker} ha conquistato "{planet_name}" a {defender}!'
 
 
 def doronzo_planet_conquered(attacker: str, planet_name: str) -> str:
-    return f'🌑 {attacker} tore "{planet_name}" from the Doronzo Empire!'
+    return f'🌑 {attacker} ha strappato "{planet_name}" all\'Impero Doronzo!'
 
 
 def planet_conquest_repelled(defender: str, planet_name: str, attacker: str) -> str:
-    return f'🛡️ {defender}\'s garrison on "{planet_name}" repelled an assault by {attacker}.'
+    return f'🛡️ La guarnigione di {defender} su "{planet_name}" ha respinto un assalto di {attacker}.'
 
 
 def planet_claimed(username: str, planet_name: str) -> str:
-    return f'🪐 {username} colonized a new world: "{planet_name}".'
+    return f'🪐 {username} ha colonizzato un nuovo mondo: "{planet_name}".'
 
 
 def ship_defeated(winner: str, winner_ship: str, loser: str, loser_ship: str) -> str:
-    return f'💥 {winner}\'s "{winner_ship}" defeated {loser}\'s "{loser_ship}" in combat!'
+    return f'💥 La "{winner_ship}" di {winner} ha sconfitto la "{loser_ship}" di {loser} in combattimento!'
 
 
 def ship_boarded(attacker: str, target_owner: str, target_ship: str) -> str:
-    return f'🏴‍☠️ {attacker} boarded {target_owner}\'s "{target_ship}"!'
+    return f'🏴‍☠️ {attacker} ha abbordato la "{target_ship}" di {target_owner}!'
 
 
 def novice_protection_ended(username: str) -> str:
-    return f"⚠️ {username} has shed their novice protection and entered open war."
+    return f"⚠️ {username} ha rinunciato alla protezione novizio ed è entrato in guerra aperta."
