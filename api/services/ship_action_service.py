@@ -11,6 +11,7 @@ from game.constants import (
     MAX_SHIP_LEVEL,
 )
 from game.economy import (
+    OVERVOLTABLE_SLOTS,
     apply_ship_upgrade,
     effective_attack,
     effective_cloaking,
@@ -209,6 +210,97 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
     )
 
 
+def _continue_current_hop(db, ship: Ship, now: int, final_dest_id: int,
+                          path_from_midpoint, onward_eta: int) -> MoveResult:
+    """Redirect mid-hop by finishing the current arc to next_hop, then routing onward to
+    final_dest_id. The in-progress arc (departure/arrival/current_node) is left untouched — the
+    ship keeps its exact position and heading — so only the destination and whole-trip ETA change;
+    the tick reroutes from next_hop on arrival. Forward-exit twin of _reverse_current_hop."""
+    origin_id = ship.current_node_id
+    midpoint_id = ship.next_hop_node_id
+    remaining_to_mid = max(0, ship.arrival_epoch_seconds - now)
+
+    ship.destination_node_id = final_dest_id
+    ship.final_arrival_epoch_seconds = ship.arrival_epoch_seconds + onward_eta
+
+    # Path[0] is the node the ship animates FROM (origin), then the onward route from the midpoint.
+    server_path = [origin_id] + (path_from_midpoint or [midpoint_id])
+    total_weight = sum(
+        edge_weight(db, server_path[i], server_path[i + 1]) or 1
+        for i in range(len(server_path) - 1)
+    )
+    return MoveResult(
+        destination_node_id=final_dest_id,
+        next_hop_node_id=midpoint_id,
+        hops=len(server_path) - 1,
+        total_weight=total_weight,
+        eta_seconds=remaining_to_mid,
+        total_eta_seconds=remaining_to_mid + onward_eta,
+        departure_epoch_seconds=ship.departure_epoch_seconds,
+        arrival_epoch_seconds=ship.arrival_epoch_seconds,
+        final_arrival_epoch_seconds=ship.final_arrival_epoch_seconds,
+        current_node_id=origin_id,
+        path=server_path,
+    )
+
+
+@dataclass
+class _MidflightPlan:
+    """How a mid-arc ship will reach a destination: continue to next_hop, or reverse to
+    current_node. `preview_path` is the route as drawn, anchored at the ship's current node, so the
+    map preview can match exactly where the ship will go."""
+    mode: str                                  # 'continue' | 'reverse'
+    preview_path: list
+    path_from_midpoint: Optional[list] = None  # set only for 'continue', fed to _continue_current_hop
+    eta_from_midpoint: Optional[int] = None
+
+
+def _midflight_route_plan(db, ship: Ship, destination_id: int, speed: int, now: int) -> Optional[_MidflightPlan]:
+    """Decide, without mutating the ship, how a ship mid-arc reaches destination_id: continue to
+    the node ahead (next_hop) or reverse to the node behind (current_node) — whichever is sooner
+    (ties go forward). Single source of truth shared by move_ship (which executes it) and the
+    /path preview (which draws it), so the previewed line can't diverge from the real move.
+    Returns None when the destination is unreachable from both ends."""
+    origin = ship.current_node_id            # node behind the ship
+    midpoint = ship.next_hop_node_id         # node ahead, the one it is heading to
+    hop_duration = max(1, ship.arrival_epoch_seconds - ship.departure_epoch_seconds)
+    f = max(0.0, min(1.0, (now - ship.departure_epoch_seconds) / hop_duration))
+    time_to_midpoint = (1.0 - f) * hop_duration   # remaining time to the node ahead
+    time_to_origin = f * hop_duration              # time to turn around to the node behind
+
+    path_from_midpoint = ([midpoint] if destination_id == midpoint
+                          else dijkstra_path(db, midpoint, destination_id))
+    path_from_origin = ([origin] if destination_id == origin
+                        else dijkstra_path(db, origin, destination_id))
+
+    eta_from_midpoint = _path_eta_seconds(db, path_from_midpoint, speed) if path_from_midpoint is not None else None
+    eta_from_origin = _path_eta_seconds(db, path_from_origin, speed) if path_from_origin is not None else None
+    forward_total = time_to_midpoint + eta_from_midpoint if eta_from_midpoint is not None else None
+    reverse_total = time_to_origin + eta_from_origin if eta_from_origin is not None else None
+
+    if forward_total is None and reverse_total is None:
+        return None
+    if forward_total is not None and (reverse_total is None or forward_total <= reverse_total):
+        # Continue: the drawn route is current_node -> next_hop -> ... -> destination.
+        return _MidflightPlan("continue", [origin] + path_from_midpoint, path_from_midpoint, eta_from_midpoint)
+    # Reverse: the ship returns to current_node and routes onward from there; the preview is that
+    # route, anchored at current_node.
+    return _MidflightPlan("reverse", path_from_origin)
+
+
+def preview_route(db, ship: Ship, destination_id: int) -> list:
+    """The route the ship will actually follow to destination_id, as drawn (anchored at its current
+    node). For a mid-arc ship this runs the same continue-vs-reverse decision as move_ship, so the
+    previewed line matches the real move; otherwise it is a plain shortest path. Returns []."""
+    if not ship.current_node_id:
+        return []
+    if ship.arrival_epoch_seconds and ship.next_hop_node_id and ship.next_hop_node_id != ship.current_node_id:
+        speed = max(1, engine_speed(db, ship))
+        plan = _midflight_route_plan(db, ship, destination_id, speed, int(time.time()))
+        return plan.preview_path if plan else []
+    return dijkstra_path(db, ship.current_node_id, destination_id) or []
+
+
 def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> MoveResult:
     ship = lock_for_action(db, ship)
     if ship is None:
@@ -235,16 +327,17 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
 
     now = int(time.time())
 
-    # Mid-flight: the ship is visually between current_node and next_hop.
-    # Always reverse the current hop so the ship returns to current_node_id
-    # without teleporting. If the desired destination is not current_node_id,
-    # the tick re-routes from current_node_id toward the destination once the
-    # ship arrives back there.
+    # Mid-flight: the ship is visually between current_node (the node behind) and next_hop (ahead)
+    # and can only leave the arc at one of those two ends. Cost out both exits — continue forward to
+    # next_hop, or reverse back to current_node — and take whichever reaches the destination sooner.
+    # Ties go forward, to avoid a pointless backtrack. Either way the ship never teleports.
     if ship.arrival_epoch_seconds != 0 and ship.next_hop_node_id is not None:
-        if destination_node_id != current_node_id:
-            path_check = dijkstra_path(db, current_node_id, destination_node_id)
-            if path_check is None:
-                raise HTTPException(status_code=422, detail="No path exists to the destination node")
+        plan = _midflight_route_plan(db, ship, destination_node_id, speed, now)
+        if plan is None:
+            raise HTTPException(status_code=422, detail="No path exists to the destination node")
+        if plan.mode == "continue":
+            return _continue_current_hop(db, ship, now, destination_node_id,
+                                         plan.path_from_midpoint, plan.eta_from_midpoint)
         return _reverse_current_hop(db, ship, now, final_destination_id=destination_node_id)
 
     # Not traveling: cancel if already at destination.
@@ -511,17 +604,20 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
 
 
 def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
-    """Restore the ship to full HP, paying from the ship hold."""
+    """Restore the ship to full HP, paying from the ship hold.
+
+    Repairs are allowed anywhere; away from one of your own colonies they cost
+    SHIP_REPAIR_AWAY_MULTIPLIER× as much.
+    """
     ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
-    planet = orbit_planet(db, ship)
-    if planet is None or planet.owner_id != ship.owner_id:
-        raise HTTPException(status_code=400, detail="Ship must be at one of your planets to repair")
     if ship.hp >= ship.hull:
         raise HTTPException(status_code=400, detail="Ship is already at full HP")
 
-    cost = ship_repair_cost(ship.hull, ship.hp)
+    planet = orbit_planet(db, ship)
+    at_colony = planet is not None and planet.owner_id == ship.owner_id
+    cost = ship_repair_cost(ship.hull, ship.hp, at_colony)
     if not debug and not pay_ship_balls(db, ship, cost):
         raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
 
@@ -551,6 +647,35 @@ def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
         raise HTTPException(status_code=400, detail="Item not in ship hold")
     add_notification(db, ship.owner_id, "Hello, world!", push=False)
     return UseItemResult(message="Hello, world!")
+
+
+def set_module_overvolt(db, ship: Ship, slot: str, on: bool) -> dict:
+    """Toggle a module's live overvolt on or off. Materializes energy first (lock_for_action) so
+    the drain accrued under the previous setting is banked before the rate changes, then flips the
+    flag. Returns the refreshed ship payload (energy stats reflect the new load); the brownout in
+    the tick will disengage it again if the battery cannot sustain it."""
+    if slot not in OVERVOLTABLE_SLOTS:
+        raise HTTPException(status_code=400, detail=f"slot must be one of {sorted(OVERVOLTABLE_SLOTS)}")
+    ship = lock_for_action(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
+    if getattr(ship, f"{slot}_id") is None:
+        raise HTTPException(status_code=400, detail=f"Ship has no {slot} module")
+    setattr(ship, f"overvolt_{slot}", bool(on))
+    # Overvolting the engine changes travel speed: re-time the hop already in progress so the
+    # ship speeds up (or slows down) immediately, not only from the next node.
+    if slot == "engine":
+        from game.ticks import reschedule_current_hop
+        reschedule_current_hop(db, ship, int(time.time()))
+    db.flush()
+    from api.services.tick_service import _ship_payload
+    payload = _ship_payload(db, ship)
+    if ship.owner_id:
+        try:
+            publish_after_commit(db, ship.owner_id, "ship", payload)
+        except Exception:
+            pass
+    return payload
 
 
 def recall_ship(db, ship: Ship) -> RecallResult:

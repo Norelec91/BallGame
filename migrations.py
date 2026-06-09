@@ -196,6 +196,18 @@ def _m_0009_raise_basic_engine_bonus(db) -> None:
     )
 
 
+def _m_0010_ship_overvolt_toggles(db) -> None:
+    """Add the six live per-module overvolt toggles to the existing ships table (weapon, shields,
+    sensors, cloaking, engine, terraform). Each boosts its module's output for extra energy drain;
+    default off. Idempotent via ADD COLUMN IF NOT EXISTS, and a no-op on a fresh database whose
+    models.py already defines them. Slot names are a fixed literal set, not user input."""
+    for slot in ("weapon", "shields", "sensors", "cloaking", "engine", "terraform"):
+        db.execute(text(
+            f"ALTER TABLE ships ADD COLUMN IF NOT EXISTS overvolt_{slot} "
+            "BOOLEAN NOT NULL DEFAULT FALSE"
+        ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -243,6 +255,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0009_raise_basic_engine_bonus",
         "Raise the shared 'Basic Engine' base module to BASIC_ENGINE_BONUS (starter engine speed)",
         _m_0009_raise_basic_engine_bonus,
+    ),
+    (
+        "0010_ship_overvolt_toggles",
+        "Add ships.overvolt_{weapon,shields,sensors,cloaking,engine,terraform} (BOOLEAN NOT NULL DEFAULT FALSE)",
+        _m_0010_ship_overvolt_toggles,
     ),
 ]
 

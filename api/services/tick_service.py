@@ -11,22 +11,21 @@ from sqlalchemy import text
 from database import get_db, get_engine
 from game.constants import DEBUG_TRAVEL_SECS_PER_HOP
 from game.economy import (
+    OVERVOLTABLE_SLOTS,
     ball_capacity,
     ball_production_rate,
     battery_capacity,
-    effective_attack_value,
+    effective_attack,
     effective_cloaking,
-    effective_defense_value,
+    effective_defense,
     effective_sensors,
     effective_terraform,
-    energy_consumption,
     engine_speed,
     hop_travel_seconds,
     generator_production,
-    is_powered,
     next_ship_upgrade_cost,
+    ship_energy_consumption,
     ship_generator_production,
-    ship_is_moving,
     ship_powered,
     ship_repair_cost,
 )
@@ -88,11 +87,7 @@ def _ship_payload(db, ship) -> dict:
         ship.generator, ship.battery, ship.engine, ship.terraform,
         ship.weapon, ship.shields, ship.sensors, ship.cloaking,
     ) if m is not None]
-    powered = is_powered(
-        ship.energy, ship.generator, equipped,
-        ship.sensors, ship.cloaking, ship.terraform, ship.engine,
-        moving=ship_is_moving(ship),
-    )
+    powered = ship_powered(db, ship)
     return {
         "id": ship.id,
         "name": ship.name,
@@ -104,11 +99,12 @@ def _ship_payload(db, ship) -> dict:
         "repair_cost": ship_repair_cost(ship.hull, ship.hp),
         "battery_capacity": battery_capacity(ship.battery),
         "generator_production": generator_production(ship.generator, equipped),
-        "energy_consumption_idle": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=False),
-        "energy_consumption_moving": energy_consumption(ship.sensors, ship.cloaking, ship.terraform, ship.engine, moving=True),
+        "energy_consumption_idle": ship_energy_consumption(db, ship, moving=False),
+        "energy_consumption_moving": ship_energy_consumption(db, ship, moving=True),
         "powered": powered,
-        "effective_attack": effective_attack_value(ship.weapon, equipped, powered=powered),
-        "effective_defense": effective_defense_value(ship.shields, equipped, powered=powered),
+        **{f"overvolt_{slot}": bool(getattr(ship, f"overvolt_{slot}", False)) for slot in OVERVOLTABLE_SLOTS},
+        "effective_attack": effective_attack(db, ship),
+        "effective_defense": effective_defense(db, ship),
         "engine_speed": engine_speed(db, ship),
         "effective_sensors": effective_sensors(db, ship),
         "effective_cloaking": effective_cloaking(db, ship),

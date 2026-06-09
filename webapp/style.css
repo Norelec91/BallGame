@@ -757,7 +757,7 @@ justify-content:center;overflow:hidden;
 .module-upgrade .action-cost{
 margin-left:2px;font-size:9px;
 }
-.module-unequip{
+.module-unequip,.module-overvolt{
 display:inline-flex;align-items:center;justify-content:center;width:28px;min-width:28px;min-height:28px;padding:0;
 }
 .module-unequip .rts-icon,.module-upgrade .rts-icon{
@@ -1717,6 +1717,18 @@ border-color:rgba(48,208,96,.46);color:rgba(191,255,208,.92);background:rgba(20,
 .chip-offline{
 border-color:rgba(224,64,64,.46);color:rgba(255,190,184,.92);background:rgba(48,20,18,.38);
 }
+.chip-overvolt{
+border-color:rgba(255,176,32,.6);color:rgba(255,224,160,.95);background:rgba(64,42,8,.5);
+}
+.module-btns{
+display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;
+}
+.module-overvolt{
+letter-spacing:0 !important;color:rgba(255,224,160,.92);
+}
+.module-overvolt.is-on{
+border-color:rgba(255,176,32,.75);color:#160f04;background:linear-gradient(180deg,#ffd06e,#e0a017);box-shadow:0 0 6px rgba(255,176,32,.5);
+}
 #ship-upgrade .action-cost,#ship-repair .action-cost,.module-upgrade .action-cost{
 display:inline-flex !important;align-items:center !important;gap:2px !important;margin-left:4px !important;line-height:1 !important;vertical-align:baseline !important;transform:translateY(0)!important;top:0 !important;
 }
@@ -2579,12 +2591,20 @@ color:rgba(255,211,106,.62);
   flex:0 1 auto !important;
   min-width:0 !important;
 }
-#ship-modules .module-card-compact .module-unequip{
+#ship-modules .module-card-compact .module-unequip,
+#ship-modules .module-card-compact .module-overvolt{
   width:22px !important;
   min-width:22px !important;
   min-height:20px !important;
   height:20px !important;
   padding:0 !important;
+}
+#ship-modules .module-name .module-btns{
+  flex:0 0 auto !important;
+  display:inline-flex !important;
+  align-items:center !important;
+  gap:4px !important;
+  min-width:auto !important;
 }
 #ship-modules .module-card-compact .module-unequip .rts-icon{
   width:9px !important;

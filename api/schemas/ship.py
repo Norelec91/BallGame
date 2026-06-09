@@ -11,12 +11,11 @@ from game.economy import (
     effective_defense_value as _effective_defense_value,
     effective_sensors as _effective_sensors,
     effective_terraform as _effective_terraform,
-    energy_consumption as _energy_consumption,
     engine_speed as _engine_speed,
     generator_production as _generator_production,
-    is_powered as _is_powered,
     next_ship_upgrade_cost,
-    ship_is_moving as _ship_is_moving,
+    ship_energy_consumption as _ship_energy_consumption,
+    ship_powered as _ship_powered,
     ship_repair_cost,
 )
 from .player import PlayerPublicResponse
@@ -45,6 +44,12 @@ class ShipBase(BaseModel):
     shields_id: Optional[int] = None
     sensors_id: Optional[int] = None
     cloaking_id: Optional[int] = None
+    overvolt_weapon: bool = False
+    overvolt_shields: bool = False
+    overvolt_sensors: bool = False
+    overvolt_cloaking: bool = False
+    overvolt_engine: bool = False
+    overvolt_terraform: bool = False
     level: int = 1
     hold: int = 10000
     hull: int = 1000
@@ -154,36 +159,37 @@ class ShipResponse(ShipBase, OrmBaseModel):
     @computed_field
     @property
     def energy_consumption_idle(self) -> int:
-        """Energy/second consumed while idle after yellow discounts and overclock strain."""
-        return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=False)
+        """Energy/second consumed while idle: passive draw plus live overvolt strain."""
+        return _ship_energy_consumption(self._module_lookup(), self._with_slot_ids(), moving=False)
 
     @computed_field
     @property
     def energy_consumption_moving(self) -> int:
-        """Energy/second consumed while traveling after yellow discounts and overclock strain."""
-        return _energy_consumption(self.sensors, self.cloaking, self.terraform, self.engine, moving=True)
+        """Energy/second consumed while traveling: passive draw plus live overvolt strain."""
+        return _ship_energy_consumption(self._module_lookup(), self._with_slot_ids(), moving=True)
 
     @computed_field
     @property
     def powered(self) -> bool:
-        """Whether the ship's modules are powered (battery charge or generator covers load)."""
-        return _is_powered(
-            self.energy, self.generator, self._equipped_modules(),
-            self.sensors, self.cloaking, self.terraform, self.engine,
-            moving=_ship_is_moving(self),
-        )
+        """Whether the ship's modules are powered (battery charge or generator covers load,
+        overvolt strain included)."""
+        return _ship_powered(self._module_lookup(), self._with_slot_ids())
 
     @computed_field
     @property
     def effective_attack(self) -> int:
-        """Attack rating: effective weapon output, 0 when unpowered."""
-        return _effective_attack_value(self.weapon, self._equipped_modules(), powered=self.powered)
+        """Attack rating: effective weapon output, 0 when unpowered, boosted while overvolted."""
+        return _effective_attack_value(
+            self.weapon, self._equipped_modules(), powered=self.powered, overvolted=self.overvolt_weapon,
+        )
 
     @computed_field
     @property
     def effective_defense(self) -> int:
-        """Defense rating: effective shield output, 0 when unpowered."""
-        return _effective_defense_value(self.shields, self._equipped_modules(), powered=self.powered)
+        """Defense rating: effective shield output, 0 when unpowered, boosted while overvolted."""
+        return _effective_defense_value(
+            self.shields, self._equipped_modules(), powered=self.powered, overvolted=self.overvolt_shields,
+        )
 
     @computed_field
     @property

@@ -157,6 +157,15 @@ class Ship(Base):
     shields_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_shields", ondelete="SET NULL"), nullable=True)
     sensors_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_sensors", ondelete="SET NULL"), nullable=True)
     cloaking_id           = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_cloaking", ondelete="SET NULL"), nullable=True)
+    # Live per-module overvolt toggles: each boosts its module's output for extra energy drain
+    # (game.economy). Default off; the brownout in game.ticks.apply_ship_energy clears them when
+    # the battery is exhausted, so a ship browns out of its boosts instead of going fully dark.
+    overvolt_weapon      = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    overvolt_shields     = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    overvolt_sensors     = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    overvolt_cloaking    = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    overvolt_engine      = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    overvolt_terraform   = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     level                 = Column(Integer,    default=1)
     hold                  = Column(BigInteger, default=10000)
     hull                  = Column(BigInteger, default=1000)

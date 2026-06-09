@@ -110,6 +110,8 @@ const GAME = {
   EXCEPTIONAL_CHANCE: 0.20,
   MODULE_GREEN_MULTIPLIER_PER_BONUS: 0.15,
   MODULE_BLUE_OVERCLOCK_PER_BONUS: 0.20,
+  OVERVOLT_OUTPUT_BONUS: 0.50,
+  OVERVOLT_STRAIN_PER_BONUS: 2,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
 };
@@ -185,11 +187,23 @@ const UI_SOUND_FILES = {
   conquest: 'ui_conquest_confirm.wav',
 };
 const _soundCache = {};
+// Ambient soundtrack: every audio file in webapp/sounds/music/ is a rotation track.
+// The list is fetched once from the backend (which lists that folder), then the
+// tracks rotate endlessly, advancing to the next on `ended`. Add or remove a file
+// in that folder to change the rotation — no code change needed.
 let _ambientMusic = null;
-let _onboardingIntroAudio = null;
-let _onboardingIntroTried = false;
+let _ambientTracks = null;          // null = not loaded yet; [] = loaded, none found
+let _ambientTracksPromise = null;
+let _ambientTrackIndex = 0;
 let _musicResumeAfterFocus = false;
 let _musicUnlockArmed = false;
+function _loadAmbientTracks() {
+  if (_ambientTracksPromise) return _ambientTracksPromise;
+  _ambientTracksPromise = api('GET', '/config/music-tracks')
+    .then(list => { _ambientTracks = Array.isArray(list) ? list : []; return _ambientTracks; })
+    .catch(() => { _ambientTracks = []; return _ambientTracks; });
+  return _ambientTracksPromise;
+}
 function _soundUrl(file) {
   return new URL(`./sounds/${file}`, import.meta.url).href;
 }
@@ -216,13 +230,11 @@ function _gameHasAudioFocus() {
   return document.visibilityState !== 'hidden' && document.hasFocus();
 }
 function _pauseMusic(reset = false) {
-  [_ambientMusic, _onboardingIntroAudio].forEach(audio => {
-    if (!audio) return;
-    try {
-      audio.pause();
-      if (reset) audio.currentTime = 0;
-    } catch (_) {}
-  });
+  if (!_ambientMusic) return;
+  try {
+    _ambientMusic.pause();
+    if (reset) _ambientMusic.currentTime = 0;
+  } catch (_) {}
 }
 function _armMusicUnlockRetry() {
   if (_musicUnlockArmed) return;
@@ -261,12 +273,24 @@ function playMusic(name = 'ambient') {
     _pauseMusic(false);
     return;
   }
+  if (!_ambientTracks) {
+    // Track list not loaded yet: fetch the folder listing, then retry once.
+    _loadAmbientTracks().then(() => { if (S.musicEnabled && _gameHasAudioFocus()) playMusic(name); });
+    return;
+  }
+  if (_ambientTracks.length === 0) return;
   try {
     if (!_ambientMusic) {
-      _ambientMusic = new Audio(_soundUrl('music.mp3'));
+      _ambientTrackIndex %= _ambientTracks.length;
+      _ambientMusic = new Audio(_soundUrl('music/' + _ambientTracks[_ambientTrackIndex]));
       _ambientMusic.preload = 'auto';
-      _ambientMusic.loop = true;
       _ambientMusic.volume = 0.42;
+      // Advance to the next track when the current one ends, wrapping back to the start.
+      _ambientMusic.onended = () => {
+        _ambientTrackIndex = (_ambientTrackIndex + 1) % _ambientTracks.length;
+        _ambientMusic.src = _soundUrl('music/' + _ambientTracks[_ambientTrackIndex]);
+        _playMusicAudio(_ambientMusic);
+      };
     }
     if (_ambientMusic.paused) _playMusicAudio(_ambientMusic);
   } catch (_) {}
@@ -274,13 +298,6 @@ function playMusic(name = 'ambient') {
 function stopMusic() {
   _musicResumeAfterFocus = false;
   _pauseMusic(true);
-}
-function _onboardingIntroKey() {
-  return S.player?.id ? `onboardingIntroPlayed:${S.player.id}` : null;
-}
-function _shouldPlayOnboardingIntro() {
-  const key = _onboardingIntroKey();
-  return !!(S.player && onboardingStep() && key && !localStorage.getItem(key));
 }
 function startGameMusic() {
   if (!S.musicEnabled) {
@@ -292,18 +309,12 @@ function startGameMusic() {
     _pauseMusic(false);
     return;
   }
-  if (_onboardingIntroAudio && !_onboardingIntroAudio.paused && !_onboardingIntroAudio.ended) return;
-  if (_shouldPlayOnboardingIntro()) {
-    maybePlayOnboardingIntro();
-    return;
-  }
   playMusic();
 }
 function handleMusicFocusChange() {
   if (!S.musicEnabled) return;
   if (!_gameHasAudioFocus()) {
-    const playing = [_ambientMusic, _onboardingIntroAudio]
-      .some(audio => audio && !audio.paused && !audio.ended);
+    const playing = _ambientMusic && !_ambientMusic.paused && !_ambientMusic.ended;
     if (playing) _musicResumeAfterFocus = true;
     _pauseMusic(false);
     return;
@@ -344,10 +355,7 @@ function toggleMusic() {
   S.musicEnabled = !S.musicEnabled;
   safeSetItem('music_enabled', S.musicEnabled ? '1' : '0');
   updateMusicButton();
-  if (S.musicEnabled) {
-    _onboardingIntroTried = false;
-    startGameMusic();
-  }
+  if (S.musicEnabled) startGameMusic();
   else stopMusic();
   playUiSound('confirm');
 }
@@ -1331,49 +1339,6 @@ function maybeCelebrateOnboardingComplete() {
     }
   }
   S.lastOnboardingStep = null;
-}
-
-// Play the onboarding theme (Doronzo.mp3) once per player, then continue with the
-// looping game soundtrack. If Doronzo is not eligible anymore, start the soundtrack.
-function maybePlayOnboardingIntro() {
-  if (!S.player || !S.musicEnabled) return;
-  if (!_gameHasAudioFocus()) {
-    _musicResumeAfterFocus = true;
-    _pauseMusic(false);
-    return;
-  }
-  const key = _onboardingIntroKey();
-  if (!key || !onboardingStep() || localStorage.getItem(key)) {
-    playMusic();
-    return;
-  }
-  if (_onboardingIntroAudio && !_onboardingIntroAudio.ended) {
-    if (_onboardingIntroAudio.paused) _playMusicAudio(_onboardingIntroAudio);
-    return;
-  }
-  if (_onboardingIntroTried) {
-    playMusic();
-    return;
-  }
-  _onboardingIntroTried = true;
-  try {
-    const audio = new Audio(_soundUrl('Doronzo.mp3'));
-    _onboardingIntroAudio = audio;
-    audio.preload = 'auto';
-    audio.volume = 0.5;
-    audio.onended = () => {
-      if (_onboardingIntroAudio === audio) _onboardingIntroAudio = null;
-      playMusic();
-    };
-    audio.play()
-      .then(() => safeSetItem(key, '1'))
-      .catch(() => {
-        _handleMusicPlayBlocked();
-        playMusic();
-      });
-  } catch (_) {
-    playMusic();
-  }
 }
 
 function renderMissionObjectiveBar() {

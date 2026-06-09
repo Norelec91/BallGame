@@ -58,6 +58,7 @@ BASIC_ENGINE_BONUS = 4
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
+SHIP_REPAIR_AWAY_MULTIPLIER = 2   # repairs away from one of your own colonies cost double
 CLAIM_RED_BALL_COST = 3_600   # red balls to claim a planet = one hour of base production (1/s)
 # --- Ball production/storage (base rate + planet stability) ---
 BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
@@ -71,8 +72,16 @@ STARTER_RED_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_600 (= C
 # --- Ship energy ---
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus
 SHIP_BATTERY_CAPACITY_PER_BONUS = 200 # energy stored per battery module bonus
-MODULE_ENERGY_PER_BONUS = 1           # sensors/cloaking/terraform, per bonus, per second
+MODULE_ENERGY_PER_BONUS = 1           # passive module draw (weapon/shields/sensors/cloaking/terraform), per bonus, per second
 ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only while moving
+# --- Live (runtime) overvolt: a per-module toggle that boosts output for extra energy drain ---
+# Unlike the crafted blue overclock (frozen at forge time), this is flipped on/off live and paid
+# for per second. Strain scales with the module's base bonus so overvolting a strong module costs
+# proportionally more; OUTPUT is the flat effectiveness boost while the toggle is on. STRAIN is
+# tuned so a generator at the ship's module tier sustains ~2 combat overvolts at once, the rest
+# being a battery-limited burst (engine strain, like its base draw, applies only while moving).
+OVERVOLT_STRAIN_PER_BONUS = 2        # extra energy/second per module bonus while overvolted
+OVERVOLT_OUTPUT_BONUS = 0.50         # +50% effective module output while overvolted
 
 COMBAT_SCALE = 100
 COMBAT_DEFENSE_WEIGHT = 2

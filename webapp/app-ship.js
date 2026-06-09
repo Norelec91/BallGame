@@ -193,6 +193,10 @@ const MODULE_SLOT_LABELS = {
   cloaking: 'Cloaking',
 };
 
+// Slots whose output can be boosted by a live overvolt toggle (matches game.economy
+// OVERVOLTABLE_SLOTS: generator/battery are the power plant and cannot be overvolted).
+const OVERVOLTABLE_SLOTS = new Set(['weapon', 'shields', 'sensors', 'cloaking', 'engine', 'terraform']);
+
 register('ship', async (args) => {
   if (args?.inspect) {
     await renderInspectShip(args.inspect);
@@ -391,11 +395,12 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
       </div>
     </div>`;
   }
-  const repairCost = s.repair_cost ?? 0;
-  // Repair is only allowed while parked on one of your own planets (enforced server-side),
-  // so only surface the button there to avoid a button that errors out elsewhere.
+  // Repairs are allowed anywhere now; away from one of your own colonies they
+  // cost double (SHIP_REPAIR_AWAY_MULTIPLIER server-side). repair_cost from the
+  // server is the at-colony quote, so double it here when parked elsewhere.
   const atOwnPlanet = S.planets?.some(p => p.owner_id === S.player?.id && shipAtPlanet(s, p));
-  const repairBtn = repairCost > 0 && atOwnPlanet
+  const repairCost = (s.repair_cost ?? 0) * (atOwnPlanet ? 1 : 2);
+  const repairBtn = repairCost > 0
     ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px"${shipBalls < repairCost ? ' data-needs-load="1"' : ''}>${rtsIcon('repair')} ${_costOrLoad(repairCost, shipBalls)}</button>`
     : '';
   return `
@@ -462,15 +467,23 @@ function moduleRow(label, slot, item, s = null, stats = null, opts = {}) {
     </div>`;
   }
   const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
+  const canOvervolt = !opts.readOnly && OVERVOLTABLE_SLOTS.has(slot);
+  const isOvervolted = !!(s && s[`overvolt_${slot}`]);
+  const ovStrain = Math.max(0, Number(GAME.OVERVOLT_STRAIN_PER_BONUS || 0) * Number(item.bonus || 0));
+  const ovPct = Math.round(Number(GAME.OVERVOLT_OUTPUT_BONUS || 0) * 100);
+  const ovChip = isOvervolted ? `<span class="chip chip-overvolt" title="Overvolted">OVERVOLTED</span>` : '';
+  const overvoltBtn = canOvervolt
+    ? `<button class="btn btn-sm btn-icon module-overvolt${isOvervolted ? ' is-on' : ''}" data-overvolt-slot="${esc(slot)}" aria-pressed="${isOvervolted}" title="Overvolt: +${ovPct}% output for +${fmtNumber(ovStrain)}/s energy">OV</button>`
+    : '';
   const unequipBtn = opts.readOnly
     ? ''
     : `<button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button>`;
   return `<div class="module-card module-card-compact" data-module-slot="${esc(slot)}" role="button" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
-      <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}</span>
+      <span class="module-head-meta">${ovChip}${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}</span>
     </div>
-    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span>${unequipBtn}</div>
+    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><span class="module-btns">${overvoltBtn}${unequipBtn}</span></div>
   </div>`;
 }
 
@@ -726,10 +739,12 @@ function wireModuleButtons(container) {
   container.querySelectorAll('[data-module-slot]').forEach(card => {
     card.onclick = ev => {
       if (ev.target.closest('[data-unequip-slot]')) return;
+      if (ev.target.closest('[data-overvolt-slot]')) return;
       openModuleBonusModal(card.dataset.moduleSlot);
     };
     card.onkeydown = ev => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      if (ev.target.closest('[data-unequip-slot]') || ev.target.closest('[data-overvolt-slot]')) return;
       ev.preventDefault();
       openModuleBonusModal(card.dataset.moduleSlot);
     };
@@ -741,6 +756,16 @@ function wireModuleButtons(container) {
       closeModuleBonusModal();
       shipAction('POST', `/ships/${S.ship.id}/equip`, { slot: b.dataset.unequipSlot },
         r => `${r.item_name} unequipped`);
+    };
+  });
+
+  container.querySelectorAll('[data-overvolt-slot]').forEach(b => {
+    b.onclick = ev => {
+      ev.stopPropagation();
+      const slot = b.dataset.overvoltSlot;
+      const turnOn = !(S.ship && S.ship[`overvolt_${slot}`]);
+      shipAction('POST', `/ships/${S.ship.id}/overvolt`, { slot, on: turnOn },
+        () => `${MODULE_SLOT_LABELS[slot]} overvolt ${turnOn ? 'engaged' : 'disengaged'}`);
     };
   });
 }
