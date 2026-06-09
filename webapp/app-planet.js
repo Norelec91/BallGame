@@ -655,25 +655,19 @@ function wirePlanetInventoryCard() {
 }
 
 register('planet', async ({ planet } = {}) => {
-  const p = planet || S.currentPlanet;
+  const traveling = shipVisuallyTraveling(S.ship);
+  let p = planet || S.currentPlanet;
+
+  // Planet Detail selection rules:
+  // - docked/orbiting + no explicit selection: default to the planet under the ship;
+  // - travelling + no selection: show only the neutral empty state;
+  // - travelling + selected planet: keep showing that planet.
+  if (!p && !traveling) {
+    p = await getShipOrbitPlanet(S.ship);
+  }
+
   if (!p) {
-    const traveling = shipVisuallyTraveling(S.ship);
-    if (traveling) {
-      const label = shipDestLabel(S.ship);
-      const etaSecs = shipEtaSecs(S.ship);
-      main().innerHTML = `
-        <div class="section">
-          <div class="card-title secondary-title" style="margin-bottom:6px">SHIP IN TRANSIT</div>
-          ${etaRow(etaSecs)}
-        </div>`;
-      if (etaSecs > 0) startEtaTimer(S.ship.final_arrival_epoch_seconds || S.ship.arrival_epoch_seconds);
-      else {
-        const orbitPlanet = await refreshShipArrival();
-        if (S.route === 'planet') navigate('planet', { planet: orbitPlanet || S.currentPlanet });
-      }
-    } else {
-      main().innerHTML = '<div class="section text-muted">NO PLANET SELECTED</div>';
-    }
+    main().innerHTML = '<div class="section text-muted">NO PLANET SELECTED</div>';
     return;
   }
   S.currentPlanet = p;

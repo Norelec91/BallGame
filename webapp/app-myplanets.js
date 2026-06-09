@@ -99,7 +99,7 @@ function renderMyPlanetsRows(planets) {
     const isHere = S.ship && S.ship.arrival_epoch_seconds === 0 && S.ship.current_node_id === p.node_id;
     const productionColor = p.ball_color || 'red';
     const moveBtn = canMoveShipTo(p)
-      ? `<button class="btn btn-sm myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}<span>Move</span></button>`
+      ? `<button class="btn btn-sm myplanets-move-btn" data-move-planet-id="${p.id}" type="button" aria-label="Move ship to ${esc(p.name)}" title="Move ship here">${rtsIcon('ship')}<span>Move Here</span></button>`
       : `<span class="btn btn-sm myplanets-location-chip ${isHere ? 'is-here' : ''}" role="status">${isHere ? 'YOU ARE HERE' : 'No route'}</span>`;
     return `
       <article class="myplanets-card map-myplanets-row item-row-actionable"

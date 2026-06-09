@@ -3081,9 +3081,14 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
 /* Manage profile: aligned with regular in-game sections */
 .profile-screen{
   width:100%;
-  max-width:560px;
+  max-width:100%;
   margin:0 auto;
   padding:10px 8px 0;
+}
+@media(min-width:720px){
+  .profile-screen{
+    width:min(95%, 64rem);
+  }
 }
 .profile-section{
   margin:0 0 8px;
@@ -3112,7 +3117,7 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   text-overflow:ellipsis;
   white-space:nowrap;
   text-align:right;
-  text-transform:uppercase;
+  text-transform:none;
   color:var(--text-bright);
 }
 .profile-alert-slot{
@@ -3128,7 +3133,7 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   margin-bottom:9px;
 }
 .profile-form-group:last-of-type{
-  margin-bottom:0;
+  margin-bottom:8px;
 }
 .profile-form-group input{
   min-height:36px !important;
@@ -3205,14 +3210,15 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   transform:translateX(20px);
   background:linear-gradient(180deg,#ffd37c,#d69a2d 52%,#6f4312 53%);
 }
-.profile-action-section{
-  margin:0;
+.profile-actions-inline{
+  margin-top:0;
+  padding-top:0;
 }
-.profile-action-section .btn{
+.profile-actions-inline .btn{
   justify-content:center;
   min-height:36px !important;
 }
-.profile-action-section .rts-icon{
+.profile-actions-inline .rts-icon{
   width:13px;
   height:13px;
   margin-right:5px;
@@ -4280,3 +4286,16 @@ top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-
 }
 }
 
+
+/* Desktop content width: apply the Manage Profile adaptation to regular views.
+   Full-screen map surfaces keep their edge-to-edge layout via #map-screen exclusion. */
+@media(min-width:720px){
+  #main:not(:has(#map-screen)){
+    padding-left:max(0px, calc((100% - min(95%, 64rem)) / 2));
+    padding-right:max(0px, calc((100% - min(95%, 64rem)) / 2));
+  }
+  #main:not(:has(#map-screen)) .profile-screen{
+    width:100%;
+    max-width:100%;
+  }
+}

@@ -1455,6 +1455,7 @@ async function moveShipTo(dest) {
     S.ship.departure_epoch_seconds = result.departure_epoch_seconds;
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
     S.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
+    S.currentPlanet = null;
     _map.selected = null;
     drawMap();
     updateMapInfo(null);

@@ -9,17 +9,12 @@ register('profile', async () => {
       <section class="section profile-section">
         <div class="card-title profile-card-title">
           <span>Manage profile</span>
-          <span class="chip chip-accent">Account</span>
         </div>
 
         <div class="profile-account-block">
           <div class="row profile-account-row">
-            <span class="label">Name</span>
+            <span class="label">Username</span>
             <span class="value profile-name">${username}</span>
-          </div>
-          <div class="row profile-account-row">
-            <span class="label">Account</span>
-            <span class="value text-muted">Login credentials</span>
           </div>
         </div>
 
@@ -35,13 +30,12 @@ register('profile', async () => {
           <input type="password" id="profile-confirm-pw" autocomplete="new-password" placeholder="Repeat new password" maxlength="1024">
         </div>
 
-      </section>
-
-      <section class="section section-compact profile-action-section">
-        <button class="btn btn-primary btn-full" id="profile-save">
-          <svg class="rts-icon" aria-hidden="true"><use href="#rts-ok"></use></svg>
-          Save changes
-        </button>
+        <div class="profile-actions-inline">
+          <button class="btn btn-primary btn-full" id="profile-save">
+            <svg class="rts-icon" aria-hidden="true"><use href="#rts-ok"></use></svg>
+            Save changes
+          </button>
+        </div>
       </section>
     </div>
   `;
