@@ -3,7 +3,7 @@ import {
   main, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
   shipEtaSecs, shipDestLabel, startEtaTimer, refreshShipArrival,
   renderItemList, withBtn, withScreen, openAttackPreviewModal, openConquerPreviewModal,
-  openAttackResultModal, openConquerResultModal,
+  openAttackResultModal, openConquerResultModal, stanceButtonHtml, wireStanceButton,
   showTopAlert, BIO_TYPE_LABELS,
   syncShipTravelAnimation, onSSEEvent, ballColorSwatch, rtsIcon,
   getShipInventory, getPlanetInventory, getDetectedShips, wireInventoryItemMenus,
@@ -1249,6 +1249,7 @@ function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
       <div class="card-title secondary-title">CONQUER</div>
       <div class="text-muted" style="margin-bottom:8px">${esc(conquerHint)}</div>
       <button class="btn btn-danger btn-full" id="conquer-btn" type="button" ${conquerDisabled}>${rtsIcon('attack')} Conquer</button>
+      ${stanceButtonHtml('planet-stance-btn', 'planet-stance-label')}
     </div>` : ''}
     <div class="section">
       <div class="card-title secondary-title">BIOLOGY</div>
@@ -1259,6 +1260,7 @@ function renderEnemyPlanetDetail(p, canAct, shipItems = []) {
   if (canAct) {
     const conquerBtn = el('conquer-btn');
     if (conquerBtn && !p.is_capital) conquerBtn.onclick = () => doConquer(p);
+    wireStanceButton('planet-stance-btn', 'planet-stance-label');
     wireTerraformButtons(p);
     wireBioButtons(p);
   }

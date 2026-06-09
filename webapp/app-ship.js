@@ -7,7 +7,7 @@ import {
   wireInventoryItemMenus,
   getShipOrbitPlanet, navigate, onSSEEvent, updateTopbarShipStats, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
-  openAttackPreviewModal, openAttackResultModal, STANCE_LABELS,
+  openAttackPreviewModal, openAttackResultModal, stanceButtonHtml, wireStanceButton,
   refreshMissionObjective,
   fmtNumber,
   onboardingIsComplete,
@@ -272,7 +272,7 @@ async function renderInspectShip(inspect) {
       <div class="section">
         <div class="card-title secondary-title">ATTACK</div>
         <button class="btn btn-danger btn-full" id="attack-btn" type="button">${rtsIcon('attack')} Attack</button>
-        <button class="btn btn-ghost stance-btn" id="ship-stance-btn" type="button" data-stance="${S.ship?.stance || 'neutral'}" title="Set combat stance" style="margin-top:8px">STANCE: <strong id="ship-stance-label">${STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral'}</strong></button>
+        ${stanceButtonHtml('ship-stance-btn', 'ship-stance-label')}
       </div>
 
       <div class="section" id="ship-modules">
@@ -283,7 +283,7 @@ async function renderInspectShip(inspect) {
 
     const attackBtn = el('attack-btn');
     if (attackBtn) attackBtn.onclick = () => doInspectAttack(s, inspect.myShipId);
-    wireShipStanceButton();
+    wireStanceButton('ship-stance-btn', 'ship-stance-label');
     // Only the module info modal is interactive here; no unequip buttons are rendered in
     // read-only mode, so wireModuleButtons wires nothing destructive.
     const modulesEl = el('ship-modules');
@@ -309,44 +309,6 @@ async function doInspectAttack(target, myShipId) {
       openAttackResultModal(r, target.name || 'target');
     });
   });
-}
-
-// Combat stance toggle for the recon view's ATTACK section: it cycles the player's OWN ship
-// stance, which is also what doInspectAttack sends, so the toggle and the attack stay in sync.
-const SHIP_STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
-
-function nextShipStance(current) {
-  const idx = SHIP_STANCE_ORDER.indexOf(current || 'neutral');
-  return SHIP_STANCE_ORDER[(idx + 1) % SHIP_STANCE_ORDER.length];
-}
-
-function refreshShipStanceLabel() {
-  const stance = S.ship?.stance || 'neutral';
-  const lbl = el('ship-stance-label');
-  const btn = el('ship-stance-btn');
-  if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
-  if (btn) {
-    btn.dataset.stance = stance;
-    btn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
-  }
-}
-
-function wireShipStanceButton() {
-  const stanceBtn = el('ship-stance-btn');
-  if (!stanceBtn) return;
-  refreshShipStanceLabel();
-  stanceBtn.onclick = () => {
-    if (!S.ship?.id) {
-      showTopAlert('err', 'No active ship');
-      return;
-    }
-    withBtn(stanceBtn, async () => {
-      const nextStance = nextShipStance(S.ship.stance);
-      await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: nextStance });
-      S.ship.stance = nextStance;
-      refreshShipStanceLabel();
-    });
-  };
 }
 
 function applyShipSSEUpdate() {
@@ -408,9 +370,11 @@ function renderPrimarySystems(s, shipBalls = 0, prodRate = 1, opts = {}) {
   const upgradeBtn = (!readOnly && s.upgrade_cost != null)
     ? `<button class="btn btn-ghost btn-full" id="ship-upgrade"${shipBalls < s.upgrade_cost ? ' data-needs-load="1"' : ''}>${rtsIcon('upgrade')} Upgrade ${_costOrLoad(s.upgrade_cost, shipBalls)}</button>`
     : '';
+  const stanceBtn = readOnly ? '' : stanceButtonHtml('own-ship-stance-btn', 'own-ship-stance-label', 'margin-top:8px');
   return `
     ${renderShipVitals(s, holdUsed, shipBalls, prodRate, opts)}
     ${upgradeBtn}
+    ${stanceBtn}
   `;
 }
 
@@ -629,6 +593,8 @@ function moduleIcon(slot) {
 }
 
 function wirePrimarySystems() {
+  wireStanceButton('own-ship-stance-btn', 'own-ship-stance-label');
+
   const upgradeBtn = el('ship-upgrade');
   if (upgradeBtn) {
     upgradeBtn.onclick = upgradeBtn.dataset.needsLoad

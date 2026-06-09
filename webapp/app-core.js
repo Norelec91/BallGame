@@ -720,6 +720,48 @@ const STANCE_LABELS = {
   defensive:  'Defensive',
   evasive:    'Evasive',
 };
+
+const STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
+
+function nextStance(current) {
+  const idx = STANCE_ORDER.indexOf(current || 'neutral');
+  return STANCE_ORDER[(idx + 1) % STANCE_ORDER.length];
+}
+
+// Combat-stance toggle for the player's OWN ship, shared by the ship recon view's ATTACK
+// section and the planet detail's CONQUER section. `id`/`labelId` must be unique within the
+// rendered view; the button reuses the .stance-btn styling (per-stance colored borders).
+function stanceButtonHtml(id, labelId, extraStyle = 'margin-top:8px') {
+  const stance = S.ship?.stance || 'neutral';
+  const style = extraStyle ? ` style="${extraStyle}"` : '';
+  return `<button class="btn btn-ghost stance-btn" id="${id}" type="button" data-stance="${stance}" title="Set combat stance"${style}>STANCE: <strong id="${labelId}">${STANCE_LABELS[stance] || 'Neutral'}</strong></button>`;
+}
+
+function wireStanceButton(id, labelId) {
+  const stanceBtn = el(id);
+  if (!stanceBtn) return;
+  const refresh = () => {
+    const stance = S.ship?.stance || 'neutral';
+    const lbl = el(labelId);
+    if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
+    stanceBtn.dataset.stance = stance;
+    stanceBtn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
+  };
+  refresh();
+  stanceBtn.onclick = () => {
+    if (!S.ship?.id) {
+      showTopAlert('err', 'No active ship');
+      return;
+    }
+    withBtn(stanceBtn, async () => {
+      const next = nextStance(S.ship.stance);
+      await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: next });
+      S.ship.stance = next;
+      refresh();
+    });
+  };
+}
+
 // Garrison HP scales with planet level (1000 * level) plus a base home-turf bonus
 // of one level's worth; attack/defense get +GARRISON_ATK_DEF_BONUS. A level L planet
 // defends with HP 1000 * (L + 1) and attack/defense L + 1.
@@ -3333,6 +3375,6 @@ export {
   GAME, loadGameConfig, PLAYER_COLORS,
   rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
-  STANCE_LABELS,
+  STANCE_LABELS, stanceButtonHtml, wireStanceButton,
   onboardingIsComplete,
 };
