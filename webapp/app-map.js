@@ -1411,7 +1411,7 @@ function updateMapInfo(item) {
 
 // Render the bottom panel for a tapped ship, reusing the planet box's markup/classes. Own ship
 // gets a link to its detail screen; an identified foreign ship gets read-only detail, message,
-// and commander-profile actions; an unidentified contact shows minimal intel with no actions.
+// and player-profile actions; an unidentified contact shows minimal intel with no actions.
 function renderShipContext(item, info, addBtn) {
   const { __shipKind: kind, ship } = item;
 
@@ -1459,7 +1459,7 @@ function renderShipContext(item, info, addBtn) {
     inspect: { shipId: ship.id, myShipId: S.ship?.id, ownerName, shipName, returnTo: 'map' },
   }));
   addBtn('btn-ghost', `${rtsIcon('msg')} Message`, () => openDmModal(ship.owner_id, shipName));
-  addBtn('btn-ghost', `${rtsIcon('edit')} Commander profile`, () => navigate('player-profile', {
+  addBtn('btn-ghost', `${rtsIcon('edit')} Profile`, () => navigate('player-profile', {
     player_id: ship.owner_id,
     username: ownerName || undefined,
     returnTo: 'map',

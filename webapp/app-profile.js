@@ -2,7 +2,7 @@ import { S, api, errorMessage, el, esc, alert_, saveAuth, register, main } from 
 
 // Screen: Manage Profile
 register('profile', async () => {
-  const username = esc(S.player?.username || 'Commander');
+  const username = esc(S.player?.username || 'Player');
 
   main().innerHTML = `
     <div class="profile-screen">
@@ -14,7 +14,7 @@ register('profile', async () => {
 
         <div class="profile-account-block">
           <div class="row profile-account-row">
-            <span class="label">Commander</span>
+            <span class="label">Name</span>
             <span class="value profile-name">${username}</span>
           </div>
           <div class="row profile-account-row">

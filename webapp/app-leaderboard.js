@@ -158,7 +158,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
   const isMe = S.player && player_id === S.player.id;
   // Fall back to the fetched username when the caller couldn't supply one (e.g. opening a
   // profile from a map ship marker, which only carries the ship name, not the owner's).
-  const displayName = username || playerData?.username || 'Commander';
+  const displayName = username || playerData?.username || 'Player';
   const capital = planets.find(p => p.is_capital);
   const ascension = playerData?.ascension ?? (isMe ? S.player?.ascension : null);
   const doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? S.player?.doronzo_planets_conquered : null);

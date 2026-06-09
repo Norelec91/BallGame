@@ -1,7 +1,7 @@
 import {
   S, api, errorMessage, register, el, main, withScreen, withBtn, showTopAlert, alert_,
   loadShip, getShipInventory, getReconShip, getPlanetInventory, renderItemList,
-  shipVisuallyTraveling, shipEtaSecs, shipDestName, esc, row, etaRow,
+  shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, esc, row, etaRow,
   startEtaTimer,
   GAME,
   wireInventoryItemMenus,
