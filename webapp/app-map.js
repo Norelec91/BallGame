@@ -60,6 +60,13 @@ function blocksOnboardingReturnToCapital(item) {
   );
 }
 
+// Select a tapped ship marker. Wraps the ship in a selection object carrying its node id so the
+// shared centering/redraw path (and updateMapInfo's ship branch) can reuse the planet/node flow.
+function selectMapShip(ship, kind) {
+  if (!ship) { selectMapItem(null); return; }
+  selectMapItem({ __shipKind: kind, ship, node_id: ship.current_node_id ?? null });
+}
+
 function selectMapItem(item) {
   _map.selected = item || null;
   updateMapInfo(_map.selected);
@@ -246,6 +253,16 @@ register('map', async () => {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
+
+    // Ships sit on top of nodes and are the more specific target, so test them first using the
+    // marker positions recorded during the last frame (which follow orbit/travel motion).
+    let shipHit = null, shipBest = Infinity;
+    for (const h of _map.shipHits) {
+      const d = Math.hypot(mx - h.x, my - h.y);
+      if (d < h.r && d < shipBest) { shipHit = h; shipBest = d; }
+    }
+    if (shipHit) { selectMapShip(shipHit.ship, shipHit.kind); return; }
+
     let hit = null;
     if (_map.proj) {
       let bestDist = Infinity;
@@ -704,6 +721,9 @@ const _map = {
   dragStart: null,
   pointers: {},
   pinchDist: null,
+  // Screen-space hit regions for ship markers, rebuilt every drawMap so tapping a ship picks
+  // the marker the user actually sees (positions track orbit/travel motion). Tested before nodes.
+  shipHits: [],
   targetOffset: { x: 0, y: 0 },
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
@@ -918,6 +938,7 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
       const my = oy + (dy - oy) * frac;
       drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
       drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
+      _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'visible', ship: m });
     } else {
       // Orbiting/stationary: circle the node like our own ship does. A per-id phase offset
       // spreads co-orbiting ships around the node instead of stacking them.
@@ -928,6 +949,7 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
       const my = py + Math.sin(angle) * r;
       drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal, color);
       drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
+      _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'visible', ship: m });
     }
   }
 }
@@ -1020,6 +1042,8 @@ function drawMap() {
     // Keep the name glued just below the orbiting marker so it travels around with the ship
     // (upright, not tilted, so it stays readable).
     drawShipNameLabel(ctx, mx, my + 10, name, pal);
+    // drawOrbit is only used for our own ship, so record it as a tappable 'own' hit.
+    _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'own', ship: S.ship });
   };
 
   const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false, color = null) => {
@@ -1118,6 +1142,9 @@ function drawMap() {
     ctx.restore();
   }
 
+  // Rebuilt fresh each frame: ship markers register their screen positions here for tap hit-testing.
+  _map.shipHits = [];
+
   // Other players' detectable ships (orbiting or travelling), drawn before our own ship so it
   // stays on top. Only the markers are shown — never their routes.
   drawVisibleShips(ctx, pal, nodeCoords, projectCanvas);
@@ -1182,6 +1209,7 @@ function drawMap() {
     const sy = oy + (dy - oy) * frac;
     drawShipMarker(ctx, sx, sy, Math.atan2(dy - oy, dx - ox), 7, pal);
     drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
+    _map.shipHits.push({ x: sx, y: sy, r: 14, kind: 'own', ship: S.ship });
   } else if (shipVisuallyArrived(S.ship)) {
     // Draw the orbiting ship LAST so it sits on top of the planets and is never occluded by a
     // later-drawn neighbor. Use the ship's current node position (the full topology has it).
@@ -1196,6 +1224,7 @@ function drawMap() {
       const [dx, dy] = projectCanvas(S.ship.dest_x ?? S.ship.x + 1, S.ship.dest_y ?? S.ship.y, S.ship.dest_z ?? S.ship.z ?? 0);
       drawShipMarker(ctx, sx, sy, Math.atan2(dy - sy, dx - sx), 7, pal);
       drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
+      _map.shipHits.push({ x: sx, y: sy, r: 14, kind: 'own', ship: S.ship });
     }
   }
   updateMapOnboardingTarget();
@@ -1268,6 +1297,17 @@ function updateMapInfo(item) {
     b.onclick = fn;
     actions.appendChild(b);
   };
+
+  if (item.__shipKind) {
+    // A ship selection isn't a node target, so clear any node marker / route preview left by a
+    // prior planet pick.
+    if (panel) delete panel.dataset.selectedNodeId;
+    _map.path = [];
+    renderShipContext(item, info, addBtn);
+    updateMapOnboardingTarget();
+    document.dispatchEvent(new CustomEvent('map:rendered'));
+    return;
+  }
 
   const isPlanet = item.node_id !== undefined;
   const nodeId = isPlanet ? item.node_id : item.id;
@@ -1342,6 +1382,63 @@ function updateMapInfo(item) {
   }
   updateMapOnboardingTarget();
   document.dispatchEvent(new CustomEvent('map:rendered'));
+}
+
+// Render the bottom panel for a tapped ship, reusing the planet box's markup/classes. Own ship
+// gets a link to its detail screen; an identified foreign ship gets read-only detail, message,
+// and commander-profile actions; an unidentified contact shows minimal intel with no actions.
+function renderShipContext(item, info, addBtn) {
+  const { __shipKind: kind, ship } = item;
+
+  if (kind === 'own') {
+    const traveling = shipVisuallyTraveling(S.ship);
+    info.innerHTML = `
+      <div class="row">
+        <span class="entity-name">${rtsIcon('ship')} ${esc(ship.name || 'Your ship')}</span>
+        <span class="chip chip-accent">Your ship</span>
+      </div>
+      ${row('Status', traveling ? `In transit · ${esc(eta(Math.max(0, shipEtaSecs(S.ship))))}` : 'Docked')}
+    `;
+    addBtn('btn-primary', `${rtsIcon('ship')} Ship detail`, () => navigate('ship'));
+    return;
+  }
+
+  // Foreign ship marker. 'contact'-tier blips carry no identity, so there's nothing to act on.
+  const identified = ship.tier === 'intel' && ship.owner_id != null;
+  if (!identified) {
+    info.innerHTML = `
+      <div class="row">
+        <span class="entity-name">${rtsIcon('ship')} Unidentified contact</span>
+        <span class="chip">contact</span>
+      </div>
+      ${row('Intel', 'Out of identification range')}
+    `;
+    return;
+  }
+
+  const shipName = ship.name || 'Unknown ship';
+  // Best-effort owner name from the sensor list if it's loaded (markers don't carry it); the
+  // profile and recon screens resolve the real name themselves when it's missing here.
+  const known = (S.mapDetectedShips || []).find(e => String(e.ship?.owner_id) === String(ship.owner_id));
+  const ownerName = known ? ownerLabel(known.ship) : null;
+
+  info.innerHTML = `
+    <div class="row">
+      <span class="entity-name">${rtsIcon('ship')} ${esc(shipName)}</span>
+      <span class="chip chip-accent">Contact</span>
+    </div>
+    ${ownerName ? row('Owner', esc(ownerName)) : ''}
+  `;
+
+  addBtn('btn-primary', `${rtsIcon('ship')} Ship detail`, () => navigate('ship', {
+    inspect: { shipId: ship.id, myShipId: S.ship?.id, ownerName, shipName, returnTo: 'map' },
+  }));
+  addBtn('btn-ghost', `${rtsIcon('msg')} Message`, () => openDmModal(ship.owner_id, shipName));
+  addBtn('btn-ghost', `${rtsIcon('edit')} Commander profile`, () => navigate('player-profile', {
+    player_id: ship.owner_id,
+    username: ownerName || undefined,
+    returnTo: 'map',
+  }));
 }
 
 async function moveShipTo(dest) {

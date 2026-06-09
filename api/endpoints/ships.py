@@ -23,6 +23,7 @@ from api.services.ship_service import (
     get_ships_by_owner,
     get_all_ships,
     get_visible_ship_markers,
+    get_recon_ship,
     create_ship,
     update_ship,
     delete_ship,
@@ -102,6 +103,24 @@ def read_detected_ships(
         for target, tier in ships_in_orbit_with_tier(db, ship)
     ]
     return DetectedShipListResponse(ships=detected, count=len(detected))
+
+
+@router.get("/{ship_id}/recon/{target_ship_id}", response_model=ShipResponse)
+def read_recon_ship(
+    ship_id: int,
+    target_ship_id: int,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    """Read-only detail for another player's ship, gated on the observer being able to
+    identify it ('intel' tier) on sensors. Mirrors the chat endpoint's auth: ship_id must be
+    the caller's own ship."""
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    _require_ship_view(ship, current_player)
+    target = get_recon_ship(db, ship, target_ship_id)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ship not in sensor range")
+    return target
 
 
 @router.get("/{ship_id}", response_model=ShipResponse)

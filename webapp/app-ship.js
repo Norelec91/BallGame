@@ -1,6 +1,6 @@
 import {
-  S, api, errorMessage, register, el, main, withScreen, withBtn, showTopAlert,
-  loadShip, getShipInventory, getPlanetInventory, renderItemList,
+  S, api, errorMessage, register, el, main, withScreen, withBtn, showTopAlert, alert_,
+  loadShip, getShipInventory, getReconShip, getPlanetInventory, renderItemList,
   shipVisuallyTraveling, shipEtaSecs, shipDestName, esc, row, etaRow,
   startEtaTimer,
   GAME,
@@ -39,6 +39,9 @@ function _costOrLoad(n, have, color = 'red') {
 
 let _vitalsTimer = null;
 let _energyWaitRefreshQueued = false;
+// Set while viewing another player's ship read-only (recon). Owner-only controls and the
+// live SSE re-render are suppressed so the foreign ship isn't overwritten with our own.
+let _inspectShip = null;
 
 function _stopVitalsTimer() {
   if (_vitalsTimer) { clearInterval(_vitalsTimer); _vitalsTimer = null; }
@@ -189,8 +192,13 @@ const MODULE_SLOT_LABELS = {
   cloaking: 'Cloaking',
 };
 
-register('ship', async () => {
+register('ship', async (args) => {
+  if (args?.inspect) {
+    await renderInspectShip(args.inspect);
+    return;
+  }
   await withScreen(async () => {
+    _inspectShip = null;
     await loadShip();
 
     if (!S.ship) {
@@ -236,6 +244,54 @@ register('ship', async () => {
   });
 });
 
+// Read-only inspection of another player's ship, reached by tapping it on the map. Reuses the
+// owner ship-view renderers in read-only mode (no rename/upgrade/repair/unequip/cargo); only the
+// module info modal stays interactive. inspect = { shipId, myShipId, ownerName, shipName, returnTo }.
+async function renderInspectShip(inspect) {
+  await withScreen(async () => {
+    _inspectShip = null;
+    let ship;
+    try {
+      ship = await getReconShip(inspect.myShipId, inspect.shipId);
+    } catch (e) {
+      main().innerHTML = `<div class="section">${alert_('err', errorMessage(e, 'This ship is no longer in sensor range.'))}
+        <button class="btn btn-ghost btn-full back-to-btn" id="inspect-back" style="margin-top:12px">Back</button></div>`;
+      const back = el('inspect-back');
+      // 'ship' is a tab route, so navigating here wiped navHistory — return explicitly.
+      if (back) back.onclick = () => navigate(inspect.returnTo || 'map');
+      return;
+    }
+    _inspectShip = ship;
+    const s = ship;
+    const ownerName = ship.owner?.username || inspect.ownerName || inspect.shipName || 'Unknown';
+    const opts = { readOnly: true, ownerName };
+
+    main().innerHTML = `
+      <div class="section" id="ship-command">
+        ${renderShipCommand(s, 0, null, opts)}
+        ${renderPrimarySystems(s, 0, 1, opts)}
+      </div>
+
+      <div class="section" id="ship-modules">
+        <div class="card-title secondary-title">INSTALLED MODULES</div>
+        ${renderShipModules(s, opts)}
+      </div>
+
+      <div class="section">
+        <button class="btn btn-ghost btn-full back-to-btn" id="inspect-back">Back</button>
+      </div>
+    `;
+
+    const back = el('inspect-back');
+    // 'ship' is a tab route, so navigating here wiped navHistory — return explicitly.
+    if (back) back.onclick = () => navigate(inspect.returnTo || 'map');
+    // Only the module info modal is interactive here; no unequip buttons are rendered in
+    // read-only mode, so wireModuleButtons wires nothing destructive.
+    const modulesEl = el('ship-modules');
+    if (modulesEl) wireModuleButtons(modulesEl);
+  });
+}
+
 function applyShipSSEUpdate() {
   const s = S.ship;
   const commandEl = el('ship-command');
@@ -268,37 +324,52 @@ async function applyShipActionUpdate() {
   }
 }
 
-function renderShipCommand(s, holdUsed, orbitPlanet) {
+function renderShipCommand(s, holdUsed, orbitPlanet, opts = {}) {
+  const readOnly = !!opts.readOnly;
   const traveling = shipVisuallyTraveling(s);
   const etaSecs = traveling ? shipEtaSecs(s) : 0;
   const destLabel = shipDestName(s) || 'Unclaimed planet';
+  const nameCell = readOnly
+    ? `<span class="entity-name ship-title-inline"><span class="ship-title-name">${esc(s.name)}</span></span>`
+    : `<span class="entity-name ship-title-inline"><span class="ship-title-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span></span>`;
   return `
     <div class="row">
-      <span class="entity-name ship-title-inline"><span class="ship-title-name"><span id="ship-name-label">${esc(s.name)}</span><button id="ship-rename-pencil" class="btn btn-ghost btn-icon icon-button" title="Rename">${rtsIcon('edit')}</button></span></span>
+      ${nameCell}
       <span class="chip chip-accent level-chip">Level ${fmtNumber(s.level)}</span>
     </div>
-    ${row('Owner', S.player.username)}
-    ${traveling ? `
-      ${row('Destination', destLabel)}
-      ${etaRow(etaSecs)}
-    ` : ''}
+    ${row('Owner', readOnly ? esc(opts.ownerName || 'Unknown') : S.player.username)}
+    ${readOnly
+      ? row('Status', traveling ? 'In transit' : 'Docked')
+      : (traveling ? `${row('Destination', destLabel)}${etaRow(etaSecs)}` : '')}
   `;
 }
 
-function renderPrimarySystems(s, shipBalls = 0, prodRate = 1) {
+function renderPrimarySystems(s, shipBalls = 0, prodRate = 1, opts = {}) {
+  const readOnly = !!opts.readOnly;
   const holdUsed = S.shipHoldUsed ?? 0;
   // upgrade_cost is server-computed (null at max level); no button when maxed.
-  const upgradeBtn = s.upgrade_cost != null
+  const upgradeBtn = (!readOnly && s.upgrade_cost != null)
     ? `<button class="btn btn-ghost btn-full" id="ship-upgrade"${shipBalls < s.upgrade_cost ? ' data-needs-load="1"' : ''}>${rtsIcon('upgrade')} Upgrade ${_costOrLoad(s.upgrade_cost, shipBalls)}</button>`
     : '';
   return `
-    ${renderShipVitals(s, holdUsed, shipBalls, prodRate)}
+    ${renderShipVitals(s, holdUsed, shipBalls, prodRate, opts)}
     ${upgradeBtn}
   `;
 }
 
-function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
+function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
   const v = shipVitalsDiagnostics(s, holdUsed);
+  if (opts.readOnly) {
+    // Sensor-level intel: hull only. Energy and cargo are not revealed for foreign ships.
+    return `
+    <div class="vitals-steps">
+      <div class="vitals-step is-${v.hullTone}">
+        <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
+        <div class="bio-health-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
+        <div class="bio-health-meter"><span style="width:${v.hpPct}%"></span></div>
+      </div>
+    </div>`;
+  }
   const repairCost = s.repair_cost ?? 0;
   const repairBtn = repairCost > 0
     ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px"${shipBalls < repairCost ? ' data-needs-load="1"' : ''}>${rtsIcon('repair')} ${_costOrLoad(repairCost, shipBalls)}</button>`
@@ -328,10 +399,10 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1) {
     </div>`;
 }
 
-function renderShipModules(s) {
+function renderShipModules(s, opts = {}) {
   const stats = shipModuleDiagnostics(s);
   const modules = MODULE_SLOT_ORDER.map(slot => [MODULE_SLOT_LABELS[slot], slot, s[slot]]);
-  return `<div class="module-grid">${modules.map(([label, slot, item]) => moduleRow(label, slot, item, s, stats)).join('')}</div>`;
+  return `<div class="module-grid">${modules.map(([label, slot, item]) => moduleRow(label, slot, item, s, stats, opts)).join('')}</div>`;
 }
 
 
@@ -355,7 +426,7 @@ function moduleDisplayName(item) {
 }
 
 
-function moduleRow(label, slot, item, s = null, stats = null) {
+function moduleRow(label, slot, item, s = null, stats = null, opts = {}) {
   const icon = moduleIcon(slot);
   const powerChip = (s && stats) ? moduleStatusChip(slot, item, s, stats) : '';
   if (!item) {
@@ -367,12 +438,15 @@ function moduleRow(label, slot, item, s = null, stats = null) {
     </div>`;
   }
   const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
+  const unequipBtn = opts.readOnly
+    ? ''
+    : `<button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button>`;
   return `<div class="module-card module-card-compact" data-module-slot="${esc(slot)}" role="button" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
       <span class="module-head-meta">${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}</span>
     </div>
-    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button></div>
+    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span>${unequipBtn}</div>
   </div>`;
 }
 
@@ -450,7 +524,7 @@ function ensureModuleBonusModal() {
 function openModuleBonusModal(slot) {
   // Module detail info is suppressed during the scripted onboarding to keep focus on the beats.
   if (!onboardingIsComplete()) return;
-  const s = S.ship;
+  const s = _inspectShip || S.ship;
   const item = s?.[slot];
   if (!s || !item) return;
 
@@ -743,7 +817,7 @@ async function shipAction(method, path, body, messageFn) {
 onSSEEvent('ship', () => {
   // Hold/ball quantities aren't carried in the ship SSE payload, so refetch the hold
   // and orbit-planet inventory (tick mining, load/unload) rather than re-render cache.
-  if (S.route === 'ship' && S.ship?.id) applyShipActionUpdate().catch(() => {});
+  if (S.route === 'ship' && S.ship?.id && !_inspectShip) applyShipActionUpdate().catch(() => {});
 });
 
 onSSEEvent('foreign_ship', () => {});

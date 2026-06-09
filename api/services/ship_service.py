@@ -96,3 +96,14 @@ def get_visible_ship_markers(db: Session, player) -> List[MapShipMarker]:
             paused_epoch_seconds=ship.paused_epoch_seconds,
         ))
     return markers
+
+
+def get_recon_ship(db: Session, observer_ship: Ship, target_ship_id: int) -> Optional[Ship]:
+    """Full detail for another player's ship, but only when the observer can identify it
+    ('intel' tier) on its sensors. Returns None when the target is out of range or only a
+    'contact'-tier blip. The returned ship is eager-loaded/refreshed like get_ship_by_id so
+    its modules and owner serialize for the read-only inspection view."""
+    for ship, tier in visible_ships_for_player(db, observer_ship):
+        if ship.id == target_ship_id and tier == "intel":
+            return get_ship_by_id(db, target_ship_id)
+    return None

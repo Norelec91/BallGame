@@ -3273,6 +3273,13 @@ async function getVisibleShips() {
   return safeFetch('/ships/visible', 'ships');
 }
 
+// Read-only detail for another player's ship, gated server-side on sensor identification
+// ('intel' tier). Returns the full ShipResponse (modules + owner, no cargo) for the inspection
+// view, or throws if the target is out of range. myShipId is the observer's own ship.
+async function getReconShip(myShipId, targetShipId) {
+  return api('GET', `/ships/${myShipId}/recon/${targetShipId}`);
+}
+
 // The galaxy has no coordinates: a ship's position is the layout position of its
 // current node, and its destination the layout position of its destination node
 // (S.nodeCoords is the map layout, keyed by node id). Distinct nodes get distinct
@@ -3317,7 +3324,7 @@ export {
   refreshMissionObjective,
   openTransfer, closeTransfer, confirmTransfer,
   afterLogin, loadShip, getShipOrbitPlanet, safeFetch,
-  getShipInventory, getPlanetInventory, renderItemList, getDetectedShips, getVisibleShips,
+  getShipInventory, getPlanetInventory, renderItemList, getDetectedShips, getVisibleShips, getReconShip,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
   openAttackResultModal, openConquerResultModal, openOnboardingCompleteModal,
   syncShipTravelAnimation, onSSEEvent, updateTopbarShipStats,

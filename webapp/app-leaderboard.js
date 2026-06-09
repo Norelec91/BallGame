@@ -156,6 +156,9 @@ register('player-profile', async ({ player_id, username } = {}) => {
   } catch { /* ascension optional */ }
 
   const isMe = S.player && player_id === S.player.id;
+  // Fall back to the fetched username when the caller couldn't supply one (e.g. opening a
+  // profile from a map ship marker, which only carries the ship name, not the owner's).
+  const displayName = username || playerData?.username || 'Commander';
   const capital = planets.find(p => p.is_capital);
   const ascension = playerData?.ascension ?? (isMe ? S.player?.ascension : null);
   const doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? S.player?.doronzo_planets_conquered : null);
@@ -169,7 +172,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
   main().innerHTML = `
     <div class="section">
       <div class="card-title" style="margin-bottom:12px">
-        ${esc(username)}${isMe ? ' <span class="text-self-sm">(you)</span>' : ''}
+        ${esc(displayName)}${isMe ? ' <span class="text-self-sm">(you)</span>' : ''}
       </div>
       ${row('Planets', fmtNumber(planets.length))}
       ${capital ? row('Capital', esc(capital.name)) : ''}
