@@ -515,6 +515,9 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
+    planet = orbit_planet(db, ship)
+    if planet is None or planet.owner_id != ship.owner_id:
+        raise HTTPException(status_code=400, detail="Ship must be at one of your planets to repair")
     if ship.hp >= ship.hull:
         raise HTTPException(status_code=400, detail="Ship is already at full HP")
 

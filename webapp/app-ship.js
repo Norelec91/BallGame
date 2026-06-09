@@ -371,7 +371,10 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
     </div>`;
   }
   const repairCost = s.repair_cost ?? 0;
-  const repairBtn = repairCost > 0
+  // Repair is only allowed while parked on one of your own planets (enforced server-side),
+  // so only surface the button there to avoid a button that errors out elsewhere.
+  const atOwnPlanet = S.planets?.some(p => p.owner_id === S.player?.id && shipAtPlanet(s, p));
+  const repairBtn = repairCost > 0 && atOwnPlanet
     ? `<button class="btn btn-ghost btn-sm repair-action-btn" id="ship-repair" style="margin-top:6px"${shipBalls < repairCost ? ' data-needs-load="1"' : ''}>${rtsIcon('repair')} ${_costOrLoad(repairCost, shipBalls)}</button>`
     : '';
   return `

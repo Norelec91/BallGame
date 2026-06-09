@@ -913,6 +913,18 @@ function drawShipNameLabel(ctx, px, py, name, pal, color = null) {
   ctx.restore();
 }
 
+// Selection ring around a tapped ship marker, matching the planet selection ring (player color,
+// 2px). Drawn at the marker's live position so it tracks the ship as it orbits/travels.
+function drawShipSelectionRing(ctx, x, y, pal) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.strokeStyle = S.player ? playerColor(S.player.id) : pal.accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
 // Draw markers for other players' detectable ships. 'intel' ships use their owner's color;
 // 'contact' ships are anonymous neutral blips. Travelling ships interpolate along their current
 // hop from the server's epochs (no route line is drawn).
@@ -1029,7 +1041,9 @@ function drawMap() {
   }
 
   const pathNodeSet = new Set(_map.path.length > 1 ? _map.path : []);
-  const selectedNodeId = _map.selected ? (_map.selected.node_id ?? _map.selected.id) : null;
+  // A selected ship highlights the ship marker itself (ring drawn below), never the planet/node
+  // it sits on, so node selection is suppressed for ship selections.
+  const selectedNodeId = (_map.selected && !_map.selected.__shipKind) ? (_map.selected.node_id ?? _map.selected.id) : null;
   // The route preview and its on-path highlights use the player's own color (the animated travel
   // route already does), so the route reads as "yours" and the accent hue stays free for players.
   const routeColor = S.player ? playerColor(S.player.id) : pal.accent;
@@ -1227,6 +1241,17 @@ function drawMap() {
       _map.shipHits.push({ x: sx, y: sy, r: 14, kind: 'own', ship: S.ship });
     }
   }
+
+  // Ring the selected ship's marker (all ships are drawn by now, so shipHits holds final
+  // positions). Matched by kind for our own ship, by id for a foreign one.
+  if (_map.selected?.__shipKind) {
+    const sel = _map.selected;
+    const hit = _map.shipHits.find(h => sel.__shipKind === 'own'
+      ? h.kind === 'own'
+      : (h.kind === 'visible' && h.ship?.id === sel.ship?.id));
+    if (hit) drawShipSelectionRing(ctx, hit.x, hit.y, pal);
+  }
+
   updateMapOnboardingTarget();
 }
 
