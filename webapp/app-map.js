@@ -1424,7 +1424,7 @@ function renderShipContext(item, info, addBtn) {
       </div>
       ${row('Status', traveling ? `In transit · ${esc(eta(Math.max(0, shipEtaSecs(S.ship))))}` : 'Docked')}
     `;
-    addBtn('btn-primary', `${rtsIcon('ship')} Ship detail`, () => navigate('ship'));
+    addBtn('btn-ghost', `${rtsIcon('ship')} Ship detail`, () => navigate('ship'));
     return;
   }
 
