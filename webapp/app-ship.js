@@ -7,6 +7,7 @@ import {
   wireInventoryItemMenus,
   getShipOrbitPlanet, navigate, onSSEEvent, updateTopbarShipStats, rtsIcon, ballColorSwatch,
   ballQty, ballEtaToAfford,
+  openAttackPreviewModal, openAttackResultModal, STANCE_LABELS,
   refreshMissionObjective,
   fmtNumber,
   onboardingIsComplete,
@@ -254,11 +255,7 @@ async function renderInspectShip(inspect) {
     try {
       ship = await getReconShip(inspect.myShipId, inspect.shipId);
     } catch (e) {
-      main().innerHTML = `<div class="section">${alert_('err', errorMessage(e, 'This ship is no longer in sensor range.'))}
-        <button class="btn btn-ghost btn-full back-to-btn" id="inspect-back" style="margin-top:12px">Back</button></div>`;
-      const back = el('inspect-back');
-      // 'ship' is a tab route, so navigating here wiped navHistory — return explicitly.
-      if (back) back.onclick = () => navigate(inspect.returnTo || 'map');
+      main().innerHTML = `<div class="section">${alert_('err', errorMessage(e, 'This ship is no longer in sensor range.'))}</div>`;
       return;
     }
     _inspectShip = ship;
@@ -272,24 +269,84 @@ async function renderInspectShip(inspect) {
         ${renderPrimarySystems(s, 0, 1, opts)}
       </div>
 
+      <div class="section">
+        <div class="card-title secondary-title">ATTACK</div>
+        <button class="btn btn-danger btn-full" id="attack-btn" type="button">${rtsIcon('attack')} Attack</button>
+        <button class="btn btn-ghost stance-btn" id="ship-stance-btn" type="button" data-stance="${S.ship?.stance || 'neutral'}" title="Set combat stance" style="margin-top:8px">STANCE: <strong id="ship-stance-label">${STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral'}</strong></button>
+      </div>
+
       <div class="section" id="ship-modules">
         <div class="card-title secondary-title">INSTALLED MODULES</div>
         ${renderShipModules(s, opts)}
       </div>
-
-      <div class="section">
-        <button class="btn btn-ghost btn-full back-to-btn" id="inspect-back">Back</button>
-      </div>
     `;
 
-    const back = el('inspect-back');
-    // 'ship' is a tab route, so navigating here wiped navHistory — return explicitly.
-    if (back) back.onclick = () => navigate(inspect.returnTo || 'map');
+    const attackBtn = el('attack-btn');
+    if (attackBtn) attackBtn.onclick = () => doInspectAttack(s, inspect.myShipId);
+    wireShipStanceButton();
     // Only the module info modal is interactive here; no unequip buttons are rendered in
     // read-only mode, so wireModuleButtons wires nothing destructive.
     const modulesEl = el('ship-modules');
     if (modulesEl) wireModuleButtons(modulesEl);
   });
+}
+
+// Attack the inspected enemy ship with the player's own ship. Mirrors doConquer in the
+// enemy-planet view: preview, then POST attack-ship and show the combat result. The button
+// stays ungated like Conquer — the server enforces same-node / not-traveling / has-weapon.
+async function doInspectAttack(target, myShipId) {
+  if (!myShipId) {
+    showTopAlert('err', 'No ship available');
+    return;
+  }
+  openAttackPreviewModal(target, async (confirmBtn) => {
+    await withBtn(confirmBtn, async () => {
+      const r = await api('POST', `/ships/${myShipId}/attack-ship`, {
+        target_ship_id: target.id,
+        stance: S.ship?.stance || 'neutral',
+      });
+      await loadShip();
+      openAttackResultModal(r, target.name || 'target');
+    });
+  });
+}
+
+// Combat stance toggle for the recon view's ATTACK section: it cycles the player's OWN ship
+// stance, which is also what doInspectAttack sends, so the toggle and the attack stay in sync.
+const SHIP_STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
+
+function nextShipStance(current) {
+  const idx = SHIP_STANCE_ORDER.indexOf(current || 'neutral');
+  return SHIP_STANCE_ORDER[(idx + 1) % SHIP_STANCE_ORDER.length];
+}
+
+function refreshShipStanceLabel() {
+  const stance = S.ship?.stance || 'neutral';
+  const lbl = el('ship-stance-label');
+  const btn = el('ship-stance-btn');
+  if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
+  if (btn) {
+    btn.dataset.stance = stance;
+    btn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
+  }
+}
+
+function wireShipStanceButton() {
+  const stanceBtn = el('ship-stance-btn');
+  if (!stanceBtn) return;
+  refreshShipStanceLabel();
+  stanceBtn.onclick = () => {
+    if (!S.ship?.id) {
+      showTopAlert('err', 'No active ship');
+      return;
+    }
+    withBtn(stanceBtn, async () => {
+      const nextStance = nextShipStance(S.ship.stance);
+      await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: nextStance });
+      S.ship.stance = nextStance;
+      refreshShipStanceLabel();
+    });
+  };
 }
 
 function applyShipSSEUpdate() {

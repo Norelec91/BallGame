@@ -5,8 +5,7 @@ import {
   clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
   syncShipTravelAnimation,
-  getDetectedShips, getVisibleShips, STANCE_LABELS,
-  openAttackPreviewModal, openAttackResultModal,
+  getDetectedShips, getVisibleShips,
   refreshMissionObjective,
   fmtNumber,
   onboardingIsComplete,
@@ -152,9 +151,6 @@ register('map', async () => {
       </div>
       <div id="map-sensor-panel" class="map-sensor-panel section is-hidden">
         <div class="card-title secondary-title">SENSORS</div>
-        <div class="map-sensor-controls">
-          <button id="map-stance-btn" class="btn btn-ghost btn-sm map-stance-btn" data-stance="${S.ship?.stance || 'neutral'}" type="button" title="Set combat stance">${rtsIcon('attack')} STANCE: <strong id="map-stance-label">${STANCE_LABELS[S.ship?.stance || 'neutral'] || 'Neutral'}</strong></button>
-        </div>
         <div id="map-sensor-list" class="map-sensor-list"><div class="empty-muted">SCANNING...</div></div>
       </div>
       <button id="map-recenter-btn" class="map-recenter-btn" type="button" title="Center on ship" aria-label="Center map on your ship">${rtsIcon('crosshair')}</button>
@@ -365,9 +361,9 @@ function renderMapSensorContacts(ships = []) {
             </div>
             <div class="map-target-meter"><span style="width:${hullPct}%"></span></div>
             <div class="map-target-actions">
-              <button class="btn sensor-profile-detail-btn" type="button" data-map-sensor-action="profile">${rtsIcon('edit')} PROFILE</button>
+              <button class="btn sensor-detail-btn" type="button" data-map-sensor-action="detail">${rtsIcon('ship')} DETAIL</button>
               <button class="btn sensor-msg-btn" type="button" data-map-sensor-action="dm">${rtsIcon('msg')} MESSAGE</button>
-              <button class="btn btn-danger sensor-attack-btn" type="button" data-map-sensor-action="attack">${rtsIcon('attack')} ATTACK</button>
+              <button class="btn sensor-profile-detail-btn" type="button" data-map-sensor-action="profile">${rtsIcon('edit')} PROFILE</button>
             </div>
           </div>
         ` : ''}
@@ -405,48 +401,10 @@ async function refreshMapSensors() {
   }
 }
 
-const MAP_STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
-
-function nextMapStance(current) {
-  const idx = MAP_STANCE_ORDER.indexOf(current || 'neutral');
-  return MAP_STANCE_ORDER[(idx + 1) % MAP_STANCE_ORDER.length];
-}
-
-function refreshMapStanceLabel() {
-  const stance = S.ship?.stance || 'neutral';
-  const lbl = el('map-stance-label');
-  const btn = el('map-stance-btn');
-  if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
-  if (btn) {
-    btn.dataset.stance = stance;
-    btn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
-    btn.setAttribute('aria-label', `Toggle combat stance. Current stance: ${STANCE_LABELS[stance] || 'Neutral'}`);
-  }
-}
-
-function wireMapStanceButton() {
-  const stanceBtn = el('map-stance-btn');
-  if (!stanceBtn) return;
-  refreshMapStanceLabel();
-  stanceBtn.onclick = () => {
-    if (!S.ship?.id) {
-      showTopAlert('err', 'No active ship');
-      return;
-    }
-    withBtn(stanceBtn, async () => {
-      const nextStance = nextMapStance(S.ship.stance);
-      await api('POST', `/ships/${S.ship.id}/set-stance`, { stance: nextStance });
-      S.ship.stance = nextStance;
-      refreshMapStanceLabel();
-    });
-  };
-}
-
 function initMapSensors() {
   const toggle = el('map-sensor-toggle');
   const panel = el('map-sensor-panel');
   if (!toggle || !panel) return;
-  wireMapStanceButton();
 
   const closePanel = () => {
     panel.classList.add('is-hidden');
@@ -480,19 +438,6 @@ function initMapSensors() {
   initDmModal();
 }
 
-async function doMapSensorAction(targetShipId, btn, apiSuffix, targetName, stance = null) {
-  await withBtn(btn, async () => {
-    const body = { target_ship_id: targetShipId };
-    if (stance !== null) body.stance = stance;
-    const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, body);
-    await loadShip();
-    await refreshMapSensors();
-    drawMap();
-    updateMapInfo(_map.selected);
-    openAttackResultModal(r, targetName);
-  });
-}
-
 function wireMapSensorButtons(container) {
   if (!container) return;
 
@@ -524,6 +469,20 @@ function wireMapSensorButtons(container) {
       if (!row) return;
       const targetShipId = parseInt(row.dataset.sensorActions, 10);
       const action = btn.dataset.mapSensorAction;
+      if (action === 'detail') {
+        el('map-sensor-panel')?.classList.add('is-hidden');
+        el('map-sensor-toggle')?.setAttribute('aria-expanded', 'false');
+        navigate('ship', {
+          inspect: {
+            shipId: targetShipId,
+            myShipId: S.ship?.id,
+            ownerName: row.dataset.ownerName || null,
+            shipName: row.dataset.sensorName || 'Unknown ship',
+            returnTo: 'map',
+          },
+        });
+        return;
+      }
       if (action === 'profile') {
         const ownerId = parseInt(row.dataset.dmOwnerId, 10);
         if (!ownerId) {
@@ -538,13 +497,7 @@ function wireMapSensorButtons(container) {
         });
         return;
       }
-      if (action === 'attack') {
-        const targetEntry = (S.mapDetectedShips || []).find(entry => String(entry.ship?.id) === String(targetShipId));
-        const targetName = targetEntry?.ship?.name || row.dataset.sensorName || 'target';
-        openAttackPreviewModal(targetEntry?.ship || { id: targetShipId, name: row.dataset.sensorName, owner_id: parseInt(row.dataset.dmOwnerId, 10) }, async confirmBtn => {
-          await doMapSensorAction(targetShipId, confirmBtn || btn, 'attack-ship', targetName, S.ship.stance || 'neutral');
-        });
-      } else if (action === 'dm') {
+      if (action === 'dm') {
         const recipientId = parseInt(row.dataset.dmOwnerId, 10);
         const recipientName = row.dataset.sensorName || 'UNKNOWN';
         openDmModal(recipientId, recipientName);
@@ -1519,7 +1472,6 @@ onSSEEvent('planet', (data) => {
 onSSEEvent('galaxy_updated', () => reloadMapData().catch(() => {}));
 onSSEEvent('foreign_ship', () => {
   if (S.route === 'map' && !shipVisuallyTraveling(S.ship)) {
-    refreshMapStanceLabel();
     refreshMapSensors().catch(() => {});
   }
 });

@@ -1,5 +1,5 @@
 import {
-  S, api, errorMessage, el, esc, register, navigate, navigateBack, sortPlanets,
+  S, api, errorMessage, el, esc, register, navigate, sortPlanets,
   capitalBadge, row, main, rtsIcon, alert_, closeAccountMenu, fmtNumber,
   onSSEEvent,
 } from './app-core.js';
@@ -184,12 +184,7 @@ register('player-profile', async ({ player_id, username } = {}) => {
       <div class="card-title">Planets</div>
       ${planetRows}
     </div>` : ''}
-    <div class="section">
-      <button class="btn btn-ghost btn-full back-to-btn" id="back-to-lb">${(() => { const r = S.navHistory[S.navHistory.length - 1]?.route; return r ? `Back to ${ROUTE_LABEL[r] || r}` : 'Back'; })()}</button>
-    </div>
   `;
-
-  el('back-to-lb').addEventListener('click', () => navigateBack());
 });
 
 onSSEEvent('doronzo_status', (data) => {
