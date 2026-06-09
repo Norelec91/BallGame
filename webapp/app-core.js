@@ -190,17 +190,26 @@ const _soundCache = {};
 // Ambient soundtrack: every audio file in webapp/sounds/music/ is a rotation track.
 // The list is fetched once from the backend (which lists that folder), then the
 // tracks rotate endlessly, advancing to the next on `ended`. Add or remove a file
-// in that folder to change the rotation — no code change needed.
+// in that folder to change the rotation — no code change needed. The list is
+// shuffled once per page load so the rotation order varies between sessions.
 let _ambientMusic = null;
 let _ambientTracks = null;          // null = not loaded yet; [] = loaded, none found
 let _ambientTracksPromise = null;
 let _ambientTrackIndex = 0;
 let _musicResumeAfterFocus = false;
 let _musicUnlockArmed = false;
+// Fisher–Yates in-place shuffle, returning the same array for convenience.
+function _shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 function _loadAmbientTracks() {
   if (_ambientTracksPromise) return _ambientTracksPromise;
   _ambientTracksPromise = api('GET', '/config/music-tracks')
-    .then(list => { _ambientTracks = Array.isArray(list) ? list : []; return _ambientTracks; })
+    .then(list => { _ambientTracks = Array.isArray(list) ? _shuffle(list.slice()) : []; return _ambientTracks; })
     .catch(() => { _ambientTracks = []; return _ambientTracks; });
   return _ambientTracksPromise;
 }

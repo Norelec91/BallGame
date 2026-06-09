@@ -30,6 +30,7 @@ from api.services.ship_service import (
     count_ships,
 )
 from sqlalchemy.orm import Session
+from game.galaxy_generation import is_reserved_ship_name
 from models import Item
 from repositories.ships import ships_in_orbit_with_tier
 
@@ -132,6 +133,8 @@ def read_ship(ship_id: int, db: Session = Depends(get_db), current_player=Depend
 
 @router.post("/", response_model=ShipResponse, status_code=201)
 def create_new_ship(ship: ShipCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
+    if is_reserved_ship_name(ship.name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Name '{ship.name}' is reserved")
     ensure_unique(get_ship_by_name(db, ship.name), "Ship name already exists")
     return create_ship(db, ship.model_dump())
 
@@ -157,6 +160,8 @@ def update_existing_ship(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship name is required")
         if len(name) > SHIP_NAME_MAX_LENGTH:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Ship name must be {SHIP_NAME_MAX_LENGTH} characters or fewer")
+        if is_reserved_ship_name(name):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Name '{name}' is reserved")
         update_data["name"] = name
         existing = get_ship_by_name(db, name)
         if existing and existing.id != ship_id:
