@@ -1455,11 +1455,11 @@ function renderShipContext(item, info, addBtn) {
     ${ownerName ? row('Owner', esc(ownerName)) : ''}
   `;
 
-  addBtn('btn-primary', `${rtsIcon('ship')} Ship detail`, () => navigate('ship', {
+  addBtn('btn-ghost', `${rtsIcon('ship')} Ship detail`, () => navigate('ship', {
     inspect: { shipId: ship.id, myShipId: S.ship?.id, ownerName, shipName, returnTo: 'map' },
   }));
   addBtn('btn-ghost', `${rtsIcon('msg')} Message`, () => openDmModal(ship.owner_id, shipName));
-  addBtn('btn-ghost', `${rtsIcon('edit')} Profile`, () => navigate('player-profile', {
+  addBtn('btn-ghost', `${rtsIcon('edit')} Player profile`, () => navigate('player-profile', {
     player_id: ship.owner_id,
     username: ownerName || undefined,
     returnTo: 'map',
