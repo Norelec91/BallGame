@@ -14,7 +14,7 @@ from game.biology import (
     find_bio_on_planet,
     recalculate_stability,
 )
-from game.combat import resolve_ship_vs_garrison
+from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
     CLAIM_RED_BALL_COST,
@@ -22,9 +22,17 @@ from game.constants import (
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_HP_PER_STABILITY,
+    GARRISON_WATCH_PER_LEVEL,
     TERRAFORM_ENERGY_COST,
 )
-from game.economy import effective_attack, effective_defense, ship_powered
+from game.economy import (
+    effective_attack,
+    effective_cloaking,
+    effective_defense,
+    effective_sensors,
+    engine_speed,
+    ship_powered,
+)
 from game.galaxy_generation import is_reserved_planet_name
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
@@ -314,15 +322,23 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     garrison_atk = level + GARRISON_ATK_DEF_BONUS
     garrison_def = level + GARRISON_ATK_DEF_BONUS
 
-    combat = resolve_ship_vs_garrison(
-        ship,
-        ship_atk=effective_attack(db, ship),
-        ship_def=effective_defense(db, ship),
-        garrison_hp=garrison_hp,
-        garrison_atk=garrison_atk,
-        garrison_def=garrison_def,
-        ship_stance=getattr(ship, "stance", "neutral") or "neutral",
+    ship_stats = ShipCombatStats(
+        atk=effective_attack(db, ship),
+        defense=effective_defense(db, ship),
+        sensors=effective_sensors(db, ship),
+        speed=engine_speed(db, ship),
+        cloak=effective_cloaking(db, ship),
+        stance=getattr(ship, "stance", "neutral") or "neutral",
     )
+    garrison_stats = ShipCombatStats(
+        atk=garrison_atk,
+        defense=garrison_def,
+        sensors=level * GARRISON_WATCH_PER_LEVEL,  # home "watch": cloak a ship must beat to ambush
+        speed=0,
+        cloak=0,
+        stance="neutral",
+    )
+    combat = resolve_ship_vs_garrison(ship, ship_stats, garrison_stats, garrison_hp)
 
     attacker = db.get(Player, ship.owner_id)
     attacker_name = attacker.username if attacker else "an enemy"
@@ -330,7 +346,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     if not combat.success:
         add_notification(
             db, ship.owner_id,
-            planet_conquest_report(_planet_name(planet), False, combat.rounds, combat.ship_damage_taken),
+            planet_conquest_report(_planet_name(planet), False, combat.rounds, combat.ship_damage_taken, ambush=combat.ambush),
             push=False, toast=False,
         )
         if planet.owner_id is not None:
@@ -365,7 +381,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
 
     add_notification(
         db, ship.owner_id,
-        planet_conquest_report(_planet_name(planet), True, combat.rounds, combat.ship_damage_taken),
+        planet_conquest_report(_planet_name(planet), True, combat.rounds, combat.ship_damage_taken, ambush=combat.ambush),
         push=False, toast=False,
     )
     if old_owner_id is not None:

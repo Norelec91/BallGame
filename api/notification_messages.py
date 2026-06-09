@@ -78,13 +78,25 @@ def ship_attack_report(
     target_hp: int,
     target_hull: int,
     stance: str,
+    ambush: bool = False,
+    opening_side: str = "attacker",
+    opening_damage: int = 0,
+    crits: int = 0,
 ) -> str:
     outcome = "Victory" if attacker_won else "Defeat"
+    if ambush:
+        opening = f"Ambush! You decloaked and struck first for {opening_damage}. "
+    elif opening_side == "attacker":
+        opening = f"You won initiative and opened fire for {opening_damage}. "
+    else:
+        opening = f"Their faster ship opened fire first for {opening_damage}. "
+    crit_text = f" Critical hits: {crits}." if crits else ""
     return (
         f'Battle report: {outcome} vs "{target_ship}". '
+        f"{opening}"
         f"Rounds: {rounds}. Damage dealt: {damage_dealt}. Damage taken: {damage_taken}. "
         f"Final HP: {attacker_hp}/{attacker_hull}. Target HP: {target_hp}/{target_hull}. "
-        f"Stance: {stance}."
+        f"Stance: {stance}.{crit_text}"
     )
 
 
@@ -100,10 +112,14 @@ def planet_conquered_notice(planet_name: str, attacker: str) -> str:
     return f'Your planet "{planet_name}" was conquered by {attacker}.'
 
 
-def planet_conquest_report(planet_name: str, success: bool, rounds: int, ship_damage_taken: int) -> str:
+def planet_conquest_report(
+    planet_name: str, success: bool, rounds: int, ship_damage_taken: int, ambush: bool = False
+) -> str:
     outcome = "Captured" if success else "Repelled"
+    ambush_text = "Ambush! You slipped past the garrison's watch and struck first. " if ambush else ""
     return (
         f'Conquest report: {outcome} "{planet_name}". '
+        f"{ambush_text}"
         f"Rounds: {rounds}. Ship damage taken: {ship_damage_taken}."
     )
 

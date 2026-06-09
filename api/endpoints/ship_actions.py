@@ -72,6 +72,10 @@ class AttackShipResponse(BaseModel):
     fight_rounds: int
     dmg_to_target: int
     dmg_to_attacker: int
+    ambush: bool = False
+    opening_side: str = "attacker"
+    opening_damage: int = 0
+    attacker_crits: int = 0
     boarded: bool = False
     board_attacker_wins: bool = False
     board_fight_rounds: int = 0

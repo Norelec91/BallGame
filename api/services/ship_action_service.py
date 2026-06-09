@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from game.combat import resolve_ship_duel
+from game.combat import ShipCombatStats, resolve_ship_duel
 from game.constants import (
     DEBUG_TRAVEL_SECS_PER_HOP,
     MAX_SHIP_LEVEL,
@@ -13,7 +13,9 @@ from game.constants import (
 from game.economy import (
     apply_ship_upgrade,
     effective_attack,
+    effective_cloaking,
     effective_defense,
+    effective_sensors,
     engine_speed,
     hop_travel_seconds,
     next_ship_upgrade_cost,
@@ -67,6 +69,10 @@ class AttackShipResult:
     dmg_to_target: int
     dmg_to_attacker: int
     attacker_wins: bool
+    ambush: bool = False
+    opening_side: str = "attacker"
+    opening_damage: int = 0
+    attacker_crits: int = 0
     boarded: bool = False
     board_attacker_wins: bool = False
     board_fight_rounds: int = 0
@@ -377,13 +383,23 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
             loot=loot,
         )
 
-    att_atk = effective_attack(db, ship)
-    att_def = effective_defense(db, ship)
-    def_atk = effective_attack(db, target)
-    def_def = effective_defense(db, target)
-    def_stance = getattr(target, "stance", "neutral") or "neutral"
-    result = resolve_ship_duel(ship, target, att_atk, att_def, def_atk, def_def,
-                               att_stance=att_stance, def_stance=def_stance)
+    att_stats = ShipCombatStats(
+        atk=effective_attack(db, ship),
+        defense=effective_defense(db, ship),
+        sensors=effective_sensors(db, ship),
+        speed=engine_speed(db, ship),
+        cloak=effective_cloaking(db, ship),
+        stance=att_stance,
+    )
+    def_stats = ShipCombatStats(
+        atk=effective_attack(db, target),
+        defense=effective_defense(db, target),
+        sensors=effective_sensors(db, target),
+        speed=engine_speed(db, target),
+        cloak=effective_cloaking(db, target),
+        stance=getattr(target, "stance", "neutral") or "neutral",
+    )
+    result = resolve_ship_duel(ship, target, att_stats, def_stats)
     attacker_wins = result.winner.id == ship.id
 
     add_notification(
@@ -400,6 +416,10 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
             target.hp,
             target.hull,
             att_stance,
+            ambush=result.ambush,
+            opening_side=result.opening_side,
+            opening_damage=result.opening_damage,
+            crits=result.attacker_crits,
         ),
         push=False,
         toast=False,
@@ -446,6 +466,10 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         dmg_to_target=result.dmg_to_target,
         dmg_to_attacker=result.dmg_to_attacker,
         attacker_wins=attacker_wins,
+        ambush=result.ambush,
+        opening_side=result.opening_side,
+        opening_damage=result.opening_damage,
+        attacker_crits=result.attacker_crits,
         boarded=boarded,
         board_attacker_wins=boarded,
         board_fight_rounds=0,

@@ -51,6 +51,10 @@ EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempt
 MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exceptional
 MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
 MODULE_BLUE_OVERCLOCK_PER_BONUS = 0.20
+# Bonus (level) of the shared "Basic Engine" base module: the engine speed every starter ship
+# begins at, so a new commander's first voyage to the tutorial colony fits in a few minutes without
+# an upgrade. Shared row — raising it also speeds up any existing ship still on the base engine.
+BASIC_ENGINE_BONUS = 4
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
@@ -73,6 +77,26 @@ ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only whil
 COMBAT_SCALE = 100
 COMBAT_DEFENSE_WEIGHT = 2
 
+# --- Combat initiative, accuracy, and ambush (ship duels and planet assaults) ---
+# Before the simultaneous exchange, one side fires an unanswered "opening salvo". In a ship
+# duel the higher (engine_speed + effective_sensors) opens fire, ties going to the attacker;
+# in a planet assault the garrison opens fire on its home turf. An attacker the defender
+# cannot resolve to "intel" (cloaking >= the defender's sensors / a planet's watch) instead
+# decloaks and fires an amplified, undodgeable ambush salvo, so cloaking + scouting earn
+# first blood.
+COMBAT_AMBUSH_MULTIPLIER = 1.5
+# Sensors improve targeting against a fast (evasive) enemy: a positive sensors-minus-speed
+# edge raises the lower bound of the damage roll (accuracy) and grants a crit chance, both
+# saturating via cap * edge / (edge + half) -- the same shape as scaled_damage's mitigation,
+# so they stay independent of the absolute module-bonus scale. The *_HALF knobs are the edge
+# at which half the cap is reached; calibrated to the ~0..25 effective module-bonus range
+# (MAX_MODULE_BONUS amplified by green/blue) and meant to be tuned against live loadouts.
+COMBAT_ACCURACY_CAP = 0.4
+COMBAT_ACCURACY_HALF = 15
+COMBAT_CRIT_CHANCE_CAP = 0.25
+COMBAT_CRIT_HALF = 15
+COMBAT_CRIT_MULTIPLIER = 1.5
+
 # Garrison HP scales with planet level, matching ship hull (1000 * level), plus a
 # base home-turf bonus of one level's worth so it stays ahead by +1 level: a level L
 # planet defends with HP 1000 * (L + 1) and attack/defense L + GARRISON_ATK_DEF_BONUS.
@@ -80,6 +104,9 @@ GARRISON_BASE_HP          = 1000
 GARRISON_HP_PER_LEVEL     = 1000
 GARRISON_HP_PER_STABILITY = 0
 GARRISON_ATK_DEF_BONUS    = 1
+# A planet has no sensors of its own; its home "watch" rating -- what a cloaked ship must
+# match or beat to ambush the garrison -- scales with planet level.
+GARRISON_WATCH_PER_LEVEL  = 1
 
 # --- Novice protection ---
 # Players below this ascension are shielded from PvP (attack, boarding, conquest,
