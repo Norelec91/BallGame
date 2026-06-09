@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
   <meta name="theme-color" content="#050f1a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -94,6 +94,48 @@
   applyDeviceGate();
   addEventListener('resize', applyDeviceGate, { passive: true });
   addEventListener('orientationchange', applyDeviceGate, { passive: true });
+})();
+</script>
+
+<script>
+(function () {
+  function isKeyboardField(el) {
+    if (!el || !el.matches) return false;
+    if (el.matches('textarea, select')) return true;
+    if (!el.matches('input')) return false;
+    var type = (el.getAttribute('type') || 'text').toLowerCase();
+    return !/^(button|checkbox|radio|range|submit|reset|file|color|hidden)$/i.test(type);
+  }
+
+  function setKeyboardMode(open) {
+    document.documentElement.classList.toggle('keyboard-open', !!open);
+  }
+
+  function centerFocusedField(el) {
+    window.setTimeout(function () {
+      if (!document.contains(el)) return;
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    }, 260);
+  }
+
+  document.addEventListener('focusin', function (event) {
+    if (!isKeyboardField(event.target)) return;
+    setKeyboardMode(true);
+    centerFocusedField(event.target);
+  });
+
+  document.addEventListener('focusout', function () {
+    window.setTimeout(function () {
+      setKeyboardMode(isKeyboardField(document.activeElement));
+    }, 160);
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', function () {
+      var keyboardLikelyOpen = window.innerHeight - window.visualViewport.height > 120;
+      setKeyboardMode(keyboardLikelyOpen && isKeyboardField(document.activeElement));
+    }, { passive: true });
+  }
 })();
 </script>
 

@@ -4219,8 +4219,10 @@ animation:none !important;
 .myplanets-card .myplanets-card-badges .myplanets-location-chip.btn{
   min-height:28px !important;
   height:28px !important;
+  min-width:84px;
   padding:3px 8px !important;
   gap:4px !important;
+  justify-content:center;
   border-radius:0 !important;
   border:1px solid !important;
   border-color:var(--btn-skeuo-border-hi)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-lo)var(--btn-skeuo-border-hi) !important;
@@ -4297,5 +4299,28 @@ top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-
   #main:not(:has(#map-screen)) .profile-screen{
     width:100%;
     max-width:100%;
+  }
+}
+
+
+/* Mobile text input keyboard guard: keep the app layout stable when the virtual keyboard opens. */
+@media(max-width:640px){
+  input[type="password"],
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  textarea,
+  select,
+  .form-group input,
+  .form-group select,
+  .profile-form-group input,
+  .rename-input,
+  #dm-input{
+    font-size:16px;
+  }
+
+  html.keyboard-open #main{
+    scroll-padding-top:calc(var(--header-height) + 12px);
+    scroll-padding-bottom:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px) + 96px);
   }
 }
