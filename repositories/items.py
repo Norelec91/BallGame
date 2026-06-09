@@ -83,7 +83,7 @@ def find_or_create_balls_item(db, color: str = "red") -> ItemCatalog:
     return find_or_create_singleton_item(db, type_, SINGLETON_ITEMS[type_])
 
 
-def get_or_create_base_item(db, name: str, slot: str) -> ItemCatalog:
+def get_or_create_base_item(db, name: str, slot: str, bonus: int = 1) -> ItemCatalog:
     item = item_by_name(db, name)
     if item is not None and (item.type != "module" or item.ship_slot != slot):
         raise RuntimeError(f'Base module name has incompatible catalog row: "{name}"')
@@ -93,7 +93,7 @@ def get_or_create_base_item(db, name: str, slot: str) -> ItemCatalog:
             name=name,
             type="module",
             ship_slot=slot,
-            bonus=1,
+            bonus=bonus,
             cost=0,
             owner_id=None,
         )

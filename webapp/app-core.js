@@ -1102,6 +1102,11 @@ function startSSE() {
     S.doronzoStatus = data;
     (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
   });
+  // Named event: incoming direct message
+  src.addEventListener('chat', (e) => {
+    const data = JSON.parse(e.data);
+    (_sseHandlers['chat'] || []).forEach(fn => fn(data));
+  });
   src.onerror = () => {
     src.close();
     S.sseSource = null;

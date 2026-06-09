@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from dotenv import load_dotenv
 
 from game.biology import clamp_bio_to_level
-from game.constants import CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
+from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
     ensure_planets_available,
@@ -162,7 +162,10 @@ def _load_base_modules(db) -> dict:
     }
     modules = {}
     for slot, name in BASE_MODULES.items():
-        modules[slot] = existing.get(name) or get_or_create_base_item(db, name, slot)
+        # The base engine starts a few levels up so the first voyage to the tutorial colony is short
+        # without an upgrade; every other base module begins at bonus 1.
+        bonus = BASIC_ENGINE_BONUS if slot == "engine" else 1
+        modules[slot] = existing.get(name) or get_or_create_base_item(db, name, slot, bonus=bonus)
     return modules
 
 

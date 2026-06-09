@@ -182,6 +182,20 @@ def _m_0008_drop_dead_ship_columns(db) -> None:
     db.execute(text("ALTER TABLE ships DROP COLUMN IF EXISTS last_move_check"))
 
 
+def _m_0009_raise_basic_engine_bonus(db) -> None:
+    """Raise the shared 'Basic Engine' base module to BASIC_ENGINE_BONUS, so the starter ship begins
+    at that engine speed and the first voyage to the tutorial colony fits in a few minutes without an
+    upgrade. The row is shared by every ship still on the base engine, so this also raises those
+    ships' speed. Idempotent: rows already at the target are left untouched, so a fresh database
+    (where the row is created at the target by get_or_create_base_item, or not yet created) updates 0
+    rows."""
+    from game.constants import BASIC_ENGINE_BONUS
+    db.execute(
+        text("UPDATE item_catalog SET bonus = :b WHERE name = 'Basic Engine' AND bonus <> :b"),
+        {"b": BASIC_ENGINE_BONUS},
+    )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -224,6 +238,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0008_drop_dead_ship_columns",
         "Drop vestigial ships.last_regen_check / last_move_check (dead columns, never read or written)",
         _m_0008_drop_dead_ship_columns,
+    ),
+    (
+        "0009_raise_basic_engine_bonus",
+        "Raise the shared 'Basic Engine' base module to BASIC_ENGINE_BONUS (starter engine speed)",
+        _m_0009_raise_basic_engine_bonus,
     ),
 ]
 

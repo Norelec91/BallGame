@@ -27,7 +27,6 @@ from .constants import (
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
     DORONZO_PLANET_COUNT,
-    GALAXY_ARMS,
     MAX_PLANET_LEVEL,
 )
 from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
@@ -288,6 +287,13 @@ def pick_unassigned_planet(db) -> "Planet | None":
 # growing a fresh pair. The cheapest is normally lockable; this caps work under heavy contention.
 _STARTER_PAIR_EDGE_CANDIDATES = 16
 
+# When no adjacent free pair exists we grow the colony by minting fresh nodes. The per-id jitter is
+# proportional to the radius, so an id-neighbor is not reliably the spatial nearest at the outer rim
+# (where fresh ids land); we mint this many candidates and use the one closest to the anchor, which
+# keeps the capital->colony hop as short as the layout allows. Unused candidates become ordinary
+# public planets that refill the free pool (so later registrations can reuse an adjacent pair).
+_COLONY_MINT_CANDIDATES = 12
+
 
 def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
     """Lock and return two public unclaimed planets for registration.
@@ -362,32 +368,18 @@ def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
     pair (so the starter colony is never placed across the galaxy regardless of how many neutral
     planets players have claimed).
 
-    A node's position is a pure function of its id, and with GALAXY_ARMS arms consecutive ids land
-    on DIFFERENT arms (far apart); only ids on the SAME arm (equal id modulo GALAXY_ARMS), one ring
-    out, are spatially adjacent. So we mint until a newly assigned id lands on the anchor's arm and
-    use that as the mate. We check the ACTUAL assigned id rather than assume a fixed offset, because
-    concurrent registrations interleave the global id sequence. The skipped ids become ordinary
-    public planets that top up the free pool, and a direct edge is guaranteed. Both planets are
-    created in this session, so they are immediately usable without contending for row locks.
+    A node's position is a pure function of its id, but the per-id jitter is proportional to the
+    radius, so an id-neighbor is NOT reliably the spatial nearest at the galaxy's outer rim (where
+    fresh ids are minted). We therefore mint a small batch of candidates and use the one spatially
+    closest to the anchor as the mate, keeping the capital->colony hop as short as the layout
+    allows. The unused candidates become ordinary public planets that top up the free pool, and a
+    direct edge to the mate is guaranteed below. Both planets are created in this session, so they
+    are immediately usable without contending for row locks.
     """
     anchor = generate_planet(db)
-    arm = anchor.node_id % GALAXY_ARMS
-
-    minted: list[Planet] = []
-    mate: "Planet | None" = None
-    for _ in range(2 * GALAXY_ARMS + 2):
-        planet = generate_planet(db)
-        minted.append(planet)
-        if planet.node_id % GALAXY_ARMS == arm:
-            mate = planet
-            break
-    if mate is None:
-        # Pathological id interleaving: fall back to the spatially nearest minted node, which the
-        # guaranteed edge below still makes a single (if slightly longer) hop.
-        pos = node_positions([anchor.node_id, *(p.node_id for p in minted)])
-        mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
-
-    pos = node_positions([anchor.node_id, mate.node_id])
+    minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
+    pos = node_positions([anchor.node_id, *(p.node_id for p in minted)])
+    mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor.node_id, mate.node_id,
         edge_weight(pos[anchor.node_id], pos[mate.node_id], anchor.node_id, mate.node_id),
@@ -402,28 +394,14 @@ def grow_colony_adjacent_to(db, anchor_node_id: int) -> Planet:
     neutral planets have been claimed.
 
     Mirrors grow_and_pick_starter_pair but anchors to an already-existing node instead of minting
-    the anchor too: a node's position is a pure function of its id, and with GALAXY_ARMS arms only
-    ids on the SAME arm (equal id modulo GALAXY_ARMS) are spatially adjacent, so we mint until a
-    newly assigned id lands on the anchor's arm. The skipped ids become ordinary public planets
-    that top up the free pool, and a direct edge is guaranteed.
+    the anchor too: the per-id jitter is proportional to the radius, so an id-neighbor is not
+    reliably the spatial nearest. We mint a small batch of candidates and use the one spatially
+    closest to the anchor; the unused candidates top up the free pool, and a direct edge is
+    guaranteed.
     """
-    arm = anchor_node_id % GALAXY_ARMS
-
-    minted: list[Planet] = []
-    mate: "Planet | None" = None
-    for _ in range(2 * GALAXY_ARMS + 2):
-        planet = generate_planet(db)
-        minted.append(planet)
-        if planet.node_id % GALAXY_ARMS == arm:
-            mate = planet
-            break
-    if mate is None:
-        # Pathological id interleaving: fall back to the spatially nearest minted node, which the
-        # guaranteed edge below still makes a single (if slightly longer) hop.
-        pos = node_positions([anchor_node_id, *(p.node_id for p in minted)])
-        mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
-
-    pos = node_positions([anchor_node_id, mate.node_id])
+    minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
+    pos = node_positions([anchor_node_id, *(p.node_id for p in minted)])
+    mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor_node_id, mate.node_id,
         edge_weight(pos[anchor_node_id], pos[mate.node_id], anchor_node_id, mate.node_id),

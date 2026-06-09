@@ -119,8 +119,7 @@ function updateMapEtaOverlay() {
   }
 
   const etaText = S.ship.paused_epoch_seconds ? 'Stranded' : eta(Math.max(0, shipEtaSecs(S.ship)));
-  const destination = mapDestinationName(S.ship);
-  const textKey = `${etaText}|${destination}|${S.ship.paused_epoch_seconds ? 'paused' : 'traveling'}`;
+  const textKey = `${etaText}|${S.ship.paused_epoch_seconds ? 'paused' : 'traveling'}`;
   if (_map.lastEtaText === textKey && !box.hidden) return;
 
   _map.lastEtaText = textKey;
@@ -128,7 +127,6 @@ function updateMapEtaOverlay() {
   box.innerHTML = `
     <div class="map-eta-kicker">${rtsIcon('ship')} ETA</div>
     <div class="map-eta-value">${esc(etaText)}</div>
-    ${destination ? `<div class="map-eta-destination">TO ${esc(destination)}</div>` : ''}
   `;
 }
 
@@ -1328,8 +1326,12 @@ function updateMapInfo(item) {
       addMoveBtn();
     } else {
       addBtn('btn-ghost', `${rtsIcon('planet')} Planet detail`, () => { S.currentPlanet = planet; navigate('planet', { planet }); });
-      if (isShipHere) addBtn('btn-primary', `${rtsIcon('flag')} Claim planet`, () => { S.currentPlanet = planet; navigate('planet', { planet }); });
-      else addMoveBtn();
+      if (isShipHere) {
+        // Occupied planets are taken by force (Conquer); neutral ones are settled (Claim).
+        const occupied = !!planet.owner_id;
+        const claimLabel = occupied ? `${rtsIcon('attack')} Conquer planet` : `${rtsIcon('flag')} Claim planet`;
+        addBtn('btn-primary', claimLabel, () => { S.currentPlanet = planet; navigate('planet', { planet }); });
+      } else addMoveBtn();
     }
   } else {
     const typeIcon = rtsIcon('space');
@@ -1398,6 +1400,14 @@ onSSEEvent('foreign_ship', () => {
     refreshMapStanceLabel();
     refreshMapSensors().catch(() => {});
   }
+});
+onSSEEvent('chat', (msg) => {
+  // Live-append an incoming DM if its conversation is open
+  if (S.dmRecipientId == null || msg.sender_id !== S.dmRecipientId) return;
+  const hist = el('dm-history');
+  if (hist.querySelector('.empty-muted')) hist.innerHTML = '';
+  hist.insertAdjacentHTML('beforeend', renderDmHistory([msg]));
+  hist.scrollTop = hist.scrollHeight;
 });
 
 export { moveShipTo, reloadMapData, drawMap, _map };
