@@ -51,20 +51,29 @@ def is_reserved_planet_name(name: str) -> bool:
     return bool(_DORONZO_NAME_RE.match((name or "").strip()))
 
 
-# Defender ships are named "<DORONZO-n> Sentinel" after the planet they guard, and that pattern is
-# reserved the same way as the DORONZO-<n> planet names: players cannot rename a ship (nor admins
-# create one) into the NPC's defender namespace, so the seeder can trust the name is free.
+# Defender ships live in a reserved name namespace players cannot use (they can't rename a ship,
+# nor admins create one, into it), so the seeder can trust the name is free. The name is derived
+# from the guarded planet's node id — "Doronzo Sentinel #<node_id>" — which is always unique and
+# short; deriving it from the planet NAME instead used to overflow ships.name (varchar(32), UNIQUE)
+# and risk collisions once Doronzo could conquer arbitrarily-named player worlds. The regex also
+# still matches the legacy "DORONZO-<n> Sentinel" names so pre-existing defenders stay reserved.
 _DORONZO_DEFENDER_SUFFIX = "Sentinel"
-_DORONZO_SHIP_NAME_RE = re.compile(rf"^DORONZO-\d+ {_DORONZO_DEFENDER_SUFFIX}$", re.IGNORECASE)
+_DORONZO_SHIP_NAME_RE = re.compile(
+    rf"^(Doronzo {_DORONZO_DEFENDER_SUFFIX} #\d+|DORONZO-\d+ {_DORONZO_DEFENDER_SUFFIX})$",
+    re.IGNORECASE,
+)
 
 
-def doronzo_defender_name(node_name: str) -> str:
-    """Name of the defender ship guarding the Doronzo planet at `node_name` (its node name)."""
-    return f"{node_name} {_DORONZO_DEFENDER_SUFFIX}"
+def doronzo_defender_name(node_id: int) -> str:
+    """Reserved name of the defender ship guarding the Doronzo planet at the given node id. Derived
+    from the node id (not the planet name) so it is always unique and within the ships.name 32-char
+    limit, even after Doronzo conquers a long-named player world."""
+    return f"Doronzo {_DORONZO_DEFENDER_SUFFIX} #{node_id}"
 
 
 def is_reserved_ship_name(name: str) -> bool:
-    """True for names matching the reserved Doronzo defender pattern (DORONZO-<n> Sentinel)."""
+    """True for names in the reserved Doronzo defender namespace ('Doronzo Sentinel #<node_id>', or
+    the legacy 'DORONZO-<n> Sentinel')."""
     return bool(_DORONZO_SHIP_NAME_RE.match((name or "").strip()))
 
 
@@ -291,8 +300,8 @@ def _seed_doronzo_defenders(db, npc: Player, now: int) -> int:
     orbit, subject to the respawn cooldown. A planet whose node already hosts a Doronzo ship is
     skipped; a planet whose defender was destroyed less than DORONZO_DEFENDER_RESPAWN_SECONDS ago is
     left for a later tick. Seeding a defender clears the planet's death marker. Defender names are
-    the reserved doronzo_defender_name(node) (e.g. 'DORONZO-1 Sentinel'), a namespace players cannot
-    take, so they never collide. Idempotent. Returns the number of defenders added."""
+    the reserved doronzo_defender_name(node_id) (e.g. 'Doronzo Sentinel #42'), a namespace players
+    cannot take, so they never collide. Idempotent. Returns the number of defenders added."""
     modules = _doronzo_defender_modules(db)
     defended_node_ids = {
         nid
@@ -300,20 +309,15 @@ def _seed_doronzo_defenders(db, npc: Player, now: int) -> int:
         .filter(Ship.owner_id == npc.id, Ship.current_node_id.isnot(None))
         .all()
     }
-    rows = (
-        db.query(Planet, SpaceNode.name)
-        .join(SpaceNode, Planet.node_id == SpaceNode.id)
-        .filter(Planet.owner_id == npc.id)
-        .all()
-    )
+    planets = db.query(Planet).filter(Planet.owner_id == npc.id).all()
     added = 0
-    for planet, node_name in rows:
+    for planet in planets:
         if planet.node_id in defended_node_ids:
             continue
         died = planet.doronzo_defender_died_at
         if died is not None and now - died < DORONZO_DEFENDER_RESPAWN_SECONDS:
             continue  # still cooling down from its last death
-        db.add(_make_maxed_ship(npc.id, planet.node_id, doronzo_defender_name(node_name), modules, now))
+        db.add(_make_maxed_ship(npc.id, planet.node_id, doronzo_defender_name(planet.node_id), modules, now))
         planet.doronzo_defender_died_at = None
         added += 1
     db.flush()
