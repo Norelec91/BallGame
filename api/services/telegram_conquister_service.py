@@ -143,7 +143,8 @@ def handle_addquote(state: dict, username: str, quote: str) -> str:
     state["scores"][username] = balls - QUOTE_COST
     quotes_added = state.setdefault("quotes_added", {})
     quotes_added[username] = int(quotes_added.get(username, 0)) + 1
-    return f"{username} hai speso {QUOTE_COST} palle {PLACE} e aggiunto il quote alla collezione!"
+    # Echo the added quote below the confirmation, announcer-style (blank line between).
+    return f"{username} hai speso {QUOTE_COST} palle {PLACE} e aggiunto il quote alla collezione!\n\n{quote}"
 
 
 def format_quotes_page(quotes: list, page: int) -> str:
