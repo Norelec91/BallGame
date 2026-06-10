@@ -27,9 +27,9 @@ from .constants import (
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
     DORONZO_DEFENDER_COMBAT_BONUS,
+    DORONZO_DEFENDER_LEVEL,
     DORONZO_DEFENDER_RESPAWN_SECONDS,
     MAX_PLANET_LEVEL,
-    MAX_SHIP_LEVEL,
     PLANETS_PER_PLAYER,
 )
 from .economy import apply_ship_upgrade, battery_capacity
@@ -268,9 +268,9 @@ def _doronzo_defender_modules(db) -> dict:
 
 def _make_maxed_ship(npc_id: int, node_id: int, name: str, modules: dict, now: int) -> Ship:
     """Build a defender ship parked on the planet node: every slot equipped from the shared Doronzo
-    modules (combat slots maxed, sensors 7, no cloaking slot) and the hull raised to MAX_SHIP_LEVEL through
-    the canonical upgrade scaling (so hull/HP and hold match a player-upgraded ship), full battery,
-    defensive stance."""
+    modules (combat slots maxed, sensors 7, no cloaking slot) and the hull raised to
+    DORONZO_DEFENDER_LEVEL (one above the player cap) through the canonical upgrade scaling, so its
+    hull/HP and hold out-scale any player ship. Full battery, defensive stance."""
     ship = Ship(
         owner_id=npc_id,
         name=name,
@@ -290,7 +290,7 @@ def _make_maxed_ship(npc_id: int, node_id: int, name: str, modules: dict, now: i
         last_energy_check=now,
         stance="defensive",
     )
-    while ship.level < MAX_SHIP_LEVEL:
+    while ship.level < DORONZO_DEFENDER_LEVEL:
         apply_ship_upgrade(ship)
     return ship
 

@@ -14,12 +14,11 @@ PLANETS_PER_PLAYER = 10
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
 DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Hourly Doronzo offensive: every interval the NPC raids DORONZO_OFFENSIVE_PLANET_COUNT distinct
-# random player-occupied planets (capitals, tutorial colonies, and novice-protected players are off
-# limits; two attackers never hit the same planet). Driven by the background tick via
+# Hourly Doronzo offensive: every interval the NPC sends up to one raider per real player, each to a
+# distinct nearest player-occupied planet (capitals, tutorial colonies, and novice-protected players
+# are off limits; two attackers never hit the same planet). Driven by the background tick via
 # game_state.last_doronzo_offensive_at, so the schedule survives restarts.
 DORONZO_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
-DORONZO_OFFENSIVE_PLANET_COUNT = 10
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is
@@ -53,6 +52,9 @@ MAX_MODULE_BONUS = 6
 # (MAX_MODULE_BONUS), so a Sentinel out-guns any player loadout. Sensors/cloaking are kept weak
 # (configured in game/galaxy_generation.py).
 DORONZO_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
+# Doronzo defenders are built one ship level above the player ceiling (MAX_SHIP_LEVEL), so their
+# hull/HP also out-scale any player ship; players cannot reach this level (upgrade_ship caps at MAX).
+DORONZO_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
 
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step

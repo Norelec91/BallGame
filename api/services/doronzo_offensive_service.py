@@ -1,8 +1,9 @@
 """Hourly Doronzo Empire offensive: the NPC raids and conquers player worlds.
 
 Driven by the background tick (api/services/tick_service.py) once every
-DORONZO_OFFENSIVE_INTERVAL_SECONDS. Each run, a few idle Doronzo defenders set out to raid the
-*nearest* eligible player-occupied planet from where they sit: instead of teleporting, each ship
+DORONZO_OFFENSIVE_INTERVAL_SECONDS. Each run, up to one idle Doronzo defender per real player sets
+out to raid the *nearest* eligible player-occupied planet from where it sits: instead of teleporting,
+each ship
 travels to its target like any player ship (start_travel), and the garrison fight + conquest happen
 when it arrives (resolve_doronzo_arrival, from finalize_ship_arrival). Winning transfers the planet
 to the Doronzo Empire and the raider stays in orbit as its new garrison; losing leaves the raider
@@ -15,7 +16,6 @@ from sqlalchemy.orm import joinedload
 
 from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
-    DORONZO_OFFENSIVE_PLANET_COUNT,
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
@@ -149,7 +149,10 @@ def run_doronzo_offensive(db, now: int) -> int:
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    raiders = random.sample(raiders, min(DORONZO_OFFENSIVE_PLANET_COUNT, len(raiders)))
+    # Send at most one raider per real player (positive ids; NPCs are negative), so the offensive
+    # scales with the player base instead of a fixed cap.
+    max_raiders = db.query(Player).filter(Player.id > 0).count()
+    raiders = random.sample(raiders, min(max_raiders, len(raiders)))
 
     targets_by_node = {p.node_id: p for p in candidates}
     # A Doronzo ship's name tracks the node it is bound to ("Doronzo Sentinel #<node_id>", which is

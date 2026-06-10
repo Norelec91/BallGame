@@ -457,6 +457,21 @@ def _m_0021_rename_doronzo_ships_by_node(db) -> None:
         db.execute(text("UPDATE ships SET name = :n WHERE id = :id"), {"n": name, "id": sid})
 
 
+def _m_0022_doronzo_ships_level_7(db) -> None:
+    """Raise existing Doronzo ships from the old level-6 build to DORONZO_DEFENDER_LEVEL (7), one
+    above the player ceiling, rescaling hull/hold/HP with the same formula apply_ship_upgrade uses
+    (hull = 1000*level, hold = 20000*level, HP in proportion to the new hull). New defenders are
+    already built at level 7 by the seeder; this lifts the ones seeded before the change. Idempotent:
+    only touches Doronzo ships below level 7."""
+    db.execute(text(
+        "UPDATE ships SET "
+        "hp = GREATEST(1, round(hp * 7000.0 / hull)::bigint), "
+        "hull = 7000, hold = 140000, level = 7 "
+        "WHERE owner_id IN (SELECT id FROM players WHERE username = 'Doronzo Empire') "
+        "AND level < 7"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -559,6 +574,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0021_rename_doronzo_ships_by_node",
         "Rename every Doronzo ship to 'Doronzo Sentinel #<node_id>' (destination while traveling, else current node); two-pass, de-duped, collision-safe against uq_ships_name",
         _m_0021_rename_doronzo_ships_by_node,
+    ),
+    (
+        "0022_doronzo_ships_level_7",
+        "Raise existing Doronzo ships to level 7 (one above the player cap), rescaling hull/hold/HP",
+        _m_0022_doronzo_ships_level_7,
     ),
 ]
 
