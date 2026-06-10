@@ -406,6 +406,57 @@ def _m_0020_shift_positive_player_ids(db) -> None:
     ))
 
 
+def _m_0021_rename_doronzo_ships_by_node(db) -> None:
+    """Backfill every Doronzo ship to the node-based name convention 'Doronzo Sentinel #<node_id>',
+    where node_id is the node it is bound to (its destination while traveling, else its current
+    node) — matching what the runtime now maintains (the seeder and the rename-on-dispatch). This
+    normalizes legacy 'DORONZO-<n> Sentinel' defenders and any stale raider name left from before
+    the dispatch rename existed.
+
+    ships.name is UNIQUE, so renaming in place can transiently collide (a ship's new name may equal
+    another's current one). Do it in two passes: first park every Doronzo ship on a unique temporary
+    name, then assign the finals. Final names are de-duplicated by appending the ship id in the rare
+    case two ships are bound to the same node, so the UNIQUE constraint always holds. Idempotent:
+    deterministic by ship id, so re-running lands on the same names."""
+    npc = db.execute(text("SELECT id FROM players WHERE username = 'Doronzo Empire'")).scalar()
+    if npc is None:
+        return
+    ships = db.execute(text(
+        "SELECT id, current_node_id, destination_node_id, arrival_epoch_seconds "
+        "FROM ships WHERE owner_id = :npc ORDER BY id"
+    ), {"npc": npc}).all()
+    if not ships:
+        return
+    # Names held by every other (non-Doronzo) ship: the Doronzo names are all about to be reassigned.
+    used = {
+        r[0] for r in db.execute(
+            text("SELECT name FROM ships WHERE owner_id <> :npc"), {"npc": npc}
+        ).all()
+    }
+    finals: dict[int, str] = {}
+    for sid, cur, dest, arr in ships:
+        node = dest if (arr and dest is not None) else cur
+        base = f"Doronzo Sentinel #{node}" if node is not None else f"Doronzo Sentinel #s{sid}"
+        name = base[:32]
+        if name in used:  # two ships bound to one node: keep the constraint with a ship-id suffix
+            suffix = f" #{sid}"
+            name = base[:32 - len(suffix)] + suffix
+            bump = 0
+            while name in used:
+                bump += 1
+                suffix = f" #{sid}.{bump}"
+                name = base[:32 - len(suffix)] + suffix
+        used.add(name)
+        finals[sid] = name
+    # Pass 1: park every Doronzo ship on a unique temporary name so pass 2 cannot collide mid-rename.
+    for row in ships:
+        db.execute(text("UPDATE ships SET name = :n WHERE id = :id"),
+                   {"n": f"~dzmig~{row[0]}", "id": row[0]})
+    # Pass 2: assign the final node-based names.
+    for sid, name in finals.items():
+        db.execute(text("UPDATE ships SET name = :n WHERE id = :id"), {"n": name, "id": sid})
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -503,6 +554,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0020_shift_positive_player_ids",
         "Shift positive player ids down by 1 so players start at 1 (collision-safe two-pass offset shift; no-op when smallest id is already 1); REQUIRES JWT_SECRET_KEY rotation on deploy",
         _m_0020_shift_positive_player_ids,
+    ),
+    (
+        "0021_rename_doronzo_ships_by_node",
+        "Rename every Doronzo ship to 'Doronzo Sentinel #<node_id>' (destination while traveling, else current node); two-pass, de-duped, collision-safe against uq_ships_name",
+        _m_0021_rename_doronzo_ships_by_node,
     ),
 ]
 

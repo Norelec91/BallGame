@@ -24,27 +24,92 @@ TELEGRAM_ANNOUNCE_CHAT_ID = os.getenv("TELEGRAM_ANNOUNCE_CHAT_ID", "")
 
 _API_TIMEOUT_SECONDS = 10
 
-# A random flavor quote is appended to every announcement. Loaded once from the JSON file next
+# A random flavor quote is appended to every announcement. Loaded from the JSON file next
 # to this module (ported from the former bot, intentionally Italian); a missing or empty file
-# is a silent no-op.
+# is a silent no-op. The pool is also editable at runtime by the conquister minigame
+# (/addquote and /delquote), so mutations go through add_quote/remove_quote below.
 _QUOTES_FILE = os.path.join(os.path.dirname(__file__), "announcer_quotes.json")
 _quotes_cache: list | None = None
 _quotes_lock = threading.Lock()
 
 
-def _load_quotes() -> list:
+def _load_quotes_locked() -> list:
+    """Load the quotes cache from disk; the caller must hold _quotes_lock."""
     global _quotes_cache
     if _quotes_cache is None:
-        with _quotes_lock:
-            if _quotes_cache is None:
-                try:
-                    with open(_QUOTES_FILE, encoding="utf-8") as fh:
-                        data = json.load(fh)
-                    _quotes_cache = [q for q in data if isinstance(q, str) and q.strip()]
-                except Exception as exc:
-                    logger.warning("Announcer quotes load failed: %s", exc)
-                    _quotes_cache = []
+        try:
+            with open(_QUOTES_FILE, encoding="utf-8") as fh:
+                data = json.load(fh)
+            _quotes_cache = [q for q in data if isinstance(q, str) and q.strip()]
+        except Exception as exc:
+            logger.warning("Announcer quotes load failed: %s", exc)
+            _quotes_cache = []
     return _quotes_cache
+
+
+def _load_quotes() -> list:
+    if _quotes_cache is None:
+        with _quotes_lock:
+            return _load_quotes_locked()
+    return _quotes_cache
+
+
+def _save_quotes_locked(quotes: list) -> bool:
+    """Persist the quotes file atomically; the caller must hold _quotes_lock."""
+    tmp = f"{_QUOTES_FILE}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(quotes, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, _QUOTES_FILE)
+        return True
+    except Exception as exc:
+        logger.warning("Announcer quotes save failed: %s", exc)
+        return False
+
+
+def add_quote(text: str) -> bool:
+    """Append a new flavor quote and persist it. False on a duplicate or a failed save."""
+    global _quotes_cache
+    text = text.strip()
+    if not text:
+        return False
+    with _quotes_lock:
+        quotes = _load_quotes_locked()
+        if text in quotes:
+            return False
+        updated = quotes + [text]
+        if not _save_quotes_locked(updated):
+            return False
+        _quotes_cache = updated
+        return True
+
+
+def remove_quote(selector: str) -> str | None:
+    """Remove a quote by 1-based index (as listed by /quotes) or exact text.
+
+    Returns the removed quote, or None when nothing matched or the save failed.
+    """
+    global _quotes_cache
+    selector = selector.strip()
+    with _quotes_lock:
+        quotes = _load_quotes_locked()
+        if selector.isdigit() and 1 <= int(selector) <= len(quotes):
+            index = int(selector) - 1
+        elif selector in quotes:
+            index = quotes.index(selector)
+        else:
+            return None
+        updated = quotes[:index] + quotes[index + 1:]
+        if not _save_quotes_locked(updated):
+            return None
+        _quotes_cache = updated
+        return quotes[index]
+
+
+def list_quotes() -> list:
+    """Snapshot of the current quotes in file order (position + 1 = /delquote index)."""
+    with _quotes_lock:
+        return list(_load_quotes_locked())
 
 
 def _with_quote(text: str) -> str:

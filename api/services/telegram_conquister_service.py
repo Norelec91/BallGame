@@ -12,6 +12,10 @@ when TELEGRAM_CONQUISTER_ENABLED is set and a bot token is configured, and it
 requires the bot's privacy mode to be OFF (via @BotFather) so it can read normal
 group messages.
 
+Banked balls can be spent with /addquote to add a flavor quote to the announcer
+pool (the one economy-like touchpoint, still game-DB-free); /quotes lists the pool
+and /delquote (owner only) removes from it.
+
 NOTE: the bot's replies below are intentionally written in Italian — like the
 announcer, this is player-facing Telegram text (see CLAUDE.md). Keep code and
 comments in English.
@@ -25,6 +29,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from api.services import telegram_announce_service
+
 logger = logging.getLogger(__name__)
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -34,8 +40,13 @@ CONQUISTER_FILE = os.getenv("TELEGRAM_CONQUISTER_FILE", "conquister.json")
 # without touching code; defaults reproduce the original bot exactly.
 PLACE = os.getenv("TELEGRAM_CONQUISTER_PLACE", "@TheConquister37")
 TRIGGER = os.getenv("TELEGRAM_CONQUISTER_TRIGGER", f"We {PLACE}")
+# Only the owner may delete flavor quotes with /delquote.
+OWNER_ID = int(os.getenv("TELEGRAM_CONQUISTER_OWNER_ID") or 0)
+# Adding a flavor quote with /addquote costs this many banked balls.
+QUOTE_COST = 1000
 
 _POLL_TIMEOUT_SECONDS = 30
+_QUOTES_PAGE_SIZE = 30
 
 _state_lock = threading.Lock()
 _stop = threading.Event()
@@ -44,7 +55,7 @@ _stop = threading.Event()
 # --- State persistence (decoupled JSON text file) ---
 
 def _empty_state() -> dict:
-    return {"current": None, "scores": {}}
+    return {"current": None, "scores": {}, "quotes_added": {}}
 
 
 def load_state() -> dict:
@@ -55,6 +66,7 @@ def load_state() -> dict:
             return _empty_state()
         data.setdefault("current", None)
         data.setdefault("scores", {})
+        data.setdefault("quotes_added", {})
         return data
     except FileNotFoundError:
         return _empty_state()
@@ -91,7 +103,7 @@ def handle_claim(state: dict, user_id, username: str, now: int) -> str:
         lines.append(f"{username} hai cacciato @{last_user} da {PLACE}.")
         balls = max(0, now - int(current.get("since", now)))
         state["scores"][last_user] = int(state["scores"].get(last_user, 0)) + balls
-        lines.append(f"{last_user} hai guadagnato {balls} palle!")
+        lines.append(f"{last_user} hai guadagnato {balls} palle {PLACE}!")
 
     lines.append(f"{username} sei entrato in {PLACE}!")
     state["current"] = {"user_id": user_id, "username": username, "since": now}
@@ -102,13 +114,52 @@ def format_leaderboard(state: dict, top: int = 10) -> str:
     scores = state.get("scores", {})
     if not scores:
         return f'Classifica vuota. Scrivi "{TRIGGER}" per conquistare il trono!'
+    quotes_added = state.get("quotes_added", {})
     ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:top]
     lines = [f"🏆 Classifica {PLACE}:"]
     for rank, (user, balls) in enumerate(ranked, 1):
-        lines.append(f"{rank}. {user} — {balls} palle")
+        line = f"{rank}. {user} — {balls} palle {PLACE}"
+        added = int(quotes_added.get(user, 0))
+        if added:
+            line += f" — 📜 {added} quote"
+        lines.append(line)
     current = state.get("current")
     if current and current.get("username"):
         lines.append(f"\n👑 Sul trono ora: {current['username']}")
+    return "\n".join(lines)
+
+
+def handle_addquote(state: dict, username: str, quote: str) -> str:
+    """Spend QUOTE_COST banked balls to add a flavor quote to the announcer pool.
+
+    Mutates the state (score and per-user added-quote counter) only when the
+    quote is actually persisted; a duplicate or a failed save costs nothing.
+    """
+    balls = int(state["scores"].get(username, 0))
+    if balls < QUOTE_COST:
+        return f"{username} ti servono {QUOTE_COST} palle {PLACE} per aggiungere un quote (ne hai {balls})."
+    if not telegram_announce_service.add_quote(quote):
+        return "Quote già presente o non salvabile: nessun addebito."
+    state["scores"][username] = balls - QUOTE_COST
+    quotes_added = state.setdefault("quotes_added", {})
+    quotes_added[username] = int(quotes_added.get(username, 0)) + 1
+    return f"{username} hai speso {QUOTE_COST} palle {PLACE} e aggiunto il quote alla collezione!"
+
+
+def format_quotes_page(quotes: list, page: int) -> str:
+    """One page of numbered quotes; the numbers are the /delquote indices."""
+    if not quotes:
+        return "Nessun quote in collezione."
+    pages = (len(quotes) + _QUOTES_PAGE_SIZE - 1) // _QUOTES_PAGE_SIZE
+    page = min(max(1, page), pages)
+    start = (page - 1) * _QUOTES_PAGE_SIZE
+    chunk = quotes[start:start + _QUOTES_PAGE_SIZE]
+    lines = [f"📜 Quotes {start + 1}-{start + len(chunk)} di {len(quotes)} (pagina {page}/{pages}):"]
+    for index, quote in enumerate(chunk, start + 1):
+        # Keep each line short so a page always fits in one Telegram message.
+        lines.append(f"{index}. {quote if len(quote) <= 80 else quote[:77] + '…'}")
+    if pages > 1:
+        lines.append("\nUsa /quotes <pagina> per le altre pagine.")
     return "\n".join(lines)
 
 
@@ -159,6 +210,10 @@ def _process_message(message: dict) -> None:
     # Strip a "@botname" suffix so commands work both in DMs and groups.
     command = text.split()[0].split("@", 1)[0].lower()
 
+    # The argument is everything after the command word (newlines included).
+    parts = text.split(None, 1)
+    argument = parts[1].strip() if len(parts) > 1 else ""
+
     if text == TRIGGER:
         if not username:
             _send_message(chat_id, f"Imposta uno username Telegram per giocare a {PLACE}.")
@@ -172,6 +227,33 @@ def _process_message(message: dict) -> None:
         with _state_lock:
             state = load_state()
         _send_message(chat_id, format_leaderboard(state))
+    elif command == "/addquote":
+        if not username:
+            _send_message(chat_id, f"Imposta uno username Telegram per giocare a {PLACE}.")
+            return
+        if not argument:
+            _send_message(chat_id, f"Uso: /addquote <testo>. Costa {QUOTE_COST} palle {PLACE}.")
+            return
+        with _state_lock:
+            state = load_state()
+            reply = handle_addquote(state, username, argument)
+            save_state(state)
+        _send_message(chat_id, reply)
+    elif command == "/quotes":
+        page = int(argument) if argument.isdigit() else 1
+        _send_message(chat_id, format_quotes_page(telegram_announce_service.list_quotes(), page))
+    elif command == "/delquote":
+        if user_id != OWNER_ID:
+            _send_message(chat_id, "Solo il proprietario può eliminare i quote.")
+            return
+        if not argument:
+            _send_message(chat_id, "Uso: /delquote <numero da /quotes | testo esatto>.")
+            return
+        removed = telegram_announce_service.remove_quote(argument)
+        if removed is None:
+            _send_message(chat_id, "Quote non trovato.")
+        else:
+            _send_message(chat_id, f"Quote eliminato: {removed}")
 
 
 # --- Background poller ---
