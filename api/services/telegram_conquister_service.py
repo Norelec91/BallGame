@@ -14,7 +14,9 @@ group messages.
 
 Banked balls can be spent with /addquote to add a flavor quote to the announcer
 pool (the one economy-like touchpoint, still game-DB-free); /quotes lists the pool
-and /delquote (owner only) removes from it.
+and /delquote (owner only) removes from it. /mappa posts a PNG snapshot of the
+galaxy map, rendered by telegram_map_service — that service owns the DB access,
+so this poller itself stays DB-free.
 
 NOTE: the bot's replies below are intentionally written in Italian — like the
 announcer, this is player-facing Telegram text (see CLAUDE.md). Keep code and
@@ -47,6 +49,11 @@ QUOTE_COST = 1000
 
 _POLL_TIMEOUT_SECONDS = 30
 _QUOTES_PAGE_SIZE = 30
+
+# /mappa renders the galaxy and queries the DB on every call, so each chat gets
+# one map per cooldown window. Only touched by the single poller thread.
+_MAP_COOLDOWN_SECONDS = 60
+_map_last_sent: dict = {}
 
 _state_lock = threading.Lock()
 _stop = threading.Event()
@@ -243,6 +250,17 @@ def _process_message(message: dict) -> None:
     elif command == "/quotes":
         page = int(argument) if argument.isdigit() else 1
         _send_message(chat_id, format_quotes_page(telegram_announce_service.list_quotes(), page))
+    elif command == "/mappa":
+        # The map service owns the DB access and the rendering; imported lazily
+        # so this module stays import-light and game-DB-free.
+        from api.services import telegram_map_service
+
+        now = time.time()
+        if now - _map_last_sent.get(chat_id, 0.0) < _MAP_COOLDOWN_SECONDS:
+            _send_message(chat_id, "Mappa già inviata da poco, riprova tra qualche istante.")
+            return
+        _map_last_sent[chat_id] = now
+        telegram_map_service.dispatch_map(chat_id)
     elif command == "/delquote":
         if user_id != OWNER_ID:
             _send_message(chat_id, "Solo il proprietario può eliminare i quote.")

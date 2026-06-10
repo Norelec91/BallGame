@@ -162,7 +162,14 @@ file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
   (with a per-user counter of added quotes); `/addquote <text>` spends 1000 palle to
   add a flavor quote to the announcer pool (`announcer_quotes.json`, shared with the
   announcer); `/quotes [page]` lists the pool numbered; `/delquote <n|exact text>`
-  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`, default `0`).
+  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`, default `0`);
+  `/mappa` posts a PNG snapshot of the galaxy (60s per-chat cooldown).
+- `/mappa` is rendered by `api/services/telegram_map_service.py`: galaxy state from
+  a short-lived DB session (public visibility rules — hidden tutorial colonies and
+  onboarding capitals excluded), geometry from `game/galaxy_layout.node_positions`,
+  drawn with Pillow in the webapp map's overview style (same palette as
+  `webapp/app-core.js`/`style.css`) plus a legend, and posted via `sendPhoto`. The
+  poller itself stays DB-free; the map service owns the DB access.
 - Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal
   group messages (the trigger is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`.
 - Like the announcer, the player-facing replies are intentionally in **Italian**.
