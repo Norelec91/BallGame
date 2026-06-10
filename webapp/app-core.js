@@ -87,7 +87,7 @@ const FIRST_OBJECTIVE_BIO_CHAIN = [
 const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
 const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
 const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
-// The eight Age of Empires II player colors, in AoE2 player order
+// The eight player colors, in fixed player order
 // (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange).
 const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6','#9b9b9b','#e88a2a'];
 
@@ -674,13 +674,13 @@ async function withScreen(fn) {
     main().innerHTML = alert_('err', errorMessage(e));
   }
 }
-// Player colors: each player is assigned one of the eight Age of Empires II player colors
-// (PLAYER_COLORS), keyed by player id. Like AoE2 (8 players per game) the palette repeats once
+// Player colors: each player is assigned one of the eight player colors
+// (PLAYER_COLORS), keyed by player id. The eight-color palette repeats once
 // there are more than eight players; the mapping is deterministic so a player always renders in the
 // same color. No hue is reserved: route preview and on-path highlights are drawn in the player's
 // own color (see app-map.js), so player colors no longer compete with the UI accent/warn.
 //
-// Exception: the Doronzo Empire NPC always renders in light brown, never an AoE2 player color. Its
+// Exception: the Doronzo Empire NPC always renders in light brown, never a player palette color. Its
 // player id isn't known up front, so it's learned from planet data (planets carry is_doronzo +
 // owner_id) via noteDoronzoOwner(), then matched here.
 const DORONZO_COLOR = '#c19a6b';   // light brown — reserved for the Doronzo Empire NPC
@@ -694,7 +694,7 @@ function playerColor(ownerId) {
   const id = (ownerId >>> 0);
   if (_doronzoOwnerId !== null && id === _doronzoOwnerId) return DORONZO_COLOR;
   const n = PLAYER_COLORS.length;
-  // id - 1 so player id 1 maps to AoE2 player 1 (Blue); the double modulo keeps id 0 in range.
+  // id - 1 so player id 1 maps to palette color 1 (Blue); the double modulo keeps id 0 in range.
   return PLAYER_COLORS[((id - 1) % n + n) % n];
 }
 function el(id) { return document.getElementById(id); }

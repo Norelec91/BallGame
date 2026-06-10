@@ -11,6 +11,9 @@ import {
   onboardingIsComplete,
 } from './app-core.js';
 
+// Neutral (unclaimed) planets render in white — the neutral "Gaia" color.
+const GAIA_COLOR = '#ffffff';
+
 // ── Map palette helpers ────────────────────────────────────────────────────
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -570,8 +573,8 @@ function initDmModal() {
 
 // Spiral-arm disk layout. MUST match game/galaxy_layout.py + game/constants.py: the server wires
 // each node to its nearest neighbors in space and weighs the edges by the drawn distance on THIS
-// layout, so if these drift the map stops matching the travel graph. The only allowed divergence
-// is a rigid (distance-preserving) 90° rotation applied below for display — see computeGraphLayout.
+// layout, so if these drift the map stops matching the travel graph. This layout mirrors the
+// server's node_positions exactly, with no divergence.
 const _GALAXY_ARMS = 2;            // must equal GALAXY_ARMS
 const _GALAXY_SWIRL = 0.2;         // must equal GALAXY_SWIRL
 const _GALAXY_DISK_SPACING = 60;   // radius coefficient: r = SPACING * sqrt(id)
@@ -599,12 +602,9 @@ function computeGraphLayout(nodeIds) {
     const jy = (_hash01(id * 2 + 5) - 0.5) * _GALAXY_JITTER * r;
     const x = Math.cos(a) * r + jx;
     const y = Math.sin(a) * r + jy;
-    // Display-only rigid 90° rotation so the arms run vertically (up/down) instead of
-    // horizontally. This is the ONE intentional divergence from game/galaxy_layout.node_positions
-    // (which is left unrotated server-side): a rigid rotation preserves every pairwise distance, so
-    // the drawn distances still match the server's wired edges/weights. Pre-rotation x/y are
-    // otherwise identical to the server layout.
-    out[id] = { x: -y, y: x, z: 0 };
+    // Identical to game/galaxy_layout.node_positions, so the drawn distances match the
+    // server's wired edges/weights exactly.
+    out[id] = { x, y, z: 0 };
   }
   return out;
 }
@@ -1026,7 +1026,7 @@ function drawMap() {
   };
 
   S.planets.forEach(p => {
-    // Neutral (unclaimed, unowned) planets are drawn too — in the muted border color — so players
+    // Neutral (unclaimed, unowned) planets are drawn too — in the white GAIA_COLOR — so players
     // can find and claim them; owned planets use their owner's color below.
     const nc = _map.nodeCoords[p.node_id];
     if (!nc) return;
@@ -1052,7 +1052,7 @@ function drawMap() {
     const hollow = isOwned && isSelected;
     const dotColor = (isOnPath && !isSelected) ? hexAlpha(routeColor, 0.85)
       : isOwned ? playerColor(S.player.id)
-      : (p.owner_id ? playerColor(p.owner_id) : pal.border);
+      : (p.owner_id ? playerColor(p.owner_id) : GAIA_COLOR);
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     if (hollow) { ctx.strokeStyle = dotColor; ctx.lineWidth = 2; ctx.stroke(); }
