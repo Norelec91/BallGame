@@ -8,7 +8,7 @@ from game.economy import (
     ball_capacity as _ball_capacity,
     ball_production_rate as _ball_production_rate,
 )
-from game.galaxy_generation import DORONZO_EMPIRE_USERNAME
+from game.npc_players import DORONZO
 from .player import PlayerPublicResponse
 
 
@@ -84,7 +84,7 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     def is_doronzo(self) -> bool:
         """True when this planet is currently owned by the Doronzo Empire NPC. The map uses this
         to leave the NPC core planets unlabeled."""
-        return self.owner is not None and self.owner.username == DORONZO_EMPIRE_USERNAME
+        return self.owner is not None and self.owner.username == DORONZO.username
 
     @computed_field
     @property
@@ -108,4 +108,36 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
 
 class PlanetListResponse(BaseModel):
     planets: List[PlanetResponse]
+    count: int
+
+
+class MapPlanetResponse(OrmBaseModel):
+    """Slim planet projection for galaxy-map rendering: only the fields the map actually draws. The
+    detail screen re-fetches the full planet by id, so the heavy biosphere/terraform payload (and
+    the per-planet economy computeds) are omitted here. Kept a strict subset of PlanetResponse so it
+    can populate the same client planet list without breaking other readers."""
+    id: int
+    node_id: int
+    node: SpaceNodeInfo
+    owner_id: Optional[int] = None
+    owner: Optional[PlayerPublicResponse] = None
+    is_capital: bool = False
+    level: int = 0
+    stability: int = 0
+    ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
+
+    @computed_field
+    @property
+    def name(self) -> str:
+        return self.node.name
+
+    @computed_field
+    @property
+    def is_doronzo(self) -> bool:
+        """True when this planet is currently owned by the Doronzo Empire NPC (left unlabeled)."""
+        return self.owner is not None and self.owner.username == DORONZO.username
+
+
+class MapPlanetListResponse(BaseModel):
+    planets: List[MapPlanetResponse]
     count: int

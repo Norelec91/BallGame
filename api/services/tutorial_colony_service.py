@@ -155,6 +155,14 @@ def ensure_tutorial_colony_planet(
     """Reserve a public planet adjacent to the capital as the private tutorial target, minting a
     fresh adjacent one when no free graph-neighbor exists, so the colony is always a single short
     hop from home on the map."""
+    # Fast path: a player past onboarding never needs a tutorial colony, and this is called on every
+    # map read (planets, connections, nodes) — taking a row lock there made those parallel requests
+    # serialize on the same player row. The onboarding flags are monotonic (once set they stay set),
+    # so the already-loaded player object is safe to trust here; skip the lock. The leftover-colony
+    # cleanup is idempotent and a no-op once done, so it's safe without the lock too.
+    if player.onboarding_completed_at is not None or player.onboarding_claim_complete:
+        release_private_tutorial_colonies(db, player.id)
+        return None
     locked_player = (
         db.query(Player)
         .filter(Player.id == player.id)

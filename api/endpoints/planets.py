@@ -7,7 +7,9 @@ from api.endpoints._deps import (
     delete_or_404, ensure_unique, get_current_player_dep,
     inventory_response, list_response, or_404, require_admin,
 )
-from api.schemas.planet import PlanetResponse, PlanetCreate, PlanetUpdate, PlanetListResponse
+from api.schemas.planet import (
+    PlanetResponse, PlanetCreate, PlanetUpdate, PlanetListResponse, MapPlanetListResponse,
+)
 from api.schemas.ship import DetectedShipResponse, DetectedShipListResponse
 from api.services.planet_service import (
     get_planet_by_id,
@@ -58,6 +60,17 @@ def graph_connections(db: Session = Depends(get_db), current_player=Depends(get_
     ensure_tutorial_colony_planet(db, current_player)
     rows = map_edges(db, current_player)
     return {"edges": [{"a_id": r[0], "b_id": r[1], "weight": r[2]} for r in rows]}
+
+
+@router.get("/map", response_model=MapPlanetListResponse)
+def list_map_planets(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    """Slim planet list for galaxy-map rendering: only the fields the map draws (node, owner,
+    capital flag, level, stability, ball color), with no biosphere/terraform payload and no COUNT
+    query — the map ignores both. The detail screen re-fetches the full planet by id, so nothing is
+    lost. This is the heavy first-load fetch for the map, so keeping it lean matters."""
+    ensure_tutorial_colony_planet(db, current_player)
+    planets = get_visible_planets(db, current_player)
+    return {"planets": planets, "count": len(planets)}
 
 
 @router.get("/by-name/{name}", response_model=PlanetResponse)

@@ -35,7 +35,7 @@ _API_TIMEOUT_SECONDS = 30
 _PLAYER_COLORS = ["#2f5fe0", "#e23a3a", "#2eb344", "#e8d22e",
                   "#2bc2c2", "#c43cd6", "#9b9b9b", "#e88a2a"]
 _GAIA_COLOR = "#ffffff"      # neutral (unclaimed) planets
-_NPC_COLOR = "#c19a6b"       # light brown — reserved for hostile faction NPCs (mirrors the web's DORONZO_COLOR)
+_NPC_COLOR = "#c19a6b"       # light brown — reserved for hostile NPC players (mirrors the web's DORONZO_COLOR)
 _BG = "#0d1f2d"              # --bg
 _PANEL = "#142436"           # --bg-panel (legend background)
 _TEXT_MUTED = "#7aaabb"      # --text-muted (starfield, non-planet nodes)
@@ -53,7 +53,7 @@ def _hex(color: str, alpha: int = 255) -> tuple:
 
 def _player_color(owner_id: int) -> str:
     """Same mapping as playerColor in app-core.js: the eight-color palette keyed
-    by (id - 1) mod 8, with hostile faction NPCs (negative ids) always in the
+    by (id - 1) mod 8, with hostile NPC players (negative ids) always in the
     reserved brown."""
     if owner_id < 0:
         return _NPC_COLOR
@@ -174,7 +174,7 @@ def render_map_png(data: dict) -> bytes:
         r = 2.5 * _SS
         draw.ellipse((px - r, py - r, px + r, py + r), fill=_hex(_TEXT_MUTED, 115))
 
-    # Planet dots: owner color, neutral white, faction NPCs brown; capitals slightly
+    # Planet dots: owner color, neutral white, NPC players brown; capitals slightly
     # larger with a bright ring (the static stand-in for the web's bold label).
     for node_id, owner, is_capital in planets:
         if node_id not in positions:
@@ -204,7 +204,7 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
         else:
             counts[owner] = counts.get(owner, 0) + 1
 
-    # Hostile faction NPCs (negative ids) are listed separately at the bottom in their brown,
+    # Hostile NPC players (negative ids) are listed separately at the bottom in their brown,
     # under their own name; real commanders (positive ids) are ranked above by planet count.
     npc_counts = {o: c for o, c in counts.items() if o < 0}
     player_counts = {o: c for o, c in counts.items() if o >= 0}
@@ -260,7 +260,7 @@ def build_caption(data: dict) -> str:
     """Italian player-facing caption summarizing the snapshot."""
     planets = data["planets"]
     total = len(planets)
-    # Hostile faction NPCs live in the negative id space; real commanders keep positive ids.
+    # Hostile NPC players live in the negative id space; real commanders keep positive ids.
     npc = sum(1 for _n, o, _c in planets if o is not None and o < 0)
     neutral = sum(1 for _n, o, _c in planets if o is None)
     conquered = total - npc - neutral

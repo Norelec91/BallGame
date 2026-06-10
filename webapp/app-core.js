@@ -3231,7 +3231,7 @@ function openOnboardingClaimModal() {
     <p class="mission-copy">You are in orbit of the colony target. Name it, then claim the planet to make your first outpost official.</p>
     <div class="attack-preview-stat"><span>Target</span><strong>${esc(planetName)}</strong></div>
     <div class="attack-preview-stat"><span>Cost</span><strong>${fmtNumber(claimCost)} Red Balls from cargo</strong></div>
-    <div class="attack-preview-stat"><span>Result</span><strong>The planet joins your faction</strong></div>
+    <div class="attack-preview-stat"><span>Result</span><strong>The planet joins your empire</strong></div>
     <button class="btn btn-primary btn-full" id="onboarding-claim-confirm" type="button">Show claim</button>
   `;
 

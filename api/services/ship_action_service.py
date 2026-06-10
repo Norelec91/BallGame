@@ -45,7 +45,7 @@ from api.services.combat_helpers import (
     require_ready_to_fight,
     require_target_attackable,
 )
-from api.services.doronzo_state_service import faction_of_owner
+from api.services.npc_player_service import npc_player_of_owner
 
 
 @dataclass
@@ -442,10 +442,10 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
     return loot
 
 
-def _destroy_faction_defender(db, target: Ship) -> None:
-    """Destroy a defeated faction NPC defender and stamp its planet's respawn clock, so the tick
-    re-seeds a fresh one after the faction's respawn window. NPC ships have no 1-HP survival floor,
-    so the ship is removed rather than left as a derelict."""
+def _destroy_npc_defender(db, target: Ship) -> None:
+    """Destroy a defeated NPC defender and stamp its planet's respawn clock, so the tick re-seeds a
+    fresh one after the NPC's respawn window. NPC ships have no 1-HP survival floor, so the ship is
+    removed rather than left as a derelict."""
     planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
     if planet is not None:
         planet.doronzo_defender_died_at = int(time.time())
@@ -473,9 +473,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     # ship has no 1-HP survival floor, so it is destroyed instead (its hold is empty, nothing to loot).
     if target.hp <= 1:
         loot = []
-        destroyed = faction_of_owner(db, target.owner_id) is not None
+        destroyed = npc_player_of_owner(db, target.owner_id) is not None
         if destroyed:
-            _destroy_faction_defender(db, target)
+            _destroy_npc_defender(db, target)
         else:
             loot = _execute_boarding(db, ship, target)
         try:
@@ -564,11 +564,11 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     boarded = False
     destroyed = False
     loot = []
-    if target.hp <= 1 and faction_of_owner(db, target.owner_id) is not None:
-        # Faction NPC ships have no 1-HP survival floor like real players: once a duel leaves the
-        # defender disabled it is destroyed (and its planet's respawn clock is stamped), not left as
-        # a 1-HP derelict that no longer defends but would still block re-seeding.
-        _destroy_faction_defender(db, target)
+    if target.hp <= 1 and npc_player_of_owner(db, target.owner_id) is not None:
+        # NPC ships have no 1-HP survival floor like real players: once a duel leaves the defender
+        # disabled it is destroyed (and its planet's respawn clock is stamped), not left as a 1-HP
+        # derelict that no longer defends but would still block re-seeding.
+        _destroy_npc_defender(db, target)
         destroyed = True
     elif attacker_wins and target.hp <= 1:
         loot = _execute_boarding(db, ship, target)

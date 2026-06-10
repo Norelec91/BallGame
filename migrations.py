@@ -57,7 +57,7 @@ def _m_0002_doronzo_combat_unlocked(db) -> None:
 
 def _m_0004_rename_doronzo_empire(db) -> None:
     """Rename the Doronzo Empire NPC from the old Italian username to its English name. The seeded
-    username is the source of truth elsewhere (DORONZO_EMPIRE_USERNAME is now "Doronzo Empire"), so
+    username is the source of truth elsewhere (DORONZO.username is now "Doronzo Empire"), so
     this realigns an existing database. Idempotent: a fresh database is seeded with the new name
     directly and matches 0 rows; re-running after the rename also matches 0 rows."""
     db.execute(text(
@@ -233,7 +233,7 @@ def _m_0013_raise_doronzo_combat_modules(db) -> None:
     MAX_MODULE_BONUS — so existing Sentinels out-gun any player loadout. Shared catalog rows, so this
     re-stats every defender at once; sensors and cloaking (bonus 1) are left untouched. Idempotent;
     a no-op on a fresh database where they are already at that bonus."""
-    from game.constants import DORONZO_DEFENDER_COMBAT_BONUS
+    from game.constants import DEFAULT_NPC_DEFENDER_COMBAT_BONUS
     db.execute(
         text(
             "UPDATE item_catalog SET bonus = :bonus "
@@ -241,7 +241,7 @@ def _m_0013_raise_doronzo_combat_modules(db) -> None:
             "('Doronzo Weapon', 'Doronzo Shields', 'Doronzo Engine', 'Doronzo Terraformer', "
             "'Doronzo Generator', 'Doronzo Battery')"
         ),
-        {"bonus": DORONZO_DEFENDER_COMBAT_BONUS},
+        {"bonus": DEFAULT_NPC_DEFENDER_COMBAT_BONUS},
     )
 
 
@@ -293,7 +293,7 @@ def _m_0018_doronzo_negative_npc_id(db) -> None:
     every child reference from the old id to -1, drop the old row, then give -1 the real username.
     The whole step runs in the migration's single transaction, so it is atomic. Idempotent: a no-op
     once the empire is already negative, or not seeded yet (a fresh database creates it at -1
-    directly via ensure_factions), or if -1 is already taken (left for manual repair)."""
+    directly via ensure_npc_players), or if -1 is already taken (left for manual repair)."""
     old_id = db.execute(
         text("SELECT id FROM players WHERE username = 'Doronzo Empire' AND id > 0")
     ).scalar()
@@ -475,7 +475,7 @@ def _m_0022_doronzo_ships_level_7(db) -> None:
 def _m_0023_name_doronzo_planets_by_node(db) -> None:
     """Re-key Doronzo core planet names from the old progressive 'DORONZO-<n>' (assigned by 0006 as a
     ROW_NUMBER over node id) to the node-based 'DORONZO-<node_id>', so the name is a pure function of
-    the node id — matching the seeder/seed_faction convention and the defender ship names
+    the node id — matching the seeder/seed_npc_player convention and the defender ship names
     ('Doronzo Sentinel #<node_id>'). Only names already in the reserved DORONZO-<n> namespace are
     touched: worlds Doronzo conquered from players keep their own names, and blank ones stay blank.
 
@@ -498,6 +498,33 @@ def _m_0023_name_doronzo_planets_by_node(db) -> None:
         "WHERE sn.id = p.node_id AND pl.username = 'Doronzo Empire' "
         "AND sn.name ~ '^~dzmig~[0-9]+$'"
     ))
+
+
+def _m_0024_rename_faction_state_to_npc_player_state(db) -> None:
+    """Rename faction_state -> npc_player_state (and its faction_key PK column -> npc_player_key) to
+    match the Faction -> NPCPlayer rename. Startup runs create_all() BEFORE migrations, so on an
+    existing database create_all has already created an empty npc_player_state from the renamed
+    model; this drops that empty stand-in and renames the real (data-bearing) faction_state in its
+    place. The table only holds per-NPC offensive timers, so even an empty result is harmless — the
+    next tick just re-stamps them. Guarded on the legacy table existing, so it is a no-op on a fresh
+    database (where faction_state never existed) and on re-runs. Idempotent."""
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF EXISTS (SELECT 1 FROM information_schema.tables "
+        "WHERE table_schema = current_schema() AND table_name = 'faction_state') THEN "
+        "  DROP TABLE IF EXISTS npc_player_state; "
+        "  ALTER TABLE faction_state RENAME TO npc_player_state; "
+        "  ALTER TABLE npc_player_state RENAME COLUMN faction_key TO npc_player_key; "
+        "END IF; "
+        "END $$;"
+    ))
+
+
+def _m_0025_drop_game_state_last_doronzo_offensive_at(db) -> None:
+    """Drop the dead game_state.last_doronzo_offensive_at column. The hourly offensive cadence moved
+    to npc_player_state.last_offensive_at (per-NPC), so nothing reads or writes this column anymore.
+    Idempotent (IF EXISTS); a no-op on a fresh database where the column was never created."""
+    db.execute(text("ALTER TABLE game_state DROP COLUMN IF EXISTS last_doronzo_offensive_at"))
 
 
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
@@ -612,6 +639,16 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0023_name_doronzo_planets_by_node",
         "Re-key Doronzo core planet names from DORONZO-<n> to DORONZO-<node_id>; two-pass, collision-safe against the partial unique space_nodes(name) index",
         _m_0023_name_doronzo_planets_by_node,
+    ),
+    (
+        "0024_rename_faction_state_to_npc_player_state",
+        "Rename faction_state -> npc_player_state (faction_key -> npc_player_key); guarded DO block that drops the empty create_all stand-in first, so the data-bearing table is renamed in place",
+        _m_0024_rename_faction_state_to_npc_player_state,
+    ),
+    (
+        "0025_drop_game_state_last_doronzo_offensive_at",
+        "Drop the dead game_state.last_doronzo_offensive_at column (offensive cadence moved to npc_player_state.last_offensive_at)",
+        _m_0025_drop_game_state_last_doronzo_offensive_at,
     ),
 ]
 

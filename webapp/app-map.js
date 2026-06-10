@@ -184,6 +184,7 @@ register('map', async () => {
   _map.travelPath = [];
   _map.travelPathKey = null;
   _map.palette = mapPalette();
+  _map.dirty = true;
   drawMap();
   const onboardingPlanet = mapOnboardingPlanet();
   if (_map.proj) {
@@ -205,16 +206,29 @@ register('map', async () => {
   if (_map.animFrame) cancelAnimationFrame(_map.animFrame);
   (function loop() {
     if (!el('map-canvas')) { _map.animFrame = null; return; }
+    const now = Date.now();
     const tdx = _map.targetOffset.x - S.mapOffset.x;
     const tdy = _map.targetOffset.y - S.mapOffset.y;
     if (Math.abs(tdx) > 0.5 || Math.abs(tdy) > 0.5) {
       S.mapOffset.x += tdx * 0.08;
       S.mapOffset.y += tdy * 0.08;
-    } else {
+      _map.dirty = true;
+    } else if (S.mapOffset.x !== _map.targetOffset.x || S.mapOffset.y !== _map.targetOffset.y) {
       S.mapOffset.x = _map.targetOffset.x;
       S.mapOffset.y = _map.targetOffset.y;
+      _map.dirty = true;
     }
-    drawMap();
+    // Redraw only when something changed (dirty) or is in motion. An explicit change draws
+    // immediately so interaction stays snappy; pure animation (orbit/travel/foreign ships) is
+    // throttled below 60fps so an idle galaxy of thousands of nodes doesn't peg the main thread.
+    if (_map.dirty) {
+      _map.dirty = false;
+      _map.lastDrawAt = now;
+      drawMap();
+    } else if (mapAnimating() && now - _map.lastDrawAt >= MAP_ANIM_FRAME_MS) {
+      _map.lastDrawAt = now;
+      drawMap();
+    }
     updateMapEtaOverlay();
     positionMapRecenterBtn();
     if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
@@ -224,6 +238,7 @@ register('map', async () => {
       const previousShip = S.ship;
       refreshShipHop(previousShip)
         .then(async () => {
+          _map.dirty = true;
           drawMap();
           updateMapInfo(_map.selected);
           refreshMapSensors().catch(() => {});
@@ -231,7 +246,7 @@ register('map', async () => {
         })
         .finally(() => { _map.shipArrivalRefreshing = false; });
     }
-    if (Date.now() - _map.visibleShipsFetchedAt >= MAP_VISIBLE_SHIPS_INTERVAL_MS) {
+    if (now - _map.visibleShipsFetchedAt >= MAP_VISIBLE_SHIPS_INTERVAL_MS) {
       refreshVisibleShips();
     }
     _map.animFrame = requestAnimationFrame(loop);
@@ -298,6 +313,7 @@ register('map', async () => {
         S.mapOffset.y += dy;
         _map.targetOffset.x += dx;
         _map.targetOffset.y += dy;
+        _map.dirty = true;
       }
     } else if (ids.length === 2) {
       _map.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -611,7 +627,7 @@ function computeGraphLayout(nodeIds) {
 
 async function reloadMapData() {
   const [planetsData, edgesData, nodesData] = await Promise.all([
-    api('GET', '/planets/?limit=5000'),
+    api('GET', '/planets/map'),
     api('GET', '/planets/connections'),
     api('GET', '/nodes/'),
   ]);
@@ -627,13 +643,39 @@ async function reloadMapData() {
   S.edges = edgesData.edges || [];
 
   const nodeIds = allNodes.length ? allNodes.map(n => n.id) : S.planets.map(p => p.node_id);
-  const layout = computeGraphLayout(nodeIds);
-  _map.nodeCoords = layout;
-  S.nodeCoords = layout;
+  // The layout (and its bounds) is a pure function of the node-id set, so recompute it only when
+  // that set changes. The galaxy is forward-only — nodes are minted, never removed — so count plus
+  // the max id uniquely identifies the set. Conquests and respawns (the frequent galaxy_updated
+  // triggers) don't add nodes, so the common reload reuses the cached geometry and skips the O(N)
+  // layout + bounds work entirely.
+  let maxId = 0;
+  for (const id of nodeIds) { if (id > maxId) maxId = id; }
+  const layoutSig = `${nodeIds.length}|${maxId}`;
+  if (layoutSig !== _map.layoutSig || !_map.bounds) {
+    const layout = computeGraphLayout(nodeIds);
+    _map.nodeCoords = layout;
+    S.nodeCoords = layout;
+    // Bounds via a single pass — Math.min(...) spreads the whole layout onto the call stack, which
+    // is slow and overflows for a galaxy of thousands of nodes.
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const id in layout) {
+      const v = layout[id];
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+    if (minX !== Infinity) {
+      _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ: 0, rangeZ: 1 };
+    }
+    _map.layoutSig = layoutSig;
+  }
+  const layout = _map.nodeCoords;
 
   // Mirror layout positions onto planet/node objects so the rest of the renderer and
   // the ship/orbit checks keep working in layout space (distinct nodes get distinct
-  // float positions, so coordinate equality is effectively node identity).
+  // float positions, so coordinate equality is effectively node identity). These objects are
+  // fresh from the fetch each reload, so this runs even when the layout was reused above.
   for (const p of S.planets) { const c = layout[p.node_id]; if (c) { p.x = c.x; p.y = c.y; p.z = 0; } }
   for (const n of S.otherNodes) { const c = layout[n.id]; if (c) { n.x = c.x; n.y = c.y; n.z = 0; } }
 
@@ -642,15 +684,11 @@ async function reloadMapData() {
     if (p.node_id && p.owner_id) _map.nodeOwnerMap[p.node_id] = p.owner_id;
   }
 
-  const pts = Object.values(layout);
-  if (pts.length) {
-    const xs = pts.map(v => v.x), ys = pts.map(v => v.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minY = Math.min(...ys), maxY = Math.max(...ys);
-    _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ: 0, rangeZ: 1 };
-  }
   if (S.ship) syncShipTravelAnimation(S.ship);
-  await refreshVisibleShips();
+  // Don't block the first paint on the detectable-ships round-trip: paint the galaxy now and let
+  // refreshVisibleShips redraw (it marks the map dirty) once the ships land a moment later.
+  refreshVisibleShips();
+  _map.dirty = true;
   if (S.route === 'map') drawMap();
 }
 
@@ -661,6 +699,7 @@ async function refreshVisibleShips() {
   try {
     _map.visibleShipsFetchedAt = Date.now();
     S.mapVisibleShips = await getVisibleShips();
+    _map.dirty = true;  // ship set may have changed (some appeared/vanished); redraw next frame
   } catch {
     // Leave the previous set in place on a transient failure.
   }
@@ -689,8 +728,16 @@ const _map = {
   travelPathKey: null,
   lastEtaText: '',
   pathRequestFor: null,
+  // Render gating: the loop redraws only when something changed (dirty) or is animating, rather than
+  // every frame. lastDrawAt throttles animation-only frames; layoutSig lets reloadMapData skip
+  // recomputing the (id-derived) node layout when the node set is unchanged.
+  dirty: true,
+  lastDrawAt: 0,
+  layoutSig: null,
 };
 const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;  // how often to re-poll detectable enemy ships
+const MAP_ANIM_FRAME_MS = 33;  // animation-only frames (orbit/travel) throttled to ~30fps
+const GALAXY_RELOAD_DEBOUNCE_MS = 1500;  // coalesce bursts of galaxy_updated into one full reload
 const MAP_INITIAL_SCALE = 2.1;
 const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1.2 : 0.7;
 const MAP_MAX_SCALE = 50;
@@ -835,6 +882,7 @@ function applyZoom(cx, cy, factor) {
   S.mapScale = newScale;
   _map.targetOffset.x = S.mapOffset.x;
   _map.targetOffset.y = S.mapOffset.y;
+  _map.dirty = true;
 }
 
 function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
@@ -920,16 +968,34 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
   }
 }
 
+// True while something on the map is moving and needs a fresh frame even without an explicit
+// change: the camera easing toward its target, our own ship (orbiting when docked or interpolating
+// in transit), or any detectable foreign ship (they orbit/travel every frame).
+function mapAnimating() {
+  if (!_map.proj) return false;
+  if (Math.abs(_map.targetOffset.x - S.mapOffset.x) > 0.5 ||
+      Math.abs(_map.targetOffset.y - S.mapOffset.y) > 0.5) return true;
+  if (S.ship && (shipVisuallyTraveling(S.ship) || shipVisuallyArrived(S.ship))) return true;
+  if (S.mapVisibleShips && S.mapVisibleShips.length) return true;
+  return false;
+}
+
 function drawMap() {
   const canvas = el('map-canvas');
   if (!canvas) return;
   const dpr = window.devicePixelRatio || 1;
   const W = canvas.offsetWidth;
   const H = canvas.offsetHeight || canvas.offsetWidth;
-  canvas.width = W * dpr;
-  canvas.height = H * dpr;
+  // Only resize the backing store when the CSS size or DPR actually changed: assigning
+  // canvas.width/height reallocates and clears the buffer, which is wasteful to do every frame.
+  // The background fillRect below clears the canvas, so a persisted buffer is fine between frames.
+  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+  }
   const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const pal = _map.palette || mapPalette();
 
@@ -1486,10 +1552,22 @@ async function moveShipTo(dest) {
 onSSEEvent('planet', (data) => {
   if (data.node_id !== undefined) {
     _map.nodeOwnerMap[data.node_id] = data.owner_id ?? null;
-    if (S.route === 'map') drawMap();
+    if (S.route === 'map') _map.dirty = true;
   }
 });
-onSSEEvent('galaxy_updated', () => reloadMapData().catch(() => {}));
+// Coalesce bursts of galaxy_updated (NPC raids / claims can fire many in seconds) into at most
+// one full reload per window, and only while the map is open — every other screen reloads its own
+// data on entry and node coordinates are deterministic from the id, so an off-map reload buys
+// nothing. Opening the map always reloads fresh in register('map').
+let _galaxyReloadTimer = null;
+function scheduleGalaxyReload() {
+  if (S.route !== 'map' || _galaxyReloadTimer) return;
+  _galaxyReloadTimer = setTimeout(() => {
+    _galaxyReloadTimer = null;
+    if (S.route === 'map') reloadMapData().catch(() => {});
+  }, GALAXY_RELOAD_DEBOUNCE_MS);
+}
+onSSEEvent('galaxy_updated', scheduleGalaxyReload);
 onSSEEvent('foreign_ship', () => {
   if (S.route === 'map' && !shipVisuallyTraveling(S.ship)) {
     refreshMapSensors().catch(() => {});

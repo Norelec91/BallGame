@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from api.database import get_db
 from api.schemas.doronzo import DoronzoStatusResponse
-from api.services.doronzo_state_service import doronzo_status_payload
+from api.services.npc_player_service import doronzo_status_payload
 from game import constants
 
 router = APIRouter(prefix="/config", tags=["config"])

@@ -10,17 +10,17 @@
 # Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
 # human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
 PLANETS_PER_PLAYER = 10
-# A destroyed Doronzo defender is re-seeded by the background tick this long after it dies. The
+# A destroyed NPC defender is re-seeded by the background tick this long after it dies. The
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
-DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Hourly Doronzo offensive: every interval the NPC sends up to DORONZO_OFFENSIVE_PLANET_COUNT idle
+DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
+# Hourly NPC offensive: every interval the NPC sends up to DEFAULT_NPC_OFFENSIVE_PLANET_COUNT idle
 # defenders toward the nearest eligible world — a player world to conquer or an unclaimed neutral one
 # to claim (capitals, tutorial colonies, and novice-protected players are off limits; two attackers
-# never hit the same planet). Driven by the background tick via game_state.last_doronzo_offensive_at,
+# never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at,
 # so the schedule survives restarts.
-DORONZO_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
-DORONZO_OFFENSIVE_PLANET_COUNT = 2
+DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
+DEFAULT_NPC_OFFENSIVE_PLANET_COUNT = 2
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is
@@ -50,13 +50,13 @@ BRIDGE_MIN_WEIGHT = 4        # legacy: floor for degenerate near-zero distances
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
 MAX_MODULE_BONUS = 6
-# Doronzo defender combat modules are forged one notch above the player-craftable ceiling
-# (MAX_MODULE_BONUS), so a Sentinel out-guns any player loadout. Sensors/cloaking are kept weak
+# NPC defender combat modules are forged one notch above the player-craftable ceiling
+# (MAX_MODULE_BONUS), so a defender out-guns any player loadout. Sensors/cloaking are kept weak
 # (configured in game/galaxy_generation.py).
-DORONZO_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
-# Doronzo defenders are built one ship level above the player ceiling (MAX_SHIP_LEVEL), so their
+DEFAULT_NPC_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
+# NPC defenders are built one ship level above the player ceiling (MAX_SHIP_LEVEL), so their
 # hull/HP also out-scale any player ship; players cannot reach this level (upgrade_ship caps at MAX).
-DORONZO_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
+DEFAULT_NPC_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
 
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step

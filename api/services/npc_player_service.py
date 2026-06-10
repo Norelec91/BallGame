@@ -1,14 +1,13 @@
-"""Helpers for Doronzo conquest counters and global campaign state, plus shared faction helpers
-(last-planet capital protection and owner->faction resolution).
+"""Helpers for Doronzo conquest counters and global campaign state, plus shared NPC-player helpers
+(last-planet capital protection and owner->NPC resolution).
 
 The Doronzo conquest leaderboard (record_doronzo_conquest / doronzo_status_payload and the
 players.doronzo_planets_conquered counter) is intentionally a Doronzo-only feature and is NOT
-generalized to other factions."""
+generalized to other NPCs."""
 import time
 from typing import Optional
 
-from game.factions import DORONZO, Faction, faction_for_username
-from game.galaxy_generation import DORONZO_EMPIRE_USERNAME
+from game.npc_players import DORONZO, NPCPlayer, npc_player_for_username
 from models import GameState, Planet, Player
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 
@@ -31,24 +30,24 @@ def ensure_global_game_state(db=None) -> GameState:
     return state
 
 
-def faction_of_owner(db, owner_id: Optional[int]) -> Optional[Faction]:
-    """The faction whose NPC owns this planet/ship, or None for a human player / unclaimed. Faction
-    NPCs live in the negative id space, so only negative ids are looked up."""
+def npc_player_of_owner(db, owner_id: Optional[int]) -> Optional[NPCPlayer]:
+    """The NPC that owns this planet/ship, or None for a human player / unclaimed. NPCs live in the
+    negative id space, so only negative ids are looked up."""
     if owner_id is None or owner_id >= 0:
         return None
     username = db.query(Player.username).filter(Player.id == owner_id).scalar()
-    return faction_for_username(username)
+    return npc_player_for_username(username)
 
 
-def enforce_faction_last_planet_capital(db, faction: Optional[Faction]) -> None:
-    """Keep a faction's last world alive: when the faction is down to a single planet, mark it a
-    capital so players can no longer conquer it (the faction is never wiped out entirely); when it
-    holds more than one, clear the flag again so a recovered faction has no protected capital. A
-    no-op when faction is None. Call wherever the faction's planet count changes (a player taking one
-    of its worlds, or one of its raids taking a player's)."""
-    if faction is None:
+def enforce_npc_last_planet_capital(db, npc_player: Optional[NPCPlayer]) -> None:
+    """Keep an NPC's last world alive: when the NPC is down to a single planet, mark it a capital so
+    players can no longer conquer it (the NPC is never wiped out entirely); when it holds more than
+    one, clear the flag again so a recovered NPC has no protected capital. A no-op when npc_player is
+    None. Call wherever the NPC's planet count changes (a player taking one of its worlds, or one of
+    its raids taking a player's)."""
+    if npc_player is None:
         return
-    npc = db.query(Player).filter(Player.username == faction.username).first()
+    npc = db.query(Player).filter(Player.username == npc_player.username).first()
     if npc is None:
         return
     planets = db.query(Planet).filter(Planet.owner_id == npc.id).all()
@@ -63,13 +62,13 @@ def enforce_faction_last_planet_capital(db, faction: Optional[Faction]) -> None:
 
 def is_doronzo_owner(db, owner_id: Optional[int]) -> bool:
     """True when this owner is specifically the Doronzo Empire NPC. Kept for the Doronzo-only
-    conquest leaderboard hook (record_doronzo_conquest); use faction_of_owner for generic NPC
-    checks across all factions."""
+    conquest leaderboard hook (record_doronzo_conquest); use npc_player_of_owner for generic NPC
+    checks across all NPCs."""
     if owner_id is None:
         return False
     return db.query(Player.id).filter(
         Player.id == owner_id,
-        Player.username == DORONZO_EMPIRE_USERNAME,
+        Player.username == DORONZO.username,
     ).first() is not None
 
 

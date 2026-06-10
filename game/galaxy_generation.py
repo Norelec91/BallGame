@@ -28,10 +28,9 @@ from .constants import (
     MAX_PLANET_LEVEL,
     PLANETS_PER_PLAYER,
 )
-from .factions import (
-    DORONZO,
-    FACTIONS,
-    Faction,
+from .npc_players import (
+    NPC_PLAYERS,
+    NPCPlayer,
     defender_module_bonus,
     defender_module_names,
     defender_name,
@@ -44,10 +43,8 @@ from .planets import calculate_level
 
 logger = logging.getLogger(__name__)
 
-# Backwards-compatible alias for the Doronzo NPC username; identity now flows through the faction
-# registry (game/factions.py). Reserved planet/ship name helpers and defender_name are re-exported
-# from there (the regexes scan every faction), so call sites importing them from here are unchanged.
-DORONZO_EMPIRE_USERNAME = DORONZO.username
+# Reserved planet/ship name helpers and defender_name are re-exported from game/npc_players (the
+# regexes scan every NPC), so call sites importing them from here are unchanged.
 
 
 def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
@@ -156,9 +153,9 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
 
 def free_planet_target(db) -> int:
     """Minimum number of unclaimed neutral planets to keep available for colonization:
-    PLANETS_PER_PLAYER per registered human player (faction NPCs are excluded), with a floor of
+    PLANETS_PER_PLAYER per registered human player (NPC players are excluded), with a floor of
     PLANETS_PER_PLAYER so a fresh galaxy with no players still has a starter buffer."""
-    # Faction NPCs live in the negative id space; real players keep positive autoincrement ids.
+    # NPC players live in the negative id space; real players keep positive autoincrement ids.
     players = db.query(Player).filter(Player.id >= 0).count()
     return max(1, players) * PLANETS_PER_PLAYER
 
@@ -198,18 +195,18 @@ def ensure_starter_planet_pair_available(db=None) -> bool:
     return created
 
 
-# Each faction planet is guarded by a defender ship parked in its orbit; a defender ship in orbit
+# Each NPC planet is guarded by a defender ship parked in its orbit; a defender ship in orbit
 # blocks conquest/terraforming/bio until it is destroyed in a duel (see
 # api/services/planet_action_service.py). The eight module slots point at shared NPC catalog rows
-# (one set per faction, named "<prefix> Weapon" etc.), the same way every starter ship shares the
+# (one set per NPC, named "<prefix> Weapon" etc.), the same way every starter ship shares the
 # base modules.
 
 
-def _faction_defender_modules(db, faction: Faction) -> dict:
-    """Fetch the shared defender modules for this faction in one query, creating any missing at
-    their configured bonus (the faction's combat bonus, or its per-slot override for the weak
-    slots). Shared global catalog rows (owner_id=None), so they are made at most once."""
-    names = defender_module_names(faction)
+def _npc_defender_modules(db, npc_player: NPCPlayer) -> dict:
+    """Fetch the shared defender modules for this NPC in one query, creating any missing at their
+    configured bonus (the NPC's combat bonus, or its per-slot override for the weak slots). Shared
+    global catalog rows (owner_id=None), so they are made at most once."""
+    names = defender_module_names(npc_player)
     existing = {
         item.name: item
         for item in db.query(ItemCatalog).filter(ItemCatalog.name.in_(names.values())).all()
@@ -219,18 +216,18 @@ def _faction_defender_modules(db, faction: Faction) -> dict:
         item = existing.get(name)
         if item is None:
             item = ItemCatalog(name=name, type="module", ship_slot=slot,
-                               bonus=defender_module_bonus(faction, slot), cost=0, owner_id=None)
+                               bonus=defender_module_bonus(npc_player, slot), cost=0, owner_id=None)
             db.add(item)
             db.flush()
         modules[slot] = item
     return modules
 
 
-def _make_maxed_ship(faction: Faction, npc_id: int, node_id: int, name: str, modules: dict, now: int) -> Ship:
-    """Build a defender ship parked on the planet node: every slot equipped from the faction's
-    shared modules (combat slots maxed, no cloaking slot) and the hull raised to the faction's
-    defender level (one above the player cap) through the canonical upgrade scaling, so its hull/HP
-    and hold out-scale any player ship. Full battery, defensive stance."""
+def _make_maxed_ship(npc_player: NPCPlayer, npc_id: int, node_id: int, name: str, modules: dict, now: int) -> Ship:
+    """Build a defender ship parked on the planet node: every slot equipped from the NPC's shared
+    modules (combat slots maxed, no cloaking slot) and the hull raised to the NPC's defender level
+    (one above the player cap) through the canonical upgrade scaling, so its hull/HP and hold
+    out-scale any player ship. Full battery, defensive stance."""
     ship = Ship(
         owner_id=npc_id,
         name=name,
@@ -250,19 +247,19 @@ def _make_maxed_ship(faction: Faction, npc_id: int, node_id: int, name: str, mod
         last_energy_check=now,
         stance="defensive",
     )
-    while ship.level < faction.defender_level:
+    while ship.level < npc_player.defender_level:
         apply_ship_upgrade(ship)
     return ship
 
 
-def _seed_faction_defenders(db, faction: Faction, npc: Player, now: int) -> int:
-    """Give every planet this faction owns that lacks a live defender a maxed defender ship parked
-    in its orbit, subject to the respawn cooldown. A planet whose node already hosts one of the
-    faction's ships is skipped; a planet whose defender was destroyed less than the faction's respawn
-    window ago is left for a later tick. Seeding a defender clears the planet's death marker. Defender
-    names are the reserved defender_name(faction, node_id) (e.g. 'Doronzo Sentinel #42'), a namespace
+def _seed_npc_defenders(db, npc_player: NPCPlayer, npc: Player, now: int) -> int:
+    """Give every planet this NPC owns that lacks a live defender a maxed defender ship parked in
+    its orbit, subject to the respawn cooldown. A planet whose node already hosts one of the NPC's
+    ships is skipped; a planet whose defender was destroyed less than the NPC's respawn window ago
+    is left for a later tick. Seeding a defender clears the planet's death marker. Defender names
+    are the reserved defender_name(npc_player, node_id) (e.g. 'Doronzo Sentinel #42'), a namespace
     players cannot take, so they never collide. Idempotent. Returns the number of defenders added."""
-    modules = _faction_defender_modules(db, faction)
+    modules = _npc_defender_modules(db, npc_player)
     defended_node_ids = {
         nid
         for (nid,) in db.query(Ship.current_node_id)
@@ -275,62 +272,62 @@ def _seed_faction_defenders(db, faction: Faction, npc: Player, now: int) -> int:
         if planet.node_id in defended_node_ids:
             continue
         died = planet.doronzo_defender_died_at
-        if died is not None and now - died < faction.respawn_seconds:
+        if died is not None and now - died < npc_player.respawn_seconds:
             continue  # still cooling down from its last death
-        db.add(_make_maxed_ship(faction, npc.id, planet.node_id,
-                                defender_name(faction, planet.node_id), modules, now))
+        db.add(_make_maxed_ship(npc_player, npc.id, planet.node_id,
+                                defender_name(npc_player, planet.node_id), modules, now))
         planet.doronzo_defender_died_at = None
         added += 1
     db.flush()
     return added
 
 
-def faction_npc(db, faction: Faction) -> Player | None:
-    """The Player row backing this faction's NPC, or None if it has not been minted yet."""
-    return db.query(Player).filter(Player.username == faction.username).first()
+def npc_player_row(db, npc_player: NPCPlayer) -> Player | None:
+    """The Player row backing this NPC, or None if it has not been minted yet."""
+    return db.query(Player).filter(Player.username == npc_player.username).first()
 
 
-def respawn_faction_defenders(db, now: int | None = None) -> int:
-    """Re-seed every faction's defenders whose respawn cooldown has elapsed (for the background
-    tick). A thin wrapper over the cooldown-aware seeder; returns the total number respawned."""
+def respawn_npc_defenders(db, now: int | None = None) -> int:
+    """Re-seed every NPC's defenders whose respawn cooldown has elapsed (for the background tick).
+    A thin wrapper over the cooldown-aware seeder; returns the total number respawned."""
     now = int(time.time()) if now is None else now
     total = 0
-    for faction in FACTIONS:
-        npc = faction_npc(db, faction)
+    for npc_player in NPC_PLAYERS:
+        npc = npc_player_row(db, npc_player)
         if npc is not None:
-            total += _seed_faction_defenders(db, faction, npc, now)
+            total += _seed_npc_defenders(db, npc_player, npc, now)
     return total
 
 
-def ensure_faction(db, faction: Faction) -> Player:
-    """Ensure one faction's NPC exists and that each planet it still owns has a maxed defender ship
-    in orbit. Faction planets are not seeded or replenished, so this only mints the NPC on a fresh
+def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
+    """Ensure one NPC's Player row exists and that each planet it still owns has a maxed defender
+    ship in orbit. NPC planets are not seeded or replenished, so this only mints the NPC on a fresh
     database and respawns defenders for whatever planets it currently holds. Idempotent."""
-    npc = faction_npc(db, faction)
+    npc = npc_player_row(db, npc_player)
     if npc is None:
         # NPCs live in the negative id space (real players keep their positive autoincrement ids);
-        # the id is fixed in the faction config. combat_unlocked=True: a hostile NPC, never
+        # the id is fixed in the NPC config. combat_unlocked=True: a hostile NPC, never
         # novice-protected.
-        npc = Player(id=faction.npc_id, username=faction.username, is_owner=False,
+        npc = Player(id=npc_player.npc_id, username=npc_player.username, is_owner=False,
                      is_admin=False, combat_unlocked=True)
         db.add(npc)
         db.flush()
 
-    defenders_added = _seed_faction_defenders(db, faction, npc, int(time.time()))
+    defenders_added = _seed_npc_defenders(db, npc_player, npc, int(time.time()))
     if defenders_added:
-        logger.info("Respawned %d %s defender ships", defenders_added, faction.username)
+        logger.info("Respawned %d %s defender ships", defenders_added, npc_player.username)
     return npc
 
 
-def ensure_factions(db=None) -> None:
-    """Ensure every registered faction's NPC exists and its planets are garrisoned. Idempotent;
+def ensure_npc_players(db=None) -> None:
+    """Ensure every registered NPC's Player row exists and its planets are garrisoned. Idempotent;
     runs at startup (api/main.py)."""
     if db is None:
         from database import get_db
         with get_db() as owned_db:
-            return ensure_factions(owned_db)
-    for faction in FACTIONS:
-        ensure_faction(db, faction)
+            return ensure_npc_players(owned_db)
+    for npc_player in NPC_PLAYERS:
+        ensure_npc_player(db, npc_player)
 
 
 def pick_unassigned_planet(db) -> "Planet | None":

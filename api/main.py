@@ -46,11 +46,11 @@ async def lifespan(app: FastAPI):
     from database import create_tables
     from migrations import run_migrations
     from api.scheduler import start_scheduler
-    from api.services.doronzo_state_service import ensure_global_game_state
+    from api.services.npc_player_service import ensure_global_game_state
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
     from api.services.telegram_conquister_service import start as start_conquister, stop as stop_conquister
-    from game.galaxy_generation import ensure_factions, ensure_free_planet_buffer
+    from game.galaxy_generation import ensure_npc_players, ensure_free_planet_buffer
 
     set_loop(asyncio.get_running_loop())
     create_tables()
@@ -60,10 +60,10 @@ async def lifespan(app: FastAPI):
     logger.info("Database tables ready")
     ensure_global_game_state()
     reset_timestamps()
-    # Ensure each faction NPC exists and its surviving planets have defenders, then top up the
-    # unclaimed pool to PLANETS_PER_PLAYER colonizable planets per player. Faction planets are no
+    # Ensure each NPC's Player row exists and its surviving planets have defenders, then top up the
+    # unclaimed pool to PLANETS_PER_PLAYER colonizable planets per player. NPC planets are no
     # longer seeded, so neither call mints a galactic core; node ids just grow outward on demand.
-    ensure_factions()
+    ensure_npc_players()
     ensure_free_planet_buffer()
     logger.info("Galaxy ready")
     if os.path.isdir(_webapp_dir):

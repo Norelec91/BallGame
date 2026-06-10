@@ -138,23 +138,20 @@ class GameState(Base):
         nullable=True,
     )
     last_doronzo_conquest_at = Column(BigInteger, nullable=True)
-    # When the hourly Doronzo offensive last ran, so the tick schedules the next raid across
-    # restarts. NULL = not yet initialized (set by reset_timestamps at startup).
-    last_doronzo_offensive_at = Column(BigInteger, nullable=True)
 
     last_doronzo_conqueror = relationship("Player", foreign_keys=[last_doronzo_conqueror_id])
     last_doronzo_conquered_planet = relationship("Planet", foreign_keys=[last_doronzo_conquered_planet_id])
 
 
-class FactionState(Base):
-    """Per-faction operational state for the hostile NPC factions (game/factions.py). One row per
-    faction, keyed by its stable `key`. Holds the offensive schedule so the tick can pace each
-    faction's raids independently and the cadence survives restarts. (The Doronzo conquest
-    leaderboard stays on GameState — it is a Doronzo-only feature, not generalized to factions.)"""
-    __tablename__ = "faction_state"
+class NPCPlayerState(Base):
+    """Per-NPC operational state for the hostile NPC players (game/npc_players.py). One row per NPC,
+    keyed by its stable `key`. Holds the offensive schedule so the tick can pace each NPC's raids
+    independently and the cadence survives restarts. (The Doronzo conquest leaderboard stays on
+    GameState — it is a Doronzo-only feature, not generalized to NPCs.)"""
+    __tablename__ = "npc_player_state"
 
-    faction_key = Column(String(32), primary_key=True)
-    # When this faction's offensive last ran, so the tick schedules its next raid across restarts.
+    npc_player_key = Column(String(32), primary_key=True)
+    # When this NPC's offensive last ran, so the tick schedules its next raid across restarts.
     # NULL / missing row = not yet run, so the first run fires immediately.
     last_offensive_at = Column(BigInteger, nullable=True)
 

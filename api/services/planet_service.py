@@ -178,10 +178,15 @@ def map_node_ids(db: Session, player) -> set[int]:
 
 
 def map_nodes(db: Session, player) -> List[SpaceNode]:
-    ids = map_node_ids(db, player)
-    if not ids:
+    """Nodes to render. Normal players get the full node topology in a single SELECT, instead of
+    fetching every id and re-querying with a giant IN (slow on a galaxy of thousands of nodes);
+    onboarding players keep their small restricted set."""
+    restricted = restricted_tutorial_node_ids(db, player)
+    if restricted is None:
+        return db.query(SpaceNode).all()
+    if not restricted:
         return []
-    return db.query(SpaceNode).filter(SpaceNode.id.in_(ids)).all()
+    return db.query(SpaceNode).filter(SpaceNode.id.in_(restricted)).all()
 
 
 def create_planet(db: Session, planet_data: dict) -> Planet:
