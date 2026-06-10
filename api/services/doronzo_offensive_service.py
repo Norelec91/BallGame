@@ -1,8 +1,8 @@
 """Hourly Doronzo Empire offensive: the NPC raids player worlds and claims neutral ones.
 
 Driven by the background tick (api/services/tick_service.py) once every
-DORONZO_OFFENSIVE_INTERVAL_SECONDS. Each run, EVERY idle Doronzo defender sets out toward the
-*nearest* eligible planet from where it sits — a player-occupied world to conquer, or an unclaimed
+DORONZO_OFFENSIVE_INTERVAL_SECONDS. Each run, a few idle Doronzo defenders set out toward the
+*nearest* eligible planet from where they sit — a player-occupied world to conquer, or an unclaimed
 neutral world to claim. Instead of teleporting, each ship travels to its target like any player ship
 (start_travel), and the outcome is resolved when it arrives (resolve_doronzo_arrival, from
 finalize_ship_arrival): an owned world is taken by beating its garrison (a loss leaves the raider
@@ -17,6 +17,7 @@ from sqlalchemy.orm import joinedload
 
 from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
+    DORONZO_OFFENSIVE_PLANET_COUNT,
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
@@ -139,7 +140,7 @@ def _nearest_unclaimed_target(distances: dict, targets_by_node: dict, claimed: s
 
 
 def run_doronzo_offensive(db, now: int) -> int:
-    """Run one Doronzo offensive: every idle Doronzo defender sets out toward the nearest eligible
+    """Run one Doronzo offensive: a few idle Doronzo defenders set out toward the nearest eligible
     world — a player world to conquer or a neutral one to claim — traveling there like any ship (no
     teleport). The outcome is resolved on arrival (resolve_doronzo_arrival). Returns the ships sent."""
     npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
@@ -151,9 +152,7 @@ def run_doronzo_offensive(db, now: int) -> int:
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    # Every idle defender joins the wave; a random order just decides who gets first pick of the
-    # nearest targets. The number that actually launch is bounded by the distinct eligible targets.
-    random.shuffle(raiders)
+    raiders = random.sample(raiders, min(DORONZO_OFFENSIVE_PLANET_COUNT, len(raiders)))
 
     targets_by_node = {p.node_id: p for p in candidates}
     # A Doronzo ship's name tracks the node it is bound to ("Doronzo Sentinel #<node_id>", which is
