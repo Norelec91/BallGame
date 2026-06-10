@@ -35,6 +35,7 @@ from .constants import (
 from .economy import apply_ship_upgrade, battery_capacity
 from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
 from .planets import calculate_level
+from repositories.players import allocate_npc_id
 
 logger = logging.getLogger(__name__)
 
@@ -341,9 +342,11 @@ def ensure_doronzo_empire(db=None) -> Player:
 
     npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
     if npc is None:
-        # combat_unlocked=True: the Doronzo Empire is a hostile NPC, never novice-protected.
-        npc = Player(username=DORONZO_EMPIRE_USERNAME, is_owner=False, is_admin=False,
-                     combat_unlocked=True)
+        # NPCs live in the negative id space (real players keep their positive autoincrement ids);
+        # the Doronzo Empire is the first, id -1. combat_unlocked=True: a hostile NPC, never
+        # novice-protected.
+        npc = Player(id=allocate_npc_id(db), username=DORONZO_EMPIRE_USERNAME, is_owner=False,
+                     is_admin=False, combat_unlocked=True)
         db.add(npc)
         db.flush()
 

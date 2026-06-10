@@ -19,7 +19,7 @@ DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
 # limits; two attackers never hit the same planet). Driven by the background tick via
 # game_state.last_doronzo_offensive_at, so the schedule survives restarts.
 DORONZO_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
-DORONZO_OFFENSIVE_PLANET_COUNT = 2
+DORONZO_OFFENSIVE_PLANET_COUNT = 10
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is

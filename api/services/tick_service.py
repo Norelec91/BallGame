@@ -38,7 +38,7 @@ from repositories.notifications import add_notification
 from repositories.players import player_by_id
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship
-from api.services.doronzo_offensive_service import run_doronzo_offensive
+from api.services.doronzo_offensive_service import resolve_doronzo_arrival, run_doronzo_offensive
 from api.services.doronzo_state_service import ensure_global_game_state
 from api.notification_messages import (
     deposit_full_notice,
@@ -160,6 +160,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
         return False
 
     owner = player_by_id(db, ship.owner_id)
+    arrived_at_destination = False
 
     # Catch up every overdue hop using the actual arrival time as the next departure,
     # so departure_epoch_seconds is accurate and the frontend animation fraction is correct.
@@ -172,6 +173,7 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
             ship.final_arrival_epoch_seconds = 0
             ship.initial_departure_epoch_seconds = 0
             ship.next_hop_node_id = None
+            arrived_at_destination = True
             dest_node = db.get(SpaceNode, ship.destination_node_id)
             if owner and dest_node:
                 dest_label = dest_node.name if dest_node.name else f"node #{dest_node.id}"
@@ -206,6 +208,12 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 ship.next_hop_node_id = None
                 ship.destination_node_id = ship.current_node_id
                 break
+
+    # A Doronzo raider that has just reached its target resolves the garrison fight here, once: it
+    # conquers the world (and stays as its garrison) or is left disabled in orbit. No-op for any
+    # non-Doronzo ship (resolve_doronzo_arrival self-gates on the NPC owner).
+    if arrived_at_destination and resolve_doronzo_arrival(db, ship, now):
+        broadcast_after_commit(db, "galaxy_updated", {})
 
     arriving_cloaking = effective_cloaking(db, ship)
     mark_onboarding_voyage_if_arrived(db, ship)

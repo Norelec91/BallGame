@@ -38,7 +38,11 @@ from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_for_action
-from api.services.doronzo_state_service import is_doronzo_owner, record_doronzo_conquest
+from api.services.doronzo_state_service import (
+    enforce_doronzo_last_planet_capital,
+    is_doronzo_owner,
+    record_doronzo_conquest,
+)
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from repositories.inventory import (
     adjust_planet_item,
@@ -378,6 +382,9 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     planet.last_mine_check = now
     if was_doronzo_planet:
         record_doronzo_conquest(db, ship.owner_id, planet.id, now)
+        # The empire just lost a world: if it is down to its last, make that one a capital so it
+        # can never be wiped out entirely.
+        enforce_doronzo_last_planet_capital(db)
 
     add_notification(
         db, ship.owner_id,

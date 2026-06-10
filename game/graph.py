@@ -72,3 +72,30 @@ def dijkstra_path(db, from_id: int, to_id: int) -> Optional[list[int]]:
                 heapq.heappush(heap, (nd, v))
 
     return None
+
+
+def dijkstra_distances(db, from_id: int) -> dict[int, int]:
+    """Return the minimum edge-weight distance from from_id to every reachable node.
+
+    Single-source Dijkstra over the whole edge set (loaded once), run to completion with no early
+    exit, so one call yields distances to all nodes — used to pick the nearest target without a
+    separate pathfind per candidate. from_id maps to 0; unreachable nodes are absent from the map."""
+    adj: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for a, b, w in db.query(
+        NodeConnection.node_a_id, NodeConnection.node_b_id, NodeConnection.weight
+    ).all():
+        adj[a].append((b, w))
+        adj[b].append((a, w))
+
+    dist: dict[int, int] = {from_id: 0}
+    heap = [(0, from_id)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist.get(u, float("inf")):
+            continue
+        for v, w in adj[u]:
+            nd = d + w
+            if nd < dist.get(v, float("inf")):
+                dist[v] = nd
+                heapq.heappush(heap, (nd, v))
+    return dist

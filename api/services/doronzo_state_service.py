@@ -3,7 +3,7 @@ import time
 from typing import Optional
 
 from game.galaxy_generation import DORONZO_EMPIRE_USERNAME
-from models import GameState, Player
+from models import GameState, Planet, Player
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 
 GLOBAL_GAME_STATE_ID = 1
@@ -23,6 +23,25 @@ def ensure_global_game_state(db=None) -> GameState:
         db.add(state)
         db.flush()
     return state
+
+
+def enforce_doronzo_last_planet_capital(db) -> None:
+    """Keep the Doronzo Empire's last world alive: when the empire is down to a single planet, mark
+    it a capital so players can no longer conquer it (the empire is never wiped out entirely); when
+    it holds more than one, clear the flag again so a recovered empire has no protected capital.
+    Call wherever the empire's planet count changes (a player taking a Doronzo world, or a Doronzo
+    raid taking a player's)."""
+    npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
+    if npc is None:
+        return
+    planets = db.query(Planet).filter(Planet.owner_id == npc.id).all()
+    if len(planets) == 1:
+        if not planets[0].is_capital:
+            planets[0].is_capital = True
+    else:
+        for planet in planets:
+            if planet.is_capital:
+                planet.is_capital = False
 
 
 def is_doronzo_owner(db, owner_id: Optional[int]) -> bool:
