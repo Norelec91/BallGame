@@ -14,10 +14,10 @@ PLANETS_PER_PLAYER = 10
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
 DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Hourly Doronzo offensive: every interval the NPC sends up to one raider per real player, each to a
-# distinct nearest player-occupied planet (capitals, tutorial colonies, and novice-protected players
-# are off limits; two attackers never hit the same planet). Driven by the background tick via
-# game_state.last_doronzo_offensive_at, so the schedule survives restarts.
+# Hourly Doronzo offensive: every interval EVERY idle Doronzo defender sets out toward the nearest
+# eligible world — a player world to conquer or an unclaimed neutral one to claim (capitals, tutorial
+# colonies, and novice-protected players are off limits; two attackers never hit the same planet).
+# Driven by the background tick via game_state.last_doronzo_offensive_at, so it survives restarts.
 DORONZO_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
