@@ -227,7 +227,7 @@ function renderPlanetHeader(p, isOwner, showViewer = true, planetItems = null, s
           ${p.is_capital ? `<span class="chip chip-warn planet-capital-inline">${rtsIcon('capital')} Capital</span>` : ''}
           ${p.owner?.novice_protected ? `<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered">${rtsIcon('shield')} Novice</span>` : ''}
         </span>
-        <span class="chip chip-accent level-chip" id="planet-level-chip">Level ${fmtNumber(p.level)}</span>
+        <span class="chip chip-accent" id="planet-level-chip">Level ${fmtNumber(p.level)}</span>
       </div>
       ${p.owner_id ? `
         <div class="row">

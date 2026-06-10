@@ -71,7 +71,7 @@ function startVitalsTimer(s) {
       const energyPct = Math.round((energy / energyMax) * 100);
       const energyCountEl  = el('vitals-energy-count');
       const energyMeterEl  = el('vitals-energy-meter');
-      if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))} / ${fmtNumber(energyMax)}`;
+      if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))}/${fmtNumber(energyMax)}`;
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
       if (S.ship?.id === s.id) { S.ship.energy = Math.round(energy); updateTopbarShipStats(); }
       if (S.missionObjective?.action === 'ship') {
@@ -358,7 +358,7 @@ function renderShipCommand(s, holdUsed, orbitPlanet, opts = {}) {
   return `
     <div class="row">
       ${nameCell}
-      <span class="chip chip-accent level-chip">Level ${fmtNumber(s.level)}</span>
+      <span class="chip chip-accent">Level ${fmtNumber(s.level)}</span>
     </div>
     ${row('Owner', readOnly ? esc(opts.ownerName || 'Unknown') : S.player.username)}
     ${readOnly
@@ -390,7 +390,7 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
     <div class="vitals-steps">
       <div class="vitals-step is-${v.hullTone}">
         <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
-        <div class="bio-health-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
+        <div class="bio-health-count">${fmtNumber(s.hp)}/${fmtNumber(s.hull)}</div>
         <div class="bio-health-meter"><span style="width:${v.hpPct}%"></span></div>
       </div>
     </div>`;
@@ -407,20 +407,20 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
     <div class="vitals-steps">
       <div class="vitals-step is-${v.hullTone}">
         <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
-        <div class="bio-health-count" id="vitals-hull-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
+        <div class="bio-health-count" id="vitals-hull-count">${fmtNumber(s.hp)}/${fmtNumber(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:${v.hpPct}%"></span></div>
         ${repairBtn}
       </div>
       <div class="vitals-step is-${v.energyTone}" id="ship-energy-card">
         <div class="bio-health-top"><span>${rtsIcon('battery')} Energy</span></div>
-        <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)} / ${fmtNumber(v.energyMax)}</div>
+        <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)}/${fmtNumber(v.energyMax)}</div>
         <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:${v.energyPct}%"></span></div>
       </div>
       <button type="button" class="vitals-step vitals-hold-card is-${v.holdTone}" id="ship-hold-card" aria-haspopup="dialog" aria-label="Manage cargo hold">
         <div class="hold-card-shell">
           <div class="hold-card-main">
             <div class="bio-health-top"><span>${rtsIcon('load')} Cargo Hold</span></div>
-            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${fmtNumber(holdUsed)} / ${fmtNumber(s.hold)} units</div>
+            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${fmtNumber(holdUsed)}/${fmtNumber(s.hold)} units</div>
             <div class="bio-health-meter"><span style="width:${v.holdPct}%"></span></div>
           </div>
         </div>
@@ -466,7 +466,6 @@ function moduleRow(label, slot, item, s = null, stats = null, opts = {}) {
       <div class="module-name"><span>Not installed</span></div>
     </div>`;
   }
-  const excChip = item.exceptional ? `<span class="chip chip-exceptional">EXC</span>` : '';
   const canOvervolt = !opts.readOnly && OVERVOLTABLE_SLOTS.has(slot);
   const isOvervolted = !!(s && s[`overvolt_${slot}`]);
   const ovStrain = Math.max(0, Number(GAME.OVERVOLT_STRAIN_PER_BONUS || 0) * Number(item.bonus || 0));
@@ -478,12 +477,16 @@ function moduleRow(label, slot, item, s = null, stats = null, opts = {}) {
   const unequipBtn = opts.readOnly
     ? ''
     : `<button class="btn btn-danger btn-sm btn-icon module-unequip" data-unequip-slot="${slot}" title="Unequip">${rtsIcon('close')}</button>`;
+  const badgeActions = overvoltBtn || unequipBtn
+    ? `<span class="module-badge-actions">${overvoltBtn}${unequipBtn}</span>`
+    : '';
   return `<div class="module-card module-card-compact" data-module-slot="${esc(slot)}" role="button" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="module-head">
       <span class="module-title">${rtsIcon(icon)} <span class="module-slot">${label}</span></span>
-      <span class="module-head-meta">${ovChip}${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span>${excChip}</span>
+      ${badgeActions}
     </div>
-    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span><span class="module-btns">${overvoltBtn}${unequipBtn}</span></div>
+    <div class="module-head-meta module-status-row">${ovChip}${powerChip}<span class="chip chip-accent module-bonus">+${fmtNumber(item.bonus)}</span></div>
+    <div class="module-name"><span>${esc(moduleDisplayName(item))}</span></div>
   </div>`;
 }
 

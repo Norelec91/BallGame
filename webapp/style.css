@@ -525,7 +525,10 @@ color:var(--text-bright);font-size:10px;font-weight:400;letter-spacing:normal;te
 width:14px;height:14px;vertical-align:-0.20em;
 }
 #topbar-ship-status .topbar-brand-text{
-line-height:1;margin-right:6px;
+line-height:1;margin-right:6px;white-space:nowrap;flex:0 0 auto;min-width:max-content;
+}
+#topbar-ship-status{
+flex-wrap:nowrap;
 }
 header,.tab-bar,#myplanets-header,#leaderboard-header,#notif-header{
 background:var(--panel-gradient),var(--dither);border-color:var(--bevel-lo)var(--bevel-lo)var(--bevel-hi)var(--bevel-hi);box-shadow:inset 0 1px 0 var(--bevel-hi),inset 0 -2px 0 var(--bevel-lo),0 2px 0 #000;
@@ -958,9 +961,6 @@ margin-top:10px;padding-top:9px;border-top:1px solid rgba(112,208,191,.13);
 }
 .planet-biosphere-block .biosphere-health{
 margin-bottom:0;padding:0;border:0;background:transparent;
-}
-.level-chip{
-min-height:22px !important;height:22px !important;padding:2px 8px !important;display:inline-flex;align-items:center;justify-content:center;line-height:1 !important;
 }
 .empty-muted,.notif-empty{
 color:rgba(122,170,187,.62)!important;font-size:10px !important;letter-spacing:.09em;text-transform:uppercase;font-family:var(--font-mono);
@@ -1635,7 +1635,7 @@ font-size:9px !important;line-height:1 !important;text-transform:uppercase;
 .text-muted,.empty-muted{
 font-size:10px;line-height:1.35;
 }
-.chip,.capital-badge,.level-chip,.planet-capital-inline{
+.chip,.capital-badge,.planet-capital-inline{
 font-size:8px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.08em !important;text-transform:uppercase;
 }
 input,select,.form-group input,.form-group select,.rename-input,#transfer-qty,.topbar-brand{
@@ -3522,6 +3522,12 @@ width:17px !important;height:17px !important;flex-basis:17px !important;
 #topbar-ship-status .rts-icon{
 width:12px;height:12px;
 }
+#topbar-ship-status{
+gap:4px;letter-spacing:.04em !important;
+}
+#topbar-ship-status .topbar-brand-text{
+margin-right:2px;
+}
 }
 @container app (max-width:640px){
 .map-tools{
@@ -4354,3 +4360,45 @@ top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-
     scroll-padding-bottom:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px) + 96px);
   }
 }
+
+/* Ship module controls stay on the slot-title row; status badges remain below. */
+#ship-modules .module-card-compact .module-head{
+  justify-content:space-between !important;
+  align-items:center;
+}
+#ship-modules .module-card-compact .module-title{
+  min-width:0;
+}
+#ship-modules .module-card-compact .module-badge-actions{
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-end;
+  flex:0 0 auto;
+  gap:3px;
+  min-width:auto;
+  margin-left:auto;
+}
+#ship-modules .module-card-compact .module-status-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  width:100%;
+  min-width:0;
+  min-height:20px;
+  margin:1px 0 4px;
+  gap:3px;
+}
+#ship-modules .module-card-compact .module-status-row .chip{
+  flex:0 0 auto;
+  max-width:100%;
+}
+#ship-modules .module-card-compact .module-head .module-overvolt,
+#ship-modules .module-card-compact .module-head .module-unequip{
+  width:22px !important;
+  min-width:22px !important;
+  height:20px !important;
+  min-height:20px !important;
+  padding:0 !important;
+}
+

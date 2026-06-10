@@ -971,13 +971,13 @@ function updateTopbarShipStats() {
   const hullEl = el('topbar-hull-text');
   const energyEl = el('topbar-energy-text');
   if (hullEl) {
-    hullEl.textContent = s ? `${fmtNumber(Math.round(s.hp || 0))} / ${fmtNumber(s.hull || 0)}` : '';
+    hullEl.textContent = s ? `${fmtNumber(Math.round(s.hp || 0))}/${fmtNumber(s.hull || 0)}` : '';
   }
   if (energyEl) {
     if (s && s.battery_capacity > 0) {
-      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))} / ${fmtNumber(s.battery_capacity)}`;
+      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))}/${fmtNumber(s.battery_capacity)}`;
     } else if (s) {
-      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))} / 0`;
+      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))}/0`;
     } else {
       energyEl.textContent = '';
     }
