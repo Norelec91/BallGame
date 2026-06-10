@@ -158,7 +158,11 @@ file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
   daemon thread, started from the `api/main.py` lifespan. It runs only when
   `TELEGRAM_CONQUISTER_ENABLED` is truthy and `TELEGRAM_BOT_TOKEN` is set, and skips
   any backlog on startup so a stale claim is not replayed with the wrong timing.
-- Commands: the trigger phrase claims the throne; `/classifica` prints the top scores.
+- Commands: the trigger phrase claims the throne; `/classifica` prints the top scores
+  (with a per-user counter of added quotes); `/addquote <text>` spends 1000 palle to
+  add a flavor quote to the announcer pool (`announcer_quotes.json`, shared with the
+  announcer); `/quotes [page]` lists the pool numbered; `/delquote <n|exact text>`
+  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`, default `0`).
 - Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal
   group messages (the trigger is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`.
 - Like the announcer, the player-facing replies are intentionally in **Italian**.
