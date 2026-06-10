@@ -50,9 +50,9 @@ QUOTE_COST = 1000
 # Long-poll length, also the timeout for outbound sends. The network path to Telegram
 # sporadically black-holes connections (measured via the read-latency probe: ~10% of
 # poll cycles die and queued messages wait out the whole window), so the window is
-# kept short: a dead poll costs at most ~12s of deafness (HTTP timeout adds +4 in
-# _get_updates) at a trivial ~8 requests/minute.
-_POLL_TIMEOUT_SECONDS = 8
+# kept short: a dead poll costs at most ~10s of deafness (HTTP timeout adds +4 in
+# _get_updates) at a trivial ~10 requests/minute.
+_POLL_TIMEOUT_SECONDS = 6
 _QUOTES_PAGE_SIZE = 30
 
 # /mappa renders the galaxy and queries the DB on every call, so each chat gets
