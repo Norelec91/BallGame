@@ -47,7 +47,10 @@ OWNER_ID = int(os.getenv("TELEGRAM_CONQUISTER_OWNER_ID") or 0)
 # Adding a flavor quote with /addquote costs this many banked balls.
 QUOTE_COST = 1000
 
-_POLL_TIMEOUT_SECONDS = 30
+# Long-poll length, also the timeout for outbound sends. Kept short so a NAT/router
+# silently dropping the idle connection is less likely to hit mid-wait and costs at
+# most ~20s of deafness (the HTTP timeout adds +5 in _get_updates) instead of ~40s.
+_POLL_TIMEOUT_SECONDS = 15
 _QUOTES_PAGE_SIZE = 30
 
 # /mappa renders the galaxy and queries the DB on every call, so each chat gets
@@ -198,7 +201,7 @@ def _get_updates(offset, timeout: int) -> list:
     params = {"timeout": timeout, "allowed_updates": json.dumps(["message"])}
     if offset is not None:
         params["offset"] = offset
-    result = _api("getUpdates", params, timeout + 10)
+    result = _api("getUpdates", params, timeout + 5)
     if result and result.get("ok"):
         return result.get("result", [])
     return []
@@ -292,6 +295,14 @@ def _poll_loop() -> None:
             try:
                 message = update.get("message")
                 if message:
+                    # Read-side latency probe: Telegram stamps each message with its
+                    # receive time, so the age at processing tells where slowness
+                    # lives — spiky 0..20s ages mean dropped long-polls, constant
+                    # high ages mean a competing consumer or slow connects, low
+                    # ages mean the delay is on the reply side instead.
+                    if message.get("date"):
+                        logger.info("Conquister read latency %.1fs (update_id=%s)",
+                                    max(0.0, time.time() - message["date"]), update["update_id"])
                     _process_message(message)
             except Exception:
                 logger.exception("Conquister update handling failed")
