@@ -1,14 +1,16 @@
-"""Hourly Doronzo Empire offensive: the NPC raids player worlds and claims neutral ones.
+"""Periodic faction offensive: a hostile NPC faction raids player worlds and claims neutral ones.
 
-Driven by the background tick (api/services/tick_service.py) once every
-DORONZO_OFFENSIVE_INTERVAL_SECONDS. Each run, a few idle Doronzo defenders set out toward the
-*nearest* eligible planet from where they sit — a player-occupied world to conquer, or an unclaimed
-neutral world to claim. Instead of teleporting, each ship travels to its target like any player ship
-(start_travel), and the outcome is resolved when it arrives (resolve_doronzo_arrival, from
-finalize_ship_arrival): an owned world is taken by beating its garrison (a loss leaves the raider
-disabled in orbit for the player to finish off); an unclaimed world is taken uncontested. Either way
-the raider stays in orbit as the new garrison. Capitals, tutorial colonies, and novice-protected
-players are off limits, and two raiders never target the same planet (each claims a distinct one).
+Driven by the background tick (api/services/tick_service.py) once every faction.offensive_interval_
+seconds. Each run, a few idle faction defenders set out toward the *nearest* eligible planet from
+where they sit — a player-occupied world to conquer, or an unclaimed neutral world to claim. Instead
+of teleporting, each ship travels to its target like any player ship (start_travel), and the outcome
+is resolved when it arrives (resolve_faction_arrival, from finalize_ship_arrival): an owned world is
+taken by beating its garrison (a loss leaves the raider disabled in orbit for the player to finish
+off); an unclaimed world is taken uncontested. Either way the raider stays in orbit as the new
+garrison. Capitals, tutorial colonies, and novice-protected players are off limits, and two raiders
+never target the same planet (each claims a distinct one).
+
+All factions share this logic; they differ only by the Faction config (game/factions.py).
 """
 import random
 
@@ -17,7 +19,6 @@ from sqlalchemy.orm import joinedload
 
 from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
-    DORONZO_OFFENSIVE_PLANET_COUNT,
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
@@ -31,17 +32,17 @@ from game.economy import (
     effective_sensors,
     engine_speed,
 )
-from game.galaxy_generation import DORONZO_EMPIRE_USERNAME, doronzo_defender_name
+from game.factions import Faction, defender_name
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected
 from game.ticks import start_travel
 from models import Planet, Player, Ship
 from repositories.notifications import add_notification
-from api.announcement_messages import doronzo_offensive_conquered
+from api.announcement_messages import faction_offensive_conquered
 from api.notification_messages import planet_conquered_notice, planet_conquest_repelled_notice
 from api.services.concurrency import lock_planet, lock_ship
-from api.services.doronzo_state_service import enforce_doronzo_last_planet_capital
+from api.services.doronzo_state_service import enforce_faction_last_planet_capital, faction_of_owner
 from api.services.telegram_announce_service import announce
 
 
@@ -69,33 +70,33 @@ def _is_valid_target(db, planet: Planet, npc_id: int) -> bool:
     if planet.is_capital or planet.tutorial_owner_id is not None:
         return False
     if planet.owner_id is None:
-        return True  # unclaimed neutral world: Doronzo can claim it uncontested
+        return True  # unclaimed neutral world: the faction can claim it uncontested
     owner = db.get(Player, planet.owner_id)
     return not (owner is None or owner.id == npc_id or is_novice_protected(owner))
 
 
 def _idle_defenders(db, npc_id: int) -> list[Ship]:
-    """Idle Doronzo ships parked in orbit of one of the empire's own planets — the defenders that
-    can be sent raiding. Excludes ships already traveling and raiders sitting at a non-Doronzo
+    """Idle faction ships parked in orbit of one of the faction's own planets — the defenders that
+    can be sent raiding. Excludes ships already traveling and raiders sitting at a non-faction
     node (e.g. a failed raid left on a player's world)."""
-    doronzo_node_ids = {
+    faction_node_ids = {
         nid for (nid,) in db.query(Planet.node_id).filter(Planet.owner_id == npc_id).all()
     }
-    if not doronzo_node_ids:
+    if not faction_node_ids:
         return []
     return (
         db.query(Ship)
         .filter(
             Ship.owner_id == npc_id,
             Ship.arrival_epoch_seconds == 0,
-            Ship.current_node_id.in_(doronzo_node_ids),
+            Ship.current_node_id.in_(faction_node_ids),
         )
         .all()
     )
 
 
-def _doronzo_attack_stats(db, ship: Ship) -> ShipCombatStats:
-    """Combat stats of a Doronzo ship raiding a planet (aggressive: it is on the offensive)."""
+def _attack_stats(db, ship: Ship) -> ShipCombatStats:
+    """Combat stats of a faction ship raiding a planet (aggressive: it is on the offensive)."""
     return ShipCombatStats(
         atk=effective_attack(db, ship),
         defense=effective_defense(db, ship),
@@ -139,11 +140,12 @@ def _nearest_unclaimed_target(distances: dict, targets_by_node: dict, claimed: s
     return best_node
 
 
-def run_doronzo_offensive(db, now: int) -> int:
-    """Run one Doronzo offensive: a few idle Doronzo defenders set out toward the nearest eligible
-    world — a player world to conquer or a neutral one to claim — traveling there like any ship (no
-    teleport). The outcome is resolved on arrival (resolve_doronzo_arrival). Returns the ships sent."""
-    npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
+def run_faction_offensive(db, faction: Faction, now: int) -> int:
+    """Run one offensive for the given faction: a few idle defenders set out toward the nearest
+    eligible world — a player world to conquer or a neutral one to claim — traveling there like any
+    ship (no teleport). The outcome is resolved on arrival (resolve_faction_arrival). Returns the
+    ships sent."""
+    npc = db.query(Player).filter(Player.username == faction.username).first()
     if npc is None:
         return 0
     candidates = _eligible_targets(db, npc.id)
@@ -152,11 +154,11 @@ def run_doronzo_offensive(db, now: int) -> int:
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    raiders = random.sample(raiders, min(DORONZO_OFFENSIVE_PLANET_COUNT, len(raiders)))
+    raiders = random.sample(raiders, min(faction.offensive_count, len(raiders)))
 
     targets_by_node = {p.node_id: p for p in candidates}
-    # A Doronzo ship's name tracks the node it is bound to ("Doronzo Sentinel #<node_id>", which is
-    # UNIQUE in ships.name). Reserve every node a Doronzo ship already sits on or is heading to, so
+    # A faction ship's name tracks the node it is bound to ("<prefix> Sentinel #<node_id>", which is
+    # UNIQUE in ships.name). Reserve every node a faction ship already sits on or is heading to, so
     # this wave neither double-targets it nor renames a raider onto a name another ship still holds.
     claimed: set[int] = set()
     for cur, dest in db.query(Ship.current_node_id, Ship.destination_node_id).filter(
@@ -192,20 +194,24 @@ def run_doronzo_offensive(db, now: int) -> int:
         # The raider's name follows it to the world it is now bound for, freeing its old "#home"
         # name so the seeder can re-garrison home without a uq_ships_name clash. target_node is
         # unclaimed (above), so the new name is free.
-        ship.name = doronzo_defender_name(target_node)
+        ship.name = defender_name(faction, target_node)
         claimed.add(target_node)
         dispatched += 1
     db.flush()
     return dispatched
 
 
-def resolve_doronzo_arrival(db, ship: Ship, now: int) -> bool:
-    """Resolve a Doronzo raider's arrival at its target. Called once from finalize_ship_arrival when
-    a Doronzo ship completes its trip. An unclaimed world is taken uncontested; a player world is
-    taken by beating its garrison — the ship fights with its real HP (so it takes damage) and, on a
-    loss, is left disabled (1 HP) in orbit for the player to finish off. Either way a win leaves the
-    raider in orbit as the new garrison. Returns True when a planet changed hands (tick refreshes)."""
-    npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
+def resolve_faction_arrival(db, ship: Ship, now: int) -> bool:
+    """Resolve a faction raider's arrival at its target. Called once from finalize_ship_arrival when
+    a faction ship completes its trip (self-gates: a no-op for any non-faction ship). An unclaimed
+    world is taken uncontested; a player world is taken by beating its garrison — the ship fights
+    with its real HP (so it takes damage) and, on a loss, is left disabled (1 HP) in orbit for the
+    player to finish off. Either way a win leaves the raider in orbit as the new garrison. Returns
+    True when a planet changed hands (tick refreshes)."""
+    faction = faction_of_owner(db, ship.owner_id)
+    if faction is None:
+        return False
+    npc = db.query(Player).filter(Player.username == faction.username).first()
     if npc is None or ship.owner_id != npc.id:
         return False
     target = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
@@ -217,19 +223,19 @@ def resolve_doronzo_arrival(db, ship: Ship, now: int) -> bool:
     planet_name = planet.node.name or f"node #{planet.node_id}"
 
     if planet.owner_id is None:
-        # Unclaimed neutral world: Doronzo takes it uncontested (no garrison to fight, no one to
+        # Unclaimed neutral world: the faction takes it uncontested (no garrison to fight, no one to
         # notify). init_planet_timestamps starts its mining/decay clocks from now.
         planet.owner_id = npc.id
         planet.is_capital = False
         init_planet_timestamps(planet, now)
         planet.doronzo_defender_died_at = None
-        enforce_doronzo_last_planet_capital(db)
+        enforce_faction_last_planet_capital(db, faction)
         return True
 
     # Player-occupied world: fight the garrison.
     owner = db.get(Player, planet.owner_id)
     garrison_stats, garrison_hp = _garrison_stats(planet)
-    combat = resolve_ship_vs_garrison(ship, _doronzo_attack_stats(db, ship), garrison_stats, garrison_hp)
+    combat = resolve_ship_vs_garrison(ship, _attack_stats(db, ship), garrison_stats, garrison_hp)
     if not combat.success:
         if owner is not None:
             add_notification(db, owner.id, planet_conquest_repelled_notice(planet_name, npc.username))
@@ -240,6 +246,6 @@ def resolve_doronzo_arrival(db, ship: Ship, now: int) -> bool:
     planet.doronzo_defender_died_at = None  # this raider now garrisons it; no respawn needed
     if owner is not None:
         add_notification(db, owner.id, planet_conquered_notice(planet_name, npc.username))
-        announce(db, doronzo_offensive_conquered(ship.name, planet_name, owner.username))
-    enforce_doronzo_last_planet_capital(db)
+        announce(db, faction_offensive_conquered(faction.announce_name, ship.name, planet_name, owner.username))
+    enforce_faction_last_planet_capital(db, faction)
     return True

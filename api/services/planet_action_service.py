@@ -39,7 +39,8 @@ from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_for_action
 from api.services.doronzo_state_service import (
-    enforce_doronzo_last_planet_capital,
+    enforce_faction_last_planet_capital,
+    faction_of_owner,
     is_doronzo_owner,
     record_doronzo_conquest,
 )
@@ -376,15 +377,18 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         )
 
     old_owner_id = planet.owner_id
+    conquered_faction = faction_of_owner(db, old_owner_id)
     was_doronzo_planet = is_doronzo_owner(db, old_owner_id)
     now = int(time.time())
     planet.owner_id = ship.owner_id
     planet.last_mine_check = now
     if was_doronzo_planet:
+        # Doronzo-only conquest leaderboard (a special event, not generalized to other factions).
         record_doronzo_conquest(db, ship.owner_id, planet.id, now)
-        # The empire just lost a world: if it is down to its last, make that one a capital so it
+    if conquered_faction is not None:
+        # The faction just lost a world: if it is down to its last, make that one a capital so it
         # can never be wiped out entirely.
-        enforce_doronzo_last_planet_capital(db)
+        enforce_faction_last_planet_capital(db, conquered_faction)
 
     add_notification(
         db, ship.owner_id,

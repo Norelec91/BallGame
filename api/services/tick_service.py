@@ -9,7 +9,8 @@ import time
 from sqlalchemy import text
 
 from database import get_db, get_engine
-from game.constants import DEBUG_TRAVEL_SECS_PER_HOP, DORONZO_OFFENSIVE_INTERVAL_SECONDS
+from game.constants import DEBUG_TRAVEL_SECS_PER_HOP
+from game.factions import FACTIONS
 from game.economy import (
     OVERVOLTABLE_SLOTS,
     ball_capacity,
@@ -29,17 +30,16 @@ from game.economy import (
     ship_powered,
     ship_repair_cost,
 )
-from game.galaxy_generation import ensure_free_planet_buffer, respawn_doronzo_defenders
+from game.galaxy_generation import ensure_free_planet_buffer, respawn_faction_defenders
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_decay, apply_ship_energy
-from models import Planet, Ship, SpaceNode
+from models import FactionState, Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship
-from api.services.doronzo_offensive_service import resolve_doronzo_arrival, run_doronzo_offensive
-from api.services.doronzo_state_service import ensure_global_game_state
+from api.services.faction_offensive_service import resolve_faction_arrival, run_faction_offensive
 from api.notification_messages import (
     deposit_full_notice,
     planet_decay_notice,
@@ -209,10 +209,10 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 ship.destination_node_id = ship.current_node_id
                 break
 
-    # A Doronzo raider that has just reached its target resolves the garrison fight here, once: it
+    # A faction raider that has just reached its target resolves the garrison fight here, once: it
     # conquers the world (and stays as its garrison) or is left disabled in orbit. No-op for any
-    # non-Doronzo ship (resolve_doronzo_arrival self-gates on the NPC owner).
-    if arrived_at_destination and resolve_doronzo_arrival(db, ship, now):
+    # non-faction ship (resolve_faction_arrival self-gates on the NPC owner).
+    if arrived_at_destination and resolve_faction_arrival(db, ship, now):
         broadcast_after_commit(db, "galaxy_updated", {})
 
     arriving_cloaking = effective_cloaking(db, ship)
@@ -417,29 +417,37 @@ def _release_tick_lock(lock):
         lock.close()
 
 
-def _tick_doronzo_respawn(now: int):
-    """Re-seed Doronzo Empire defenders whose respawn cooldown has elapsed since they were
+def _tick_faction_respawn(now: int):
+    """Re-seed every faction's defenders whose respawn cooldown has elapsed since they were
     destroyed, and nudge connected clients to refresh the galaxy map when any reappear."""
     with get_db() as db:
-        if respawn_doronzo_defenders(db, now):
+        if respawn_faction_defenders(db, now):
             broadcast_after_commit(db, "galaxy_updated", {})
 
 
-def _tick_doronzo_offensive(now: int):
-    """The Doronzo Empire raids player worlds (api/services/doronzo_offensive_service): immediately
-    the first time the schedule is unset, then once every DORONZO_OFFENSIVE_INTERVAL_SECONDS. The
-    timer lives in game_state, so the hourly cadence persists across restarts — a restart mid-interval
-    does not re-trigger a raid (only the very first run, when the timer is still NULL, is immediate)."""
+def _tick_faction_offensive(now: int):
+    """Each faction raids player worlds (api/services/faction_offensive_service): immediately the
+    first time its schedule is unset, then once every faction.offensive_interval_seconds. The per-
+    faction timer lives in faction_state, so each cadence persists across restarts — a restart mid-
+    interval does not re-trigger a raid (only the very first run, when the timer is still NULL, is
+    immediate)."""
     with get_db() as db:
-        state = ensure_global_game_state(db)
-        last = state.last_doronzo_offensive_at
-        if last is not None and now - last < DORONZO_OFFENSIVE_INTERVAL_SECONDS:
-            return
-        # First run (timer unset) fires immediately; thereafter once per interval. The stamp and the
-        # raid share this get_db transaction, so they commit together — a failure rolls back both and
-        # the next tick retries cleanly.
-        state.last_doronzo_offensive_at = now
-        if run_doronzo_offensive(db, now):
+        refreshed = False
+        for faction in FACTIONS:
+            state = db.get(FactionState, faction.key)
+            if state is None:
+                state = FactionState(faction_key=faction.key)
+                db.add(state)
+            last = state.last_offensive_at
+            if last is not None and now - last < faction.offensive_interval_seconds:
+                continue
+            # First run (timer unset) fires immediately; thereafter once per interval. The stamp and
+            # the raid share this get_db transaction, so they commit together — a failure rolls back
+            # both and the next tick retries cleanly.
+            state.last_offensive_at = now
+            if run_faction_offensive(db, faction, now):
+                refreshed = True
+        if refreshed:
             broadcast_after_commit(db, "galaxy_updated", {})
 
 
@@ -484,13 +492,13 @@ def run_tick():
         except Exception:
             logger.exception("Error replenishing neutral planets")
         try:
-            _tick_doronzo_respawn(now)
+            _tick_faction_respawn(now)
         except Exception:
-            logger.exception("Error respawning Doronzo defenders")
+            logger.exception("Error respawning faction defenders")
         try:
-            _tick_doronzo_offensive(now)
+            _tick_faction_offensive(now)
         except Exception:
-            logger.exception("Error running Doronzo offensive")
+            logger.exception("Error running faction offensive")
     finally:
         _release_tick_lock(tick_lock)
         logger.info("Tick completed in %.2fs", time.perf_counter() - started)

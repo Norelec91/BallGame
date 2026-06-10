@@ -146,6 +146,19 @@ class GameState(Base):
     last_doronzo_conquered_planet = relationship("Planet", foreign_keys=[last_doronzo_conquered_planet_id])
 
 
+class FactionState(Base):
+    """Per-faction operational state for the hostile NPC factions (game/factions.py). One row per
+    faction, keyed by its stable `key`. Holds the offensive schedule so the tick can pace each
+    faction's raids independently and the cadence survives restarts. (The Doronzo conquest
+    leaderboard stays on GameState — it is a Doronzo-only feature, not generalized to factions.)"""
+    __tablename__ = "faction_state"
+
+    faction_key = Column(String(32), primary_key=True)
+    # When this faction's offensive last ran, so the tick schedules its next raid across restarts.
+    # NULL / missing row = not yet run, so the first run fires immediately.
+    last_offensive_at = Column(BigInteger, nullable=True)
+
+
 class Ship(Base):
     __tablename__  = "ships"
     __table_args__ = (UniqueConstraint("name", name="uq_ships_name"),)

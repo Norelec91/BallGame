@@ -293,7 +293,7 @@ def _m_0018_doronzo_negative_npc_id(db) -> None:
     every child reference from the old id to -1, drop the old row, then give -1 the real username.
     The whole step runs in the migration's single transaction, so it is atomic. Idempotent: a no-op
     once the empire is already negative, or not seeded yet (a fresh database creates it at -1
-    directly via ensure_doronzo_empire), or if -1 is already taken (left for manual repair)."""
+    directly via ensure_factions), or if -1 is already taken (left for manual repair)."""
     old_id = db.execute(
         text("SELECT id FROM players WHERE username = 'Doronzo Empire' AND id > 0")
     ).scalar()
@@ -472,6 +472,34 @@ def _m_0022_doronzo_ships_level_7(db) -> None:
     ))
 
 
+def _m_0023_name_doronzo_planets_by_node(db) -> None:
+    """Re-key Doronzo core planet names from the old progressive 'DORONZO-<n>' (assigned by 0006 as a
+    ROW_NUMBER over node id) to the node-based 'DORONZO-<node_id>', so the name is a pure function of
+    the node id — matching the seeder/seed_faction convention and the defender ship names
+    ('Doronzo Sentinel #<node_id>'). Only names already in the reserved DORONZO-<n> namespace are
+    touched: worlds Doronzo conquered from players keep their own names, and blank ones stay blank.
+
+    space_nodes(name) has a partial UNIQUE index WHERE name <> '', so renaming in place can transiently
+    collide (one node's target equals another's current name). Two passes: first park each affected
+    node on a unique temporary marker '~dzmig~<node_id>', then assign the final 'DORONZO-<node_id>'.
+    Idempotent: names already at their target are excluded, so a fresh database and re-runs touch 0
+    rows; a leftover marker from an interrupted run is still finalized by pass 2."""
+    # Pass 1: park affected Doronzo core planets on a unique, non-empty temporary marker.
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = '~dzmig~' || sn.id::text "
+        "FROM planets p JOIN players pl ON pl.id = p.owner_id "
+        "WHERE sn.id = p.node_id AND pl.username = 'Doronzo Empire' "
+        "AND sn.name ~ '^DORONZO-[0-9]+$' AND sn.name <> ('DORONZO-' || sn.id::text)"
+    ))
+    # Pass 2: assign the final node-based names to the parked nodes.
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = 'DORONZO-' || sn.id::text "
+        "FROM planets p JOIN players pl ON pl.id = p.owner_id "
+        "WHERE sn.id = p.node_id AND pl.username = 'Doronzo Empire' "
+        "AND sn.name ~ '^~dzmig~[0-9]+$'"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -579,6 +607,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0022_doronzo_ships_level_7",
         "Raise existing Doronzo ships to level 7 (one above the player cap), rescaling hull/hold/HP",
         _m_0022_doronzo_ships_level_7,
+    ),
+    (
+        "0023_name_doronzo_planets_by_node",
+        "Re-key Doronzo core planet names from DORONZO-<n> to DORONZO-<node_id>; two-pass, collision-safe against the partial unique space_nodes(name) index",
+        _m_0023_name_doronzo_planets_by_node,
     ),
 ]
 

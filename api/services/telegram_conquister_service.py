@@ -47,10 +47,12 @@ OWNER_ID = int(os.getenv("TELEGRAM_CONQUISTER_OWNER_ID") or 0)
 # Adding a flavor quote with /addquote costs this many banked balls.
 QUOTE_COST = 1000
 
-# Long-poll length, also the timeout for outbound sends. Kept short so a NAT/router
-# silently dropping the idle connection is less likely to hit mid-wait and costs at
-# most ~20s of deafness (the HTTP timeout adds +5 in _get_updates) instead of ~40s.
-_POLL_TIMEOUT_SECONDS = 15
+# Long-poll length, also the timeout for outbound sends. The network path to Telegram
+# sporadically black-holes connections (measured via the read-latency probe: ~10% of
+# poll cycles die and queued messages wait out the whole window), so the window is
+# kept short: a dead poll costs at most ~12s of deafness (HTTP timeout adds +4 in
+# _get_updates) at a trivial ~8 requests/minute.
+_POLL_TIMEOUT_SECONDS = 8
 _QUOTES_PAGE_SIZE = 30
 
 # /mappa renders the galaxy and queries the DB on every call, so each chat gets
@@ -192,16 +194,24 @@ def _api(method: str, params: dict, timeout: int) -> dict | None:
 
 
 def _send_message(chat_id, text: str) -> None:
+    """Fire-and-forget reply in a daemon thread (announcer-style): a send hung on a
+    dead connection must never block the read loop, whose only job is to keep
+    polling. Replies in a burst may land slightly out of order; each one names its
+    addressee, so that is harmless."""
     if chat_id is None:
         return
-    _api("sendMessage", {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}, _POLL_TIMEOUT_SECONDS)
+    params = {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}
+    threading.Thread(
+        target=_api, args=("sendMessage", params, _POLL_TIMEOUT_SECONDS),
+        name="conquister-send", daemon=True,
+    ).start()
 
 
 def _get_updates(offset, timeout: int) -> list:
     params = {"timeout": timeout, "allowed_updates": json.dumps(["message"])}
     if offset is not None:
         params["offset"] = offset
-    result = _api("getUpdates", params, timeout + 5)
+    result = _api("getUpdates", params, timeout + 4)
     if result and result.get("ok"):
         return result.get("result", [])
     return []

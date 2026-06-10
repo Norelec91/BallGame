@@ -35,7 +35,7 @@ _API_TIMEOUT_SECONDS = 30
 _PLAYER_COLORS = ["#2f5fe0", "#e23a3a", "#2eb344", "#e8d22e",
                   "#2bc2c2", "#c43cd6", "#9b9b9b", "#e88a2a"]
 _GAIA_COLOR = "#ffffff"      # neutral (unclaimed) planets
-_DORONZO_COLOR = "#c19a6b"   # light brown — reserved for the Doronzo Empire NPC
+_NPC_COLOR = "#c19a6b"       # light brown — reserved for hostile faction NPCs (mirrors the web's DORONZO_COLOR)
 _BG = "#0d1f2d"              # --bg
 _PANEL = "#142436"           # --bg-panel (legend background)
 _TEXT_MUTED = "#7aaabb"      # --text-muted (starfield, non-planet nodes)
@@ -51,11 +51,12 @@ def _hex(color: str, alpha: int = 255) -> tuple:
     return (int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16), alpha)
 
 
-def _player_color(owner_id: int, doronzo_owner_id) -> str:
+def _player_color(owner_id: int) -> str:
     """Same mapping as playerColor in app-core.js: the eight-color palette keyed
-    by (id - 1) mod 8, with the Doronzo NPC always in its reserved brown."""
-    if doronzo_owner_id is not None and owner_id == doronzo_owner_id:
-        return _DORONZO_COLOR
+    by (id - 1) mod 8, with hostile faction NPCs (negative ids) always in the
+    reserved brown."""
+    if owner_id < 0:
+        return _NPC_COLOR
     n = len(_PLAYER_COLORS)
     return _PLAYER_COLORS[((owner_id - 1) % n + n) % n]
 
@@ -80,7 +81,6 @@ def _fetch_map_data() -> dict | None:
     a generic viewer, without a viewer of our own.
     """
     from database import get_db
-    from game.galaxy_generation import DORONZO_EMPIRE_USERNAME
     from models import NodeConnection, Planet, Player, SpaceNode
     from repositories.players import onboarding_owner_ids
 
@@ -94,7 +94,6 @@ def _fetch_map_data() -> dict | None:
                 .filter(Planet.tutorial_owner_id.is_(None))
                 .all()
             )
-            npc = db.query(Player.id).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
             owner_ids = {p[1] for p in planet_rows if p[1] is not None} - hidden_owner_ids
             name_rows = db.query(Player.id, Player.username).filter(Player.id.in_(owner_ids)).all() if owner_ids else []
         return {
@@ -106,7 +105,6 @@ def _fetch_map_data() -> dict | None:
                 if o is None or o not in hidden_owner_ids
             ],
             "owner_names": {int(i): u for i, u in name_rows},
-            "doronzo_owner_id": int(npc[0]) if npc else None,
         }
     except Exception as exc:
         logger.warning("Galaxy map data fetch failed: %s", exc)
@@ -121,7 +119,6 @@ def render_map_png(data: dict) -> bytes:
 
     nodes = data["nodes"]
     planets = data["planets"]
-    doronzo_id = data["doronzo_owner_id"]
     owner_of = {node_id: owner for node_id, owner, _cap in planets if owner is not None}
     planet_node_ids = {node_id for node_id, _o, _c in planets}
 
@@ -167,7 +164,7 @@ def render_map_png(data: dict) -> bytes:
         draw.line((*project(a), *project(b)), fill=_hex(_GAIA_COLOR, 18), width=_SS)
     for a, b, owner in owned_edges:
         draw.line((*project(a), *project(b)),
-                  fill=_hex(_player_color(owner, doronzo_id), 115), width=_SS + 1)
+                  fill=_hex(_player_color(owner), 115), width=_SS + 1)
 
     # Non-planet nodes (and hidden planets' anchors stay edge-only, like the web).
     for node_id, node_type in nodes:
@@ -177,13 +174,13 @@ def render_map_png(data: dict) -> bytes:
         r = 2.5 * _SS
         draw.ellipse((px - r, py - r, px + r, py + r), fill=_hex(_TEXT_MUTED, 115))
 
-    # Planet dots: owner color, neutral white, Doronzo brown; capitals slightly
+    # Planet dots: owner color, neutral white, faction NPCs brown; capitals slightly
     # larger with a bright ring (the static stand-in for the web's bold label).
     for node_id, owner, is_capital in planets:
         if node_id not in positions:
             continue
         px, py = project(node_id)
-        color = _GAIA_COLOR if owner is None else _player_color(owner, doronzo_id)
+        color = _GAIA_COLOR if owner is None else _player_color(owner)
         r = (5.5 if is_capital else 4.0) * _SS
         draw.ellipse((px - r, py - r, px + r, py + r), fill=_hex(color))
         if is_capital:
@@ -199,7 +196,6 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
     """Top-left legend: color swatch, owner name, owned-planet count. A static
     image has no tap-to-inspect, so the legend stands in for the web's UI."""
     planets = data["planets"]
-    doronzo_id = data["doronzo_owner_id"]
     counts: dict = {}
     neutral = 0
     for _node, owner, _cap in planets:
@@ -208,18 +204,22 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
         else:
             counts[owner] = counts.get(owner, 0) + 1
 
+    # Hostile faction NPCs (negative ids) are listed separately at the bottom in their brown,
+    # under their own name; real commanders (positive ids) are ranked above by planet count.
+    npc_counts = {o: c for o, c in counts.items() if o < 0}
+    player_counts = {o: c for o, c in counts.items() if o >= 0}
+
     entries = []  # (color, label, count)
-    doronzo_count = counts.pop(doronzo_id, 0) if doronzo_id is not None else 0
-    ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+    ranked = sorted(player_counts.items(), key=lambda kv: kv[1], reverse=True)
     max_players = 14
     for owner, count in ranked[:max_players]:
         label = data["owner_names"].get(owner, f"Comandante {owner}")
-        entries.append((_player_color(owner, doronzo_id), label, count))
+        entries.append((_player_color(owner), label, count))
     if len(ranked) > max_players:
         others = sum(c for _o, c in ranked[max_players:])
         entries.append((_TEXT_MUTED, f"...altri {len(ranked) - max_players}", others))
-    if doronzo_count:
-        entries.append((_DORONZO_COLOR, "Impero Doronzo", doronzo_count))
+    for owner, count in sorted(npc_counts.items(), key=lambda kv: kv[1], reverse=True):
+        entries.append((_NPC_COLOR, data["owner_names"].get(owner, f"Fazione {owner}"), count))
     if neutral:
         entries.append((_GAIA_COLOR, "Liberi", neutral))
     if not entries:
@@ -259,14 +259,14 @@ def _png_bytes(img: Image.Image) -> bytes:
 def build_caption(data: dict) -> str:
     """Italian player-facing caption summarizing the snapshot."""
     planets = data["planets"]
-    doronzo_id = data["doronzo_owner_id"]
     total = len(planets)
-    doronzo = sum(1 for _n, o, _c in planets if o is not None and o == doronzo_id)
+    # Hostile faction NPCs live in the negative id space; real commanders keep positive ids.
+    npc = sum(1 for _n, o, _c in planets if o is not None and o < 0)
     neutral = sum(1 for _n, o, _c in planets if o is None)
-    conquered = total - doronzo - neutral
-    commanders = len({o for _n, o, _c in planets if o is not None and o != doronzo_id})
+    conquered = total - npc - neutral
+    commanders = len({o for _n, o, _c in planets if o is not None and o >= 0})
     return (f"🗺 La galassia adesso — {total} pianeti: {conquered} conquistati da "
-            f"{commanders} comandanti, {doronzo} dell'Impero Doronzo, {neutral} liberi.")
+            f"{commanders} comandanti, {npc} di fazioni ostili, {neutral} liberi.")
 
 
 # ── Telegram I/O ─────────────────────────────────────────────────────────────
