@@ -324,77 +324,6 @@ def _m_0018_doronzo_negative_npc_id(db) -> None:
     db.execute(text("UPDATE players SET username = 'Doronzo Empire' WHERE id = -1"))
 
 
-# Every (table, constraint, column, on-delete) that references players.id, mirroring models.py.
-# Used by the id-shift migration to drop and recreate the player foreign keys around the shift.
-_PLAYER_FKS: tuple[tuple[str, str, str, str], ...] = (
-    ("planets", "fk_planets_owner", "owner_id", "SET NULL"),
-    ("planets", "fk_planets_tutorial_owner", "tutorial_owner_id", "CASCADE"),
-    ("game_state", "fk_game_state_last_doronzo_conqueror", "last_doronzo_conqueror_id", "SET NULL"),
-    ("ships", "fk_ships_owner", "owner_id", "CASCADE"),
-    ("item_catalog", "fk_items_owner", "owner_id", "SET NULL"),
-    ("items", "fk_items_player", "owner_id", "SET NULL"),
-    ("notifications", "fk_notifications_player", "player_id", "CASCADE"),
-    ("events", "fk_events_player", "player_id", "CASCADE"),
-    ("direct_messages", "fk_dm_sender", "sender_id", "CASCADE"),
-    ("direct_messages", "fk_dm_recipient", "recipient_id", "CASCADE"),
-    ("fcm_tokens", "fk_fcm_tokens_player", "player_id", "CASCADE"),
-)
-
-
-def _m_0019_shift_positive_player_ids(db) -> None:
-    """Shift every real (positive-id) player down by one to close a leading id gap (e.g. the one left
-    when the Doronzo NPC vacated a low id for -1 in 0018), so the smallest player id becomes 1.
-
-    PRE-CHECK: if the lowest-id player is already 1, stop and do nothing — there is no leading gap to
-    close, and shifting would push that player onto id 0, which is falsy and would break the many
-    `if owner_id:` / `if player_id:` truthiness checks in the code. So this only runs when the
-    smallest player id is >= 2 (it then lands at 1), and is a no-op when there are no real players.
-
-    No player foreign key has ON UPDATE CASCADE and the constraints are not deferrable, so the parent
-    PK can't be updated while children reference it; instead drop all player FKs, shift the players
-    row and every referencing column (only WHERE > 0, leaving NPC negative refs and NULLs untouched),
-    recreate the FKs exactly as models.py defines them, then realign the id sequence. Runs in the
-    migration's single transaction, so it is atomic.
-
-    NOTE: player ids are the JWT subject (auth_service), so when this DOES shift it invalidates the
-    id->session mapping of every active token — JWT_SECRET_KEY must be rotated (forcing re-login)
-    alongside this run."""
-    min_id = db.execute(text("SELECT MIN(id) FROM players WHERE id > 0")).scalar()
-    if min_id is None or min_id == 1:
-        return  # first player already at id 1 (or none): nothing to close, never push a player to 0
-
-    # 1. Drop every foreign key that references players.id.
-    for table, name, _col, _ondelete in _PLAYER_FKS:
-        db.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}"))
-
-    # 2. Shift the players row and every referencing column down by one (positives only, so NPC
-    #    negative references and NULLs are left as-is).
-    db.execute(text("UPDATE players SET id = id - 1 WHERE id > 0"))
-    for table, _name, col, _ondelete in _PLAYER_FKS:
-        db.execute(text(f"UPDATE {table} SET {col} = {col} - 1 WHERE {col} > 0"))
-
-    # 3. Recreate the foreign keys exactly as models.py defines them (same names and ON DELETE).
-    for table, name, col, ondelete in _PLAYER_FKS:
-        db.execute(text(
-            f"ALTER TABLE {table} ADD CONSTRAINT {name} "
-            f"FOREIGN KEY ({col}) REFERENCES players (id) ON DELETE {ondelete}"
-        ))
-
-    # 4. Realign the id sequence to the shifted rows so the next player follows on contiguously.
-    db.execute(text(
-        "DO $$\n"
-        "DECLARE\n"
-        "  seq text := pg_get_serial_sequence('players', 'id');\n"
-        "  maxid bigint;\n"
-        "BEGIN\n"
-        "  SELECT MAX(id) INTO maxid FROM players WHERE id > 0;\n"
-        "  IF seq IS NOT NULL AND maxid IS NOT NULL THEN\n"
-        "    PERFORM setval(seq, maxid, true);\n"
-        "  END IF;\n"
-        "END $$"
-    ))
-
-
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -487,11 +416,6 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0018_doronzo_negative_npc_id",
         "Re-key the Doronzo Empire NPC to id -1 (NPCs live in the negative id space; insert-repoint-delete across every player FK)",
         _m_0018_doronzo_negative_npc_id,
-    ),
-    (
-        "0019_shift_positive_player_ids",
-        "Shift positive player ids down by 1 to close a leading id gap (PRE-CHECK: no-op when the smallest player id is already 1, so a player is never pushed to id 0); requires JWT_SECRET_KEY rotation when it shifts",
-        _m_0019_shift_positive_player_ids,
     ),
 ]
 
