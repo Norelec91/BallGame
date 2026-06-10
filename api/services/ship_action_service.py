@@ -45,6 +45,7 @@ from api.services.combat_helpers import (
     require_ready_to_fight,
     require_target_attackable,
 )
+from api.services.doronzo_state_service import is_doronzo_owner
 
 
 @dataclass
@@ -103,6 +104,14 @@ class ShipRepairResult:
 @dataclass
 class UseItemResult:
     message: str
+
+
+@dataclass
+class DestroyItemResult:
+    item_id: int
+    item_name: str
+    quantity_destroyed: int
+    quantity_remaining: int
 
 
 @dataclass
@@ -433,7 +442,17 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
     return loot
 
 
-def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral") -> AttackShipResult:
+def _destroy_doronzo_defender(db, target: Ship) -> None:
+    """Destroy a defeated Doronzo NPC defender and stamp its planet's respawn clock, so the tick
+    re-seeds a fresh one after DORONZO_DEFENDER_RESPAWN_SECONDS. NPC ships have no 1-HP survival
+    floor, so the ship is removed rather than left as a derelict."""
+    planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
+    if planet is not None:
+        planet.doronzo_defender_died_at = int(time.time())
+    db.delete(target)
+
+
+def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensive") -> AttackShipResult:
     target = db.get(Ship, target_ship_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Target ship not found")
@@ -450,14 +469,20 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
     require_target_attackable(db, target.owner_id, "attacked")
     forfeit_protection(db, ship.owner_id)
 
-    # Already disabled — skip duel and go straight to boarding
+    # Already disabled — skip the duel. A real player's ship is boarded and looted; a Doronzo NPC
+    # ship has no 1-HP survival floor, so it is destroyed instead (its hold is empty, nothing to loot).
     if target.hp <= 1:
-        loot = _execute_boarding(db, ship, target)
+        loot = []
+        destroyed = is_doronzo_owner(db, target.owner_id)
+        if destroyed:
+            _destroy_doronzo_defender(db, target)
+        else:
+            loot = _execute_boarding(db, ship, target)
         try:
             from api.services.tick_service import _ship_payload
 
             publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-            if target.owner_id is not None:
+            if target.owner_id is not None and not destroyed:
                 publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
         except Exception:
             pass
@@ -468,8 +493,8 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
             dmg_to_target=0,
             dmg_to_attacker=0,
             attacker_wins=True,
-            boarded=True,
-            board_attacker_wins=True,
+            boarded=not destroyed,
+            board_attacker_wins=not destroyed,
             board_fight_rounds=0,
             board_survivors=0,
             board_surviving_garrison=0,
@@ -490,7 +515,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         sensors=effective_sensors(db, target),
         speed=engine_speed(db, target),
         cloak=effective_cloaking(db, target),
-        stance=getattr(target, "stance", "neutral") or "neutral",
+        stance=getattr(target, "stance", "defensive") or "defensive",
     )
     result = resolve_ship_duel(ship, target, att_stats, def_stats)
     attacker_wins = result.winner.id == ship.id
@@ -537,8 +562,15 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         )
 
     boarded = False
+    destroyed = False
     loot = []
-    if attacker_wins and target.hp <= 1:
+    if target.hp <= 1 and is_doronzo_owner(db, target.owner_id):
+        # Doronzo NPC ships have no 1-HP survival floor like real players: once a duel leaves the
+        # defender disabled it is destroyed (and its planet's respawn clock is stamped), not left as
+        # a 1-HP derelict that no longer defends but would still block re-seeding.
+        _destroy_doronzo_defender(db, target)
+        destroyed = True
+    elif attacker_wins and target.hp <= 1:
         loot = _execute_boarding(db, ship, target)
         boarded = True
 
@@ -546,7 +578,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "neutral"
         from api.services.tick_service import _ship_payload
 
         publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-        if target.owner_id is not None:
+        if target.owner_id is not None and not destroyed:
             publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
     except Exception:
         pass
@@ -647,6 +679,47 @@ def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
         raise HTTPException(status_code=400, detail="Item not in ship hold")
     add_notification(db, ship.owner_id, "Hello, world!", push=False)
     return UseItemResult(message="Hello, world!")
+
+
+def destroy_item(db, ship: Ship, instance_id: int, quantity: int) -> DestroyItemResult:
+    """Permanently remove up to `quantity` units of a hold item (identified by its Item
+    instance id) from the ship. Locks the ship through the lock_for_action chokepoint so the
+    destruction is serialized with other actions; the row must live in this ship's hold."""
+    ship = lock_for_action(db, ship)
+    if ship is None:
+        raise HTTPException(status_code=404, detail="Ship not found")
+    if quantity <= 0:
+        raise HTTPException(status_code=400, detail="quantity must be positive")
+    row = (
+        db.query(Item)
+        .filter(Item.id == instance_id, Item.ship_id == ship.id)
+        .with_for_update()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=400, detail="Item not in ship hold")
+    from models import ItemCatalog as ItemModel
+    cat = db.get(ItemModel, row.catalog_id)
+    catalog_id = row.catalog_id
+    item_name = cat.name if cat else "Item"
+    destroyed = min(quantity, row.quantity or 0)
+    row.quantity = (row.quantity or 0) - destroyed
+    remaining = row.quantity
+    if row.quantity <= 0:
+        db.delete(row)
+        remaining = 0
+    db.flush()
+    try:
+        from api.services.tick_service import _ship_payload
+        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
+    except Exception:
+        pass
+    return DestroyItemResult(
+        item_id=catalog_id,
+        item_name=item_name,
+        quantity_destroyed=destroyed,
+        quantity_remaining=remaining,
+    )
 
 
 def set_module_overvolt(db, ship: Ship, slot: str, on: bool) -> dict:

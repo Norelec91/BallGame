@@ -26,8 +26,9 @@ from .constants import (
     BALL_COLOR_WEIGHTS,
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
+    DORONZO_DEFENDER_COMBAT_BONUS,
+    DORONZO_DEFENDER_RESPAWN_SECONDS,
     DORONZO_PLANET_COUNT,
-    MAX_MODULE_BONUS,
     MAX_PLANET_LEVEL,
     MAX_SHIP_LEVEL,
 )
@@ -265,10 +266,10 @@ def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
     return added
 
 
-# Each Doronzo planet is guarded by a maxed defender ship parked in its orbit; a defender ship in
-# orbit blocks conquest/terraforming/bio until it is destroyed in a duel (see
+# Each Doronzo planet is guarded by a defender ship parked in its orbit; a defender ship in orbit
+# blocks conquest/terraforming/bio until it is destroyed in a duel (see
 # api/services/planet_action_service.py). The eight module slots point at shared NPC catalog rows,
-# all forged at MAX_MODULE_BONUS, the same way every starter ship shares the base modules.
+# the same way every starter ship shares the base modules.
 DORONZO_DEFENDER_MODULES = {
     "weapon":    "Doronzo Weapon",
     "shields":   "Doronzo Shields",
@@ -277,13 +278,17 @@ DORONZO_DEFENDER_MODULES = {
     "terraform": "Doronzo Terraformer",
     "generator": "Doronzo Generator",
     "battery":   "Doronzo Battery",
-    "cloaking":  "Doronzo Cloaking",
 }
+# Combat slots are forged at DORONZO_DEFENDER_COMBAT_BONUS (one above the player ceiling); sensors
+# give the Sentinel some watch (bonus 7). The cloaking slot is left empty entirely, so a Sentinel is
+# always uncloaked and easy to detect — it can scout but can never hide from or ambush a player.
+DORONZO_DEFENDER_MODULE_BONUSES = {"sensors": 7}
 
 
 def _doronzo_defender_modules(db) -> dict:
-    """Fetch the shared Doronzo defender modules in one query, creating any missing at
-    MAX_MODULE_BONUS. Shared global catalog rows (owner_id=None), so they are made at most once."""
+    """Fetch the shared Doronzo defender modules in one query, creating any missing at their
+    configured bonus (DORONZO_DEFENDER_COMBAT_BONUS, or DORONZO_DEFENDER_MODULE_BONUSES for the weak
+    slots). Shared global catalog rows (owner_id=None), so they are made at most once."""
     existing = {
         item.name: item
         for item in db.query(ItemCatalog).filter(
@@ -294,8 +299,9 @@ def _doronzo_defender_modules(db) -> dict:
     for slot, name in DORONZO_DEFENDER_MODULES.items():
         item = existing.get(name)
         if item is None:
+            bonus = DORONZO_DEFENDER_MODULE_BONUSES.get(slot, DORONZO_DEFENDER_COMBAT_BONUS)
             item = ItemCatalog(name=name, type="module", ship_slot=slot,
-                               bonus=MAX_MODULE_BONUS, cost=0, owner_id=None)
+                               bonus=bonus, cost=0, owner_id=None)
             db.add(item)
             db.flush()
         modules[slot] = item
@@ -303,9 +309,10 @@ def _doronzo_defender_modules(db) -> dict:
 
 
 def _make_maxed_ship(npc_id: int, node_id: int, name: str, modules: dict, now: int) -> Ship:
-    """Build a maxed defender ship parked on the planet node: every slot equipped at
-    MAX_MODULE_BONUS and the hull raised to MAX_SHIP_LEVEL through the canonical upgrade scaling
-    (so hull/HP and hold match a player-upgraded ship), full battery, defensive stance."""
+    """Build a defender ship parked on the planet node: every slot equipped from the shared Doronzo
+    modules (combat slots maxed, sensors 7, no cloaking slot) and the hull raised to MAX_SHIP_LEVEL through
+    the canonical upgrade scaling (so hull/HP and hold match a player-upgraded ship), full battery,
+    defensive stance."""
     ship = Ship(
         owner_id=npc_id,
         name=name,
@@ -321,7 +328,6 @@ def _make_maxed_ship(npc_id: int, node_id: int, name: str, modules: dict, now: i
         terraform_id=modules["terraform"].id,
         generator_id=modules["generator"].id,
         battery_id=modules["battery"].id,
-        cloaking_id=modules["cloaking"].id,
         energy=battery_capacity(modules["battery"]),
         last_energy_check=now,
         stance="defensive",
@@ -332,11 +338,12 @@ def _make_maxed_ship(npc_id: int, node_id: int, name: str, modules: dict, now: i
 
 
 def _seed_doronzo_defenders(db, npc: Player, now: int) -> int:
-    """Give every Doronzo planet that lacks one a maxed defender ship parked in its orbit.
-    Idempotent: a planet whose node already hosts a Doronzo ship is skipped, so re-running adds
-    only the missing defenders. Defender names are the reserved doronzo_defender_name(node) (e.g.
-    'DORONZO-1 Sentinel'), a namespace players cannot take, so they never collide. Returns the
-    number of defenders added."""
+    """Give every Doronzo planet that lacks a live defender a maxed defender ship parked in its
+    orbit, subject to the respawn cooldown. A planet whose node already hosts a Doronzo ship is
+    skipped; a planet whose defender was destroyed less than DORONZO_DEFENDER_RESPAWN_SECONDS ago is
+    left for a later tick. Seeding a defender clears the planet's death marker. Defender names are
+    the reserved doronzo_defender_name(node) (e.g. 'DORONZO-1 Sentinel'), a namespace players cannot
+    take, so they never collide. Idempotent. Returns the number of defenders added."""
     modules = _doronzo_defender_modules(db)
     defended_node_ids = {
         nid
@@ -344,20 +351,34 @@ def _seed_doronzo_defenders(db, npc: Player, now: int) -> int:
         .filter(Ship.owner_id == npc.id, Ship.current_node_id.isnot(None))
         .all()
     }
-    planets = (
-        db.query(Planet.node_id, SpaceNode.name)
+    rows = (
+        db.query(Planet, SpaceNode.name)
         .join(SpaceNode, Planet.node_id == SpaceNode.id)
         .filter(Planet.owner_id == npc.id)
         .all()
     )
     added = 0
-    for node_id, node_name in planets:
-        if node_id in defended_node_ids:
+    for planet, node_name in rows:
+        if planet.node_id in defended_node_ids:
             continue
-        db.add(_make_maxed_ship(npc.id, node_id, doronzo_defender_name(node_name), modules, now))
+        died = planet.doronzo_defender_died_at
+        if died is not None and now - died < DORONZO_DEFENDER_RESPAWN_SECONDS:
+            continue  # still cooling down from its last death
+        db.add(_make_maxed_ship(npc.id, planet.node_id, doronzo_defender_name(node_name), modules, now))
+        planet.doronzo_defender_died_at = None
         added += 1
     db.flush()
     return added
+
+
+def respawn_doronzo_defenders(db, now: int | None = None) -> int:
+    """Re-seed Doronzo defenders whose respawn cooldown has elapsed (for the background tick).
+    A thin wrapper over the cooldown-aware seeder; returns the number respawned."""
+    now = int(time.time()) if now is None else now
+    npc = db.query(Player).filter(Player.username == DORONZO_EMPIRE_USERNAME).first()
+    if npc is None:
+        return 0
+    return _seed_doronzo_defenders(db, npc, now)
 
 
 def ensure_doronzo_empire(db=None) -> Player:

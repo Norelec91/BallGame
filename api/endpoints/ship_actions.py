@@ -9,6 +9,7 @@ from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, get_ship_or_404
 from api.services.ship_action_service import (
     attack_ship,
+    destroy_item,
     move_ship,
     preview_route,
     recall_ship,
@@ -27,12 +28,12 @@ class MoveRequest(BaseModel):
     destination_node_id: int
 
 
-_VALID_STANCES = {"neutral", "aggressive", "defensive", "evasive"}
+_VALID_STANCES = {"aggressive", "defensive", "evasive"}
 
 
 class AttackShipRequest(BaseModel):
     target_ship_id: int
-    stance: str = "neutral"
+    stance: str = "defensive"
 
     @field_validator("stance")
     @classmethod
@@ -130,6 +131,18 @@ class UseItemResponse(BaseModel):
     message: str
 
 
+class DestroyItemRequest(BaseModel):
+    instance_id: int  # an Item (hold instance) id to destroy
+    quantity: int = 1
+
+
+class DestroyItemResponse(BaseModel):
+    item_id: int
+    item_name: str
+    quantity_destroyed: int
+    quantity_remaining: int
+
+
 def _require_ship_owner(ship, current_player):
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
@@ -223,4 +236,12 @@ def do_use_item(ship_id: int, body: UseItemRequest, db=Depends(get_db), current_
     ship = get_ship_or_404(ship_id, db)
     _require_ship_owner(ship, current_player)
     result = use_item(db, ship, body.item_id)
+    return asdict(result)
+
+
+@router.post("/{ship_id}/destroy-item", response_model=DestroyItemResponse)
+def do_destroy_item(ship_id: int, body: DestroyItemRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    result = destroy_item(db, ship, body.instance_id, body.quantity)
     return asdict(result)

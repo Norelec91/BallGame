@@ -328,7 +328,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         sensors=effective_sensors(db, ship),
         speed=engine_speed(db, ship),
         cloak=effective_cloaking(db, ship),
-        stance=getattr(ship, "stance", "neutral") or "neutral",
+        stance=getattr(ship, "stance", "defensive") or "defensive",
     )
     garrison_stats = ShipCombatStats(
         atk=garrison_atk,

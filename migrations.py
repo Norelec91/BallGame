@@ -208,6 +208,76 @@ def _m_0010_ship_overvolt_toggles(db) -> None:
         ))
 
 
+def _m_0011_planets_doronzo_defender_died_at(db) -> None:
+    """Add planets.doronzo_defender_died_at (BIGINT, nullable): the time a planet's Doronzo defender
+    ship was destroyed, so the tick re-seeds a fresh one after the respawn cooldown. NULL = no
+    respawn pending. Idempotent via ADD COLUMN IF NOT EXISTS, and a no-op on a fresh database whose
+    models.py already defines the column."""
+    db.execute(text("ALTER TABLE planets ADD COLUMN IF NOT EXISTS doronzo_defender_died_at BIGINT"))
+
+
+def _m_0012_weaken_doronzo_sensors_cloaking(db) -> None:
+    """Lower the shared 'Doronzo Sensors' and 'Doronzo Cloaking' defender modules to bonus 1 (they
+    were seeded at MAX_MODULE_BONUS), so existing Sentinels become easy to detect and cannot
+    out-scout or ambush a player. The modules are shared catalog rows, so this re-stats every
+    defender at once. Idempotent; a no-op on a fresh database where they are already at bonus 1."""
+    db.execute(text(
+        "UPDATE item_catalog SET bonus = 1 "
+        "WHERE type = 'module' AND name IN ('Doronzo Sensors', 'Doronzo Cloaking')"
+    ))
+
+
+def _m_0013_raise_doronzo_combat_modules(db) -> None:
+    """Raise the shared Doronzo defender combat modules (weapon, shields, engine, terraform,
+    generator, battery) to DORONZO_DEFENDER_COMBAT_BONUS — one notch above the player-craftable
+    MAX_MODULE_BONUS — so existing Sentinels out-gun any player loadout. Shared catalog rows, so this
+    re-stats every defender at once; sensors and cloaking (bonus 1) are left untouched. Idempotent;
+    a no-op on a fresh database where they are already at that bonus."""
+    from game.constants import DORONZO_DEFENDER_COMBAT_BONUS
+    db.execute(
+        text(
+            "UPDATE item_catalog SET bonus = :bonus "
+            "WHERE type = 'module' AND name IN "
+            "('Doronzo Weapon', 'Doronzo Shields', 'Doronzo Engine', 'Doronzo Terraformer', "
+            "'Doronzo Generator', 'Doronzo Battery')"
+        ),
+        {"bonus": DORONZO_DEFENDER_COMBAT_BONUS},
+    )
+
+
+def _m_0015_restat_doronzo_sensors_cloaking(db) -> None:
+    """Re-stat the shared Doronzo defender scouting modules: 'Doronzo Sensors' to bonus 7 (some
+    watch) and 'Doronzo Cloaking' to bonus 0 (fully uncloaked, always easy to detect). They were
+    previously both bonus 1 (migration 0012). Shared catalog rows, so this re-stats every Sentinel
+    at once. Idempotent; a no-op on a fresh database where they are already at these bonuses."""
+    db.execute(text("UPDATE item_catalog SET bonus = 7 WHERE name = 'Doronzo Sensors' AND bonus <> 7"))
+    db.execute(text("UPDATE item_catalog SET bonus = 0 WHERE name = 'Doronzo Cloaking' AND bonus <> 0"))
+
+
+def _m_0016_remove_doronzo_cloaking(db) -> None:
+    """Strip the cloaking slot from every Doronzo Sentinel: defenders no longer mount a cloaking
+    module at all (cloaking_id NULL), so they are permanently uncloaked. First null the slot on any
+    existing Sentinel pointing at the shared 'Doronzo Cloaking' catalog row, then drop that now-unused
+    row so a migrated database matches a fresh one (which never creates it). The ships.cloaking_id FK
+    is ON DELETE SET NULL, so the explicit UPDATE is belt-and-suspenders. Idempotent; a no-op once the
+    row is gone (the seeder no longer recreates it)."""
+    db.execute(text(
+        "UPDATE ships SET cloaking_id = NULL "
+        "WHERE cloaking_id IN (SELECT id FROM item_catalog WHERE name = 'Doronzo Cloaking')"
+    ))
+    db.execute(text("DELETE FROM item_catalog WHERE name = 'Doronzo Cloaking'"))
+
+
+def _m_0014_default_ship_stance_defensive(db) -> None:
+    """Retire the 'neutral' combat stance: it no longer exists as a player-selectable stance, and
+    'defensive' is the new default. Convert every ship still on the old default to 'defensive' and
+    move the column default forward so future inserts that omit a stance land on 'defensive'.
+    Idempotent: rows already off 'neutral' are left untouched (a fresh database is created with the
+    new default and matches 0 rows), and SET DEFAULT is a stable no-op on re-run."""
+    db.execute(text("UPDATE ships SET stance = 'defensive' WHERE stance = 'neutral'"))
+    db.execute(text("ALTER TABLE ships ALTER COLUMN stance SET DEFAULT 'defensive'"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -260,6 +330,36 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0010_ship_overvolt_toggles",
         "Add ships.overvolt_{weapon,shields,sensors,cloaking,engine,terraform} (BOOLEAN NOT NULL DEFAULT FALSE)",
         _m_0010_ship_overvolt_toggles,
+    ),
+    (
+        "0011_planets_doronzo_defender_died_at",
+        "Add planets.doronzo_defender_died_at (BIGINT, nullable) for timed Doronzo defender respawn",
+        _m_0011_planets_doronzo_defender_died_at,
+    ),
+    (
+        "0012_weaken_doronzo_sensors_cloaking",
+        "Lower shared Doronzo Sensors/Cloaking modules to bonus 1 (re-stats existing Sentinels)",
+        _m_0012_weaken_doronzo_sensors_cloaking,
+    ),
+    (
+        "0013_raise_doronzo_combat_modules",
+        "Raise shared Doronzo combat modules (weapon/shields/engine/terraform/generator/battery) to DORONZO_DEFENDER_COMBAT_BONUS",
+        _m_0013_raise_doronzo_combat_modules,
+    ),
+    (
+        "0014_default_ship_stance_defensive",
+        "Retire 'neutral' stance: convert ships.stance 'neutral' -> 'defensive' and move the column default to 'defensive'",
+        _m_0014_default_ship_stance_defensive,
+    ),
+    (
+        "0015_restat_doronzo_sensors_cloaking",
+        "Re-stat shared Doronzo Sensors -> bonus 7 and Doronzo Cloaking -> bonus 0 (re-stats existing Sentinels)",
+        _m_0015_restat_doronzo_sensors_cloaking,
+    ),
+    (
+        "0016_remove_doronzo_cloaking",
+        "Remove the cloaking slot from Doronzo Sentinels (null cloaking_id) and drop the unused 'Doronzo Cloaking' catalog row",
+        _m_0016_remove_doronzo_cloaking,
     ),
 ]
 

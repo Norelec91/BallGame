@@ -731,38 +731,51 @@ function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }
 
 
+const DEFAULT_STANCE = 'defensive';
+
 const STANCE_LABELS = {
-  neutral:    'Neutral',
   aggressive: 'Aggressive',
   defensive:  'Defensive',
   evasive:    'Evasive',
 };
 
-const STANCE_ORDER = ['neutral', 'aggressive', 'defensive', 'evasive'];
+// Short per-stance combat bonus, mirrors game/combat.py _STANCE_MULTIPLIERS / dodge chance.
+const STANCE_BONUS_LABELS = {
+  aggressive: '+30% ATTACK / -20% DEFENSE',
+  defensive:  '-20% ATTACK / +30% DEFENSE',
+  evasive:    '-15% ATTACK / 25% dodge',
+};
+
+const STANCE_ORDER = ['aggressive', 'defensive', 'evasive'];
 
 function nextStance(current) {
-  const idx = STANCE_ORDER.indexOf(current || 'neutral');
+  const idx = STANCE_ORDER.indexOf(current);
+  if (idx < 0) return DEFAULT_STANCE;
   return STANCE_ORDER[(idx + 1) % STANCE_ORDER.length];
 }
 
 // Combat-stance toggle for the player's OWN ship, shared by the ship recon view's ATTACK
 // section and the planet detail's CONQUER section. `id`/`labelId` must be unique within the
-// rendered view; the button reuses the .stance-btn styling (per-stance colored borders).
+// rendered view; the button reuses the .stance-btn styling (per-stance colored borders). The
+// per-stance combat bonus is shown on a second line under the stance name.
 function stanceButtonHtml(id, labelId, extraStyle = 'margin-top:8px') {
-  const stance = S.ship?.stance || 'neutral';
+  const stance = S.ship?.stance || DEFAULT_STANCE;
   const style = extraStyle ? ` style="${extraStyle}"` : '';
-  return `<button class="btn btn-ghost stance-btn" id="${id}" type="button" data-stance="${stance}" title="Set combat stance"${style}>STANCE: <strong id="${labelId}">${STANCE_LABELS[stance] || 'Neutral'}</strong></button>`;
+  return `<button class="btn btn-ghost stance-btn" id="${id}" type="button" data-stance="${stance}" title="Set combat stance"${style}><span class="stance-btn-name">STANCE: <strong id="${labelId}">${STANCE_LABELS[stance] || STANCE_LABELS[DEFAULT_STANCE]}</strong></span><span class="stance-bonus">${STANCE_BONUS_LABELS[stance] || STANCE_BONUS_LABELS[DEFAULT_STANCE]}</span></button>`;
 }
 
 function wireStanceButton(id, labelId) {
   const stanceBtn = el(id);
   if (!stanceBtn) return;
   const refresh = () => {
-    const stance = S.ship?.stance || 'neutral';
+    const stance = S.ship?.stance || DEFAULT_STANCE;
+    const label = STANCE_LABELS[stance] || STANCE_LABELS[DEFAULT_STANCE];
     const lbl = el(labelId);
-    if (lbl) lbl.textContent = STANCE_LABELS[stance] || 'Neutral';
+    if (lbl) lbl.textContent = label;
+    const bonusEl = stanceBtn.querySelector('.stance-bonus');
+    if (bonusEl) bonusEl.textContent = STANCE_BONUS_LABELS[stance] || STANCE_BONUS_LABELS[DEFAULT_STANCE];
     stanceBtn.dataset.stance = stance;
-    stanceBtn.title = `Toggle combat stance: ${STANCE_LABELS[stance] || 'Neutral'}`;
+    stanceBtn.title = `Toggle combat stance: ${label}`;
   };
   refresh();
   stanceBtn.onclick = () => {
@@ -2196,7 +2209,7 @@ async function getPlanetInventory(planetId) {
   return safeFetch(`/planets/${planetId}/inventory`, 'items');
 }
 
-function renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, source }) {
+function renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, canDestroy, source }) {
   const buttons = [];
   const isLoad = source === 'planet';
   if (hasTransferAction && canTransfer) {
@@ -2211,7 +2224,26 @@ function renderInventoryInlineActions({ hasTransferAction, canTransfer, transfer
   if (canUse) {
     buttons.push(`<button type="button" class="btn btn-primary btn-sm inventory-inline-action-btn" data-inventory-action="use">${rtsIcon('ok')} Use</button>`);
   }
+  if (canDestroy) {
+    buttons.push(`<button type="button" class="btn btn-danger btn-sm inventory-inline-action-btn" data-inventory-action="destroy">${rtsIcon('trash')} Destroy</button>`);
+  }
   return buttons.join('');
+}
+
+function renderInventoryInlineDestroy({ max }) {
+  const defaultQty = Math.max(1, Math.min(5, Number(max || 1)));
+  return `
+    <div class="inventory-inline-destroy" aria-label="Destroy quantity">
+      <div class="inventory-inline-transfer-row">
+        <span class="inventory-inline-transfer-label">Quantity:</span>
+        <input type="text" inputmode="numeric" class="inventory-inline-transfer-value" data-destroy-qty-value value="${defaultQty}" aria-label="Destroy quantity">
+        <button type="button" class="btn btn-ghost btn-sm inventory-qty-max" data-destroy-qty-max>MAX</button>
+      </div>
+      <div class="inventory-inline-transfer-actions">
+        <button type="button" class="btn btn-danger btn-sm inventory-transfer-confirm" data-destroy-confirm>${rtsIcon('trash')} <span data-destroy-confirm-label>Destroy ${defaultQty}</span></button>
+        <button type="button" class="btn btn-ghost btn-sm inventory-transfer-cancel" data-destroy-cancel>Cancel</button>
+      </div>
+    </div>`;
 }
 
 function renderInventoryInlineTransfer({ source, max, targetQty = 0 }) {
@@ -2342,7 +2374,8 @@ function renderItemList(items, source, planetId) {
     const transferDisabledReason = hasTransferAction && !canTransfer ? inventoryTransferBlockedReason(source) : '';
     const canEquip = source === 'ship' && item.type === 'module';
     const canUse = source === 'ship' && item.usable;
-    const hasActions = hasTransferAction || canEquip || canUse;
+    const canDestroy = source === 'ship' && (item.quantity || 0) > 0;
+    const hasActions = hasTransferAction || canEquip || canUse || canDestroy;
     const hasBallIcon = inventoryItemBallColor(item.name);
     const transferTargetQty = canTransfer ? onboardingLoadItemTargetQty(item, source, transferMax) : 0;
     const rowAttrs = hasActions ? `
@@ -2362,7 +2395,9 @@ function renderItemList(items, source, planetId) {
         data-transfer-blocked-reason="${esc(transferDisabledReason)}"
         data-transfer-direction="${source === 'planet' ? 'load' : 'unload'}"
         data-can-equip="${canEquip ? '1' : '0'}"
-        data-can-use="${canUse ? '1' : '0'}"` : '';
+        data-can-use="${canUse ? '1' : '0'}"
+        data-can-destroy="${canDestroy ? '1' : '0'}"
+        data-destroy-max="${item.quantity || 0}"` : '';
     const ballColorAttr = hasBallIcon ? ` data-ball-color="${esc(hasBallIcon)}"` : '';
     return `
       <div class="item-row inventory-item-row${hasActions ? ' item-row-actionable' : ''}"${rowAttrs}${ballColorAttr}>
@@ -2372,8 +2407,9 @@ function renderItemList(items, source, planetId) {
           <span class="item-qty">${fmtNumber(item.quantity)}</span>
           ${hasActions ? '<span class="inventory-item-expand-indicator" aria-hidden="true">▾</span>' : ''}
         </div>
-        ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, source })}</div>` : ''}
+        ${hasActions ? `<div class="inventory-inline-actions" aria-label="Item actions">${renderInventoryInlineActions({ hasTransferAction, canTransfer, transferDisabledReason, canEquip, canUse, canDestroy, source })}</div>` : ''}
         ${canTransfer ? renderInventoryInlineTransfer({ source, max: transferMax, targetQty: transferTargetQty }) : ''}
+        ${canDestroy ? renderInventoryInlineDestroy({ max: item.quantity }) : ''}
       </div>
     `;
   }).join('');
@@ -2388,7 +2424,7 @@ function setInventoryRowExpanded(row, expanded) {
   if (!row) return;
   row.classList.toggle('is-expanded', !!expanded);
   row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-  if (!expanded) row.classList.remove('is-transfer-open', 'is-transfer-busy');
+  if (!expanded) row.classList.remove('is-transfer-open', 'is-transfer-busy', 'is-destroy-open', 'is-destroy-busy');
 }
 
 function toggleInventoryItemMenu(row) {
@@ -2429,6 +2465,7 @@ function openInventoryInlineTransfer(row) {
   if (!row || row.dataset.canTransfer !== '1') return;
   const maxQty = parseInt(row.dataset.max, 10) || 1;
   row.classList.add('is-expanded', 'is-transfer-open');
+  row.classList.remove('is-destroy-open', 'is-destroy-busy');
   row.setAttribute('aria-expanded', 'true');
   setInventoryInlineTransferQty(row, onboardingLoadRowTargetQty(row) ? 1 : Math.max(1, Math.min(5, maxQty)));
   scheduleMissionObjectiveRender();
@@ -2462,12 +2499,58 @@ async function confirmInventoryInlineTransfer(row) {
   }
 }
 
+function getInventoryInlineDestroyQty(row) {
+  const valueEl = row?.querySelector('[data-destroy-qty-value]');
+  const maxQty = parseInt(row?.dataset.destroyMax, 10) || 0;
+  if (maxQty <= 0) return 0;
+  const rawQty = parseInt(valueEl?.value || '1', 10) || 1;
+  return Math.max(1, Math.min(maxQty, rawQty));
+}
+
+function setInventoryInlineDestroyQty(row, qty) {
+  const valueEl = row?.querySelector('[data-destroy-qty-value]');
+  if (!valueEl) return;
+  const maxQty = parseInt(row.dataset.destroyMax, 10) || 0;
+  const nextQty = maxQty > 0 ? Math.max(1, Math.min(maxQty, qty || 1)) : 0;
+  valueEl.value = String(nextQty);
+  const labelEl = row.querySelector('[data-destroy-confirm-label]');
+  if (labelEl) labelEl.textContent = `Destroy ${nextQty}`;
+}
+
+function openInventoryInlineDestroy(row) {
+  if (!row || row.dataset.canDestroy !== '1') return;
+  const maxQty = parseInt(row.dataset.destroyMax, 10) || 1;
+  row.classList.add('is-expanded', 'is-destroy-open');
+  row.classList.remove('is-transfer-open');
+  row.setAttribute('aria-expanded', 'true');
+  setInventoryInlineDestroyQty(row, Math.max(1, Math.min(5, maxQty)));
+}
+
+async function confirmInventoryInlineDestroy(row, handlers = {}) {
+  if (!row || row.dataset.canDestroy !== '1' || row.classList.contains('is-destroy-busy')) return;
+  if (!handlers.destroy) return;
+  const instanceId = parseInt(row.dataset.instanceId, 10);
+  const qty = getInventoryInlineDestroyQty(row);
+  if (!instanceId || qty <= 0) return;
+  row.classList.add('is-destroy-busy');
+  try {
+    await handlers.destroy(instanceId, qty);
+  } finally {
+    row.classList.remove('is-destroy-open', 'is-destroy-busy');
+  }
+}
+
 function runInventoryItemAction(row, action, handlers = {}) {
   if (!row || !action) return;
   const itemId = parseInt(row.dataset.itemId, 10);
 
   if (action === 'transfer' && row.dataset.canTransfer === '1') {
     openInventoryInlineTransfer(row);
+    return;
+  }
+
+  if (action === 'destroy' && row.dataset.canDestroy === '1') {
+    openInventoryInlineDestroy(row);
     return;
   }
 
@@ -2551,6 +2634,49 @@ function wireInventoryItemMenus(container, handlers = {}) {
         e.stopPropagation();
         row.classList.remove('is-transfer-open', 'is-transfer-busy');
         scheduleMissionObjectiveRender();
+      };
+    }
+    const destroyQtyInput = row.querySelector('[data-destroy-qty-value]');
+    if (destroyQtyInput) {
+      destroyQtyInput.onclick = e => e.stopPropagation();
+      // Same free-typing behavior as the transfer quantity: strip non-digits while typing,
+      // clamp only on blur/change/Enter so a partially typed value isn't snapped mid-edit.
+      destroyQtyInput.oninput = () => {
+        const digits = destroyQtyInput.value.replace(/\D+/g, '');
+        if (digits !== destroyQtyInput.value) destroyQtyInput.value = digits;
+      };
+      destroyQtyInput.onchange = () => setInventoryInlineDestroyQty(row, getInventoryInlineDestroyQty(row));
+      destroyQtyInput.onblur = () => setInventoryInlineDestroyQty(row, getInventoryInlineDestroyQty(row));
+      destroyQtyInput.onkeydown = e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        setInventoryInlineDestroyQty(row, getInventoryInlineDestroyQty(row));
+        confirmInventoryInlineDestroy(row, handlers);
+      };
+    }
+    const destroyMaxBtn = row.querySelector('[data-destroy-qty-max]');
+    if (destroyMaxBtn) {
+      destroyMaxBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        setInventoryInlineDestroyQty(row, parseInt(row.dataset.destroyMax, 10) || 1);
+      };
+    }
+    const destroyConfirmBtn = row.querySelector('[data-destroy-confirm]');
+    if (destroyConfirmBtn) {
+      destroyConfirmBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        confirmInventoryInlineDestroy(row, handlers);
+      };
+    }
+    const destroyCancelBtn = row.querySelector('[data-destroy-cancel]');
+    if (destroyCancelBtn) {
+      destroyCancelBtn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove('is-destroy-open', 'is-destroy-busy');
       };
     }
   });
@@ -2708,8 +2834,8 @@ function openCombatPreviewModal({
   confirmBtn.className = `btn ${confirmClass} attack-preview-confirm`;
 
   const attacker = shipCombatPreviewStats(S.ship);
-  const stance = S.ship?.stance || 'neutral';
-  const stanceLabel = STANCE_LABELS[stance] || 'Neutral';
+  const stance = S.ship?.stance || DEFAULT_STANCE;
+  const stanceLabel = STANCE_LABELS[stance] || STANCE_LABELS[DEFAULT_STANCE];
   const attackerHp = attacker.hull > 0 ? `${fmtNumber(attacker.hp)}/${fmtNumber(attacker.hull)}` : (attacker.hp || '?');
   const targetHp = targetStats?.hull > 0 ? `${fmtNumber(targetStats.hp)}/${fmtNumber(targetStats.hull)}` : (targetStats?.hp || '?');
   const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance, { defenderTiesWin });

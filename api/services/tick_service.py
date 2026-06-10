@@ -29,7 +29,7 @@ from game.economy import (
     ship_powered,
     ship_repair_cost,
 )
-from game.galaxy_generation import ensure_planets_available
+from game.galaxy_generation import ensure_planets_available, respawn_doronzo_defenders
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_decay, apply_ship_energy
@@ -411,6 +411,14 @@ def _release_tick_lock(lock):
         lock.close()
 
 
+def _tick_doronzo_respawn(now: int):
+    """Re-seed Doronzo Empire defenders whose respawn cooldown has elapsed since they were
+    destroyed, and nudge connected clients to refresh the galaxy map when any reappear."""
+    with get_db() as db:
+        if respawn_doronzo_defenders(db, now):
+            broadcast_after_commit(db, "galaxy_updated", {})
+
+
 def _tick_replenish_planets():
     """Top up the pool of unclaimed neutral planets so it never runs dry as players claim
     planets during normal play. claim_planet consumes from the pool without refilling it, and
@@ -451,6 +459,10 @@ def run_tick():
             _tick_replenish_planets()
         except Exception:
             logger.exception("Error replenishing neutral planets")
+        try:
+            _tick_doronzo_respawn(now)
+        except Exception:
+            logger.exception("Error respawning Doronzo defenders")
     finally:
         _release_tick_lock(tick_lock)
         logger.info("Tick completed in %.2fs", time.perf_counter() - started)

@@ -1181,7 +1181,7 @@ function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, car
         if (!btn) return;
         const targetShipId = parseInt(btn.dataset.tid, 10);
         const targetShip = targets.find(s => String(s.id) === String(targetShipId)) || { id: targetShipId };
-        const extraBody = useStancePicker ? { stance: S.ship.stance || 'neutral' } : {};
+        const extraBody = useStancePicker ? { stance: S.ship.stance || 'defensive' } : {};
         openAttackPreviewModal(targetShip, async confirmBtn => {
           await withBtn(confirmBtn || btn, async () => {
             const r = await api('POST', `/ships/${S.ship.id}/${apiSuffix}`, { target_ship_id: targetShipId, ...extraBody });

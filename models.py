@@ -105,6 +105,9 @@ class Planet(Base):
     last_mine_check   = Column(BigInteger, default=0)
     is_capital        = Column(Boolean,    default=False)
     last_decay_check  = Column(BigInteger, default=0)
+    # When this planet's Doronzo defender ship was destroyed, so the tick re-seeds a fresh one after
+    # DORONZO_DEFENDER_RESPAWN_SECONDS. NULL = no respawn pending (defender alive, or never seeded).
+    doronzo_defender_died_at = Column(BigInteger, nullable=True)
     grass_names       = Column(JsonList,   default=list)
     plant_names       = Column(JsonList,   default=list)
     tree_names        = Column(JsonList,   default=list)
@@ -180,7 +183,7 @@ class Ship(Base):
     arrival_epoch_seconds           = Column(BigInteger, default=0)
     final_arrival_epoch_seconds     = Column(BigInteger, default=0)
     paused_epoch_seconds            = Column(BigInteger, default=0)
-    stance                = Column(String(32), nullable=False, server_default="neutral")
+    stance                = Column(String(32), nullable=False, server_default="defensive")
     owner                 = relationship("Player",    foreign_keys=[owner_id])
     current_node          = relationship("SpaceNode", foreign_keys=[current_node_id])
     destination_node      = relationship("SpaceNode", foreign_keys=[destination_node_id])

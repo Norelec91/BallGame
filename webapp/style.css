@@ -2120,7 +2120,7 @@ margin:8px 0 10px;
 }
 
 .stance-btn{
-width:100%;justify-content:center;letter-spacing:.08em;
+width:100%;flex-direction:column;justify-content:center;align-items:center;gap:2px;letter-spacing:.08em;
 --stance-color:var(--accent);
 --stance-glow:rgba(68,208,191,.22);
 --stance-bg:rgba(68,208,191,.07);
@@ -2133,10 +2133,8 @@ transition:background .12s ease,border-color .12s ease,box-shadow .12s ease,colo
 color:var(--stance-color);
 text-shadow:0 0 8px var(--stance-glow),1px 1px 0 #000;
 }
-.stance-btn[data-stance="neutral"]{
---stance-color:#9fb7ba;
---stance-glow:rgba(159,183,186,.24);
---stance-bg:rgba(159,183,186,.08);
+.stance-bonus{
+font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--stance-color);opacity:.82;
 }
 .stance-btn[data-stance="aggressive"]{
 --stance-color:#ff5f4f;
@@ -2226,6 +2224,18 @@ min-height:28px !important;justify-content:center;font-size:9px !important;white
 width:12px;height:12px;
 }
 .inventory-item-row.is-transfer-busy .inventory-inline-transfer{
+opacity:.62;pointer-events:none;
+}
+.inventory-inline-destroy{
+display:none;width:100%;margin-top:6px;padding:7px 0 2px;border-top:1px solid rgba(68,208,191,.14);
+}
+.inventory-item-row.is-destroy-open .inventory-inline-destroy{
+display:grid;gap:6px;
+}
+.inventory-item-row.is-destroy-open .inventory-inline-actions,.inventory-item-row.is-destroy-open .inventory-inline-transfer{
+display:none;
+}
+.inventory-item-row.is-destroy-busy .inventory-inline-destroy{
 opacity:.62;pointer-events:none;
 }
 #top-bar #account-btn,#top-bar #bell-btn,#top-bar #rankings-btn{

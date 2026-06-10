@@ -307,7 +307,7 @@ async function doInspectAttack(target, myShipId) {
     await withBtn(confirmBtn, async () => {
       const r = await api('POST', `/ships/${myShipId}/attack-ship`, {
         target_ship_id: target.id,
-        stance: S.ship?.stance || 'neutral',
+        stance: S.ship?.stance || 'defensive',
       });
       await loadShip();
       openAttackResultModal(r, target.name || 'target');
@@ -845,6 +845,15 @@ function wireShipInventoryMenus(container) {
     use: async itemId => {
       try {
         const r = await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId });
+        await loadShip();
+        await applyShipActionUpdate();
+      } catch (e) {
+        showTopAlert('err', errorMessage(e));
+      }
+    },
+    destroy: async (instanceId, quantity) => {
+      try {
+        await api('POST', `/ships/${S.ship.id}/destroy-item`, { instance_id: instanceId, quantity });
         await loadShip();
         await applyShipActionUpdate();
       } catch (e) {

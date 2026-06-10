@@ -7,6 +7,10 @@
 # they take the lowest node ids, forming the galactic core. Doronzo planets are identified by
 # their owner (the NPC), not by any grouping.
 DORONZO_PLANET_COUNT = 160   # maxed planets owned by the Doronzo Empire NPC
+# A destroyed Doronzo defender is re-seeded by the background tick this long after it dies. The
+# planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
+# restarts instead of the defender popping back on the next startup.
+DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is
@@ -36,6 +40,10 @@ BRIDGE_MIN_WEIGHT = 4        # legacy: floor for degenerate near-zero distances
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
 MAX_MODULE_BONUS = 6
+# Doronzo defender combat modules are forged one notch above the player-craftable ceiling
+# (MAX_MODULE_BONUS), so a Sentinel out-guns any player loadout. Sensors/cloaking are kept weak
+# (configured in game/galaxy_generation.py).
+DORONZO_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
 
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
