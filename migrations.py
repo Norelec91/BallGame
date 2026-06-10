@@ -278,6 +278,13 @@ def _m_0014_default_ship_stance_defensive(db) -> None:
     db.execute(text("ALTER TABLE ships ALTER COLUMN stance SET DEFAULT 'defensive'"))
 
 
+def _m_0017_game_state_last_doronzo_offensive_at(db) -> None:
+    """Add game_state.last_doronzo_offensive_at (BIGINT, nullable): when the hourly Doronzo offensive
+    last ran, so the tick schedules the next raid across restarts. Idempotent via ADD COLUMN IF NOT
+    EXISTS; a no-op on a fresh database whose models.py already defines it."""
+    db.execute(text("ALTER TABLE game_state ADD COLUMN IF NOT EXISTS last_doronzo_offensive_at BIGINT"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -360,6 +367,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0016_remove_doronzo_cloaking",
         "Remove the cloaking slot from Doronzo Sentinels (null cloaking_id) and drop the unused 'Doronzo Cloaking' catalog row",
         _m_0016_remove_doronzo_cloaking,
+    ),
+    (
+        "0017_game_state_last_doronzo_offensive_at",
+        "Add game_state.last_doronzo_offensive_at (BIGINT, nullable) for the hourly Doronzo offensive schedule",
+        _m_0017_game_state_last_doronzo_offensive_at,
     ),
 ]
 

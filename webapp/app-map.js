@@ -963,17 +963,35 @@ function drawMap() {
     ctx.save();
     ctx.lineWidth = 1;
     if (S.mapScale < MAP_LABEL_MIN_SCALE) {
-      ctx.strokeStyle = hexAlpha(pal.accent, 0.07);
+      // Overview: unowned/mixed-owner edges collapse into one faint white batched path
+      // (cheap, even with thousands of edges), matching the GAIA_COLOR of unclaimed planets.
+      // Owned edges (both endpoints same owner) are a small subset, so they're stroked
+      // individually on top in the player's color, keeping each territory readable at every zoom.
+      const ownedEdges = [];
+      ctx.strokeStyle = hexAlpha(GAIA_COLOR, 0.07);
       ctx.beginPath();
       for (const e of S.edges) {
         const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
         if (!a || !b) continue;
+        const ownerA = _map.nodeOwnerMap?.[e.a_id];
+        const ownerB = _map.nodeOwnerMap?.[e.b_id];
+        if (ownerA && ownerA === ownerB) { ownedEdges.push(e); continue; }
         const [ax, ay] = projectCanvas(a.x, a.y);
         const [bx, by] = projectCanvas(b.x, b.y);
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
       }
       ctx.stroke();
+      for (const e of ownedEdges) {
+        const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
+        const [ax, ay] = projectCanvas(a.x, a.y);
+        const [bx, by] = projectCanvas(b.x, b.y);
+        ctx.strokeStyle = hexAlpha(playerColor(_map.nodeOwnerMap[e.a_id]), 0.45);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
     } else {
       for (const e of S.edges) {
         const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
@@ -984,7 +1002,7 @@ function drawMap() {
         const ownerB = _map.nodeOwnerMap?.[e.b_id];
         ctx.strokeStyle = (ownerA && ownerA === ownerB)
           ? hexAlpha(playerColor(ownerA), 0.45)
-          : hexAlpha(pal.accent, 0.14);
+          : hexAlpha(GAIA_COLOR, 0.07);
         ctx.beginPath();
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);

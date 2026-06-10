@@ -138,6 +138,9 @@ class GameState(Base):
         nullable=True,
     )
     last_doronzo_conquest_at = Column(BigInteger, nullable=True)
+    # When the hourly Doronzo offensive last ran, so the tick schedules the next raid across
+    # restarts. NULL = not yet initialized (set by reset_timestamps at startup).
+    last_doronzo_offensive_at = Column(BigInteger, nullable=True)
 
     last_doronzo_conqueror = relationship("Player", foreign_keys=[last_doronzo_conqueror_id])
     last_doronzo_conquered_planet = relationship("Planet", foreign_keys=[last_doronzo_conquered_planet_id])

@@ -22,6 +22,10 @@ def doronzo_planet_conquered(attacker: str, planet_name: str) -> str:
     return f'🌑 {attacker} ha strappato "{planet_name}" all\'Impero Doronzo!'
 
 
+def doronzo_offensive_conquered(ship_name: str, planet_name: str, owner: str) -> str:
+    return f'🌑 La "{ship_name}" dell\'Impero Doronzo ha conquistato "{planet_name}" a {owner}!'
+
+
 def planet_conquest_repelled(defender: str, planet_name: str, attacker: str) -> str:
     return f'🛡️ La guarnigione di {defender} su "{planet_name}" ha respinto un assalto di {attacker}.'
 

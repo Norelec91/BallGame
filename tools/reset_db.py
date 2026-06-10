@@ -2,7 +2,7 @@
 
 There is no migration framework (schema = the ORM models), so the clean way to apply a
 schema/generation change in dev is to recreate the database. This mirrors the startup
-sequence in api/main.py: create_tables -> ensure_planets_available -> ensure_doronzo_empire.
+sequence in api/main.py: create_tables -> ensure_doronzo_empire -> ensure_free_planet_buffer.
 
 Usage:
     python tools/reset_db.py
@@ -17,7 +17,7 @@ load_dotenv()
 from sqlalchemy import create_engine, text
 
 from database import DB_NAME, _server_url, create_tables
-from game.galaxy_generation import ensure_doronzo_empire, ensure_planets_available
+from game.galaxy_generation import ensure_doronzo_empire, ensure_free_planet_buffer
 
 srv = create_engine(_server_url(), isolation_level="AUTOCOMMIT", pool_pre_ping=True)
 with srv.connect() as con:
@@ -34,9 +34,8 @@ srv.dispose()
 print(f"dropped & recreated database {DB_NAME!r}")
 
 create_tables()
-# Doronzo first so the NPC core takes the lowest node ids (galactic centre); the free pool fills
-# outward. Free planets are bare junctions the map doesn't draw, so seeding them first would leave
-# an empty centre ringed by Doronzo.
+# Doronzo planets are no longer seeded; this only mints the NPC. Then top up the unclaimed pool to
+# PLANETS_PER_PLAYER per player (floor of PLANETS_PER_PLAYER on an empty galaxy).
 ensure_doronzo_empire()
-ensure_planets_available(min_unassigned=10)
+ensure_free_planet_buffer()
 print("schema created + galaxy seeded")

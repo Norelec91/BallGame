@@ -3,14 +3,23 @@
 # Each node links to its nearest neighbors in space on the spiral-arm layout, so the graph grows
 # outward from the lowest ids. It is unbounded: new neutral planets are minted on demand.
 
-# The Doronzo Empire is a hostile NPC seeded at startup with DORONZO_PLANET_COUNT maxed planets;
-# they take the lowest node ids, forming the galactic core. Doronzo planets are identified by
-# their owner (the NPC), not by any grouping.
-DORONZO_PLANET_COUNT = 160   # maxed planets owned by the Doronzo Empire NPC
+# The Doronzo Empire is a hostile NPC. Its planets are identified by their owner (the NPC), not by
+# any grouping. They are not seeded or replenished: a planet lost to a player is never replaced, so
+# the empire can only shrink over time.
+#
+# Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
+# human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
+PLANETS_PER_PLAYER = 10
 # A destroyed Doronzo defender is re-seeded by the background tick this long after it dies. The
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
 DORONZO_DEFENDER_RESPAWN_SECONDS = 10 * 60
+# Hourly Doronzo offensive: every interval the NPC raids DORONZO_OFFENSIVE_PLANET_COUNT distinct
+# random player-occupied planets (capitals, tutorial colonies, and novice-protected players are off
+# limits; two attackers never hit the same planet). Driven by the background tick via
+# game_state.last_doronzo_offensive_at, so the schedule survives restarts.
+DORONZO_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
+DORONZO_OFFENSIVE_PLANET_COUNT = 2
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is

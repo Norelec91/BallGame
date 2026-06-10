@@ -6,9 +6,9 @@ spiral-arm disk (always including the single nearest, so it joins the connected 
 edge weights scale with the drawn distance (game/galaxy_layout.py), so the map a player sees
 matches the travel graph. New neutral planets are minted on demand; ids grow outward.
 
-The Doronzo Empire is a hostile NPC seeded at startup with DORONZO_PLANET_COUNT maxed planets;
-they take the lowest node ids and form the galactic core. Doronzo planets are identified by their
-owner (the NPC), not by any grouping.
+The Doronzo Empire is a hostile NPC. Its planets are identified by their owner (the NPC), not by
+any grouping. They are not auto-seeded or replenished: a planet lost to a player is never replaced,
+so the empire can only shrink over time.
 """
 
 import logging
@@ -28,9 +28,9 @@ from .constants import (
     BRIDGE_NEIGHBORS_MIN,
     DORONZO_DEFENDER_COMBAT_BONUS,
     DORONZO_DEFENDER_RESPAWN_SECONDS,
-    DORONZO_PLANET_COUNT,
     MAX_PLANET_LEVEL,
     MAX_SHIP_LEVEL,
+    PLANETS_PER_PLAYER,
 )
 from .economy import apply_ship_upgrade, battery_capacity
 from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
@@ -171,6 +171,24 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
     return created
 
 
+def free_planet_target(db) -> int:
+    """Minimum number of unclaimed neutral planets to keep available for colonization:
+    PLANETS_PER_PLAYER per registered human player (the Doronzo NPC is excluded), with a floor of
+    PLANETS_PER_PLAYER so a fresh galaxy with no players still has a starter buffer."""
+    players = db.query(Player).filter(Player.username != DORONZO_EMPIRE_USERNAME).count()
+    return max(1, players) * PLANETS_PER_PLAYER
+
+
+def ensure_free_planet_buffer(db=None) -> bool:
+    """Top up the unclaimed pool to free_planet_target(db) so there are always at least
+    PLANETS_PER_PLAYER colonizable planets per player. Returns True if it generated a planet."""
+    if db is None:
+        from database import get_db
+        with get_db() as owned_db:
+            return ensure_free_planet_buffer(owned_db)
+    return ensure_planets_available(db, free_planet_target(db))
+
+
 def _public_unassigned_count(db) -> int:
     """Number of public unclaimed planets available to hand out at registration."""
     return db.query(Planet).filter(
@@ -194,76 +212,6 @@ def ensure_starter_planet_pair_available(db=None) -> bool:
         free += 1
         created = True
     return created
-
-
-def _maxed_bio_names(prefix: str) -> list[str]:
-    names: list[str] = []
-    sync_names(names, MAX_PLANET_LEVEL, prefix)
-    return names
-
-
-def _make_maxed_planet(node_id: int, owner_id: int, now: int) -> Planet:
-    """Build a planet owned by an NPC at the maximum level, stability, and fauna."""
-    return Planet(
-        node_id=node_id,
-        owner_id=owner_id,
-        start_atmosphere=50,
-        start_temperature=50,
-        atmosphere=50,
-        temperature=50,
-        level=calculate_level(50, 50),
-        stability=MAX_PLANET_LEVEL,
-        grass=MAX_PLANET_LEVEL,
-        plants=MAX_PLANET_LEVEL,
-        trees=MAX_PLANET_LEVEL,
-        herbivores=MAX_PLANET_LEVEL,
-        carnivores=MAX_PLANET_LEVEL,
-        # Seeded after reset_timestamps() at startup, so anchor the tick counters to
-        # "now" to avoid a huge mining/decay backlog on the first tick.
-        last_mine_check=now,
-        last_decay_check=now,
-        grass_names=_maxed_bio_names("Grass"),
-        plant_names=_maxed_bio_names("Plant"),
-        tree_names=_maxed_bio_names("Tree"),
-        herbivore_names=_maxed_bio_names("Herbivore"),
-        carnivore_names=_maxed_bio_names("Carnivore"),
-        hue=random.randint(0, 359),
-        hue2=random.randint(0, 359),
-        hue3=random.randint(0, 359),
-        ball_color=random.choices(BALL_COLORS, weights=BALL_COLOR_WEIGHTS, k=1)[0],
-    )
-
-
-def _next_doronzo_index(db) -> int:
-    """Next free DORONZO-<n> suffix, derived from existing node names rather than the count of
-    Doronzo-owned planets. A planet since conquered by a player keeps its DORONZO-<n> name while no
-    longer counting as owned, so a count-based index would collide with it on the partial unique
-    index over space_nodes.name. Scanning the names also steps past any player-made DORONZO-<n>."""
-    max_idx = 0
-    for (name,) in db.query(SpaceNode.name).filter(SpaceNode.name.like("DORONZO-%")).all():
-        suffix = name[len("DORONZO-"):]
-        if suffix.isdigit():
-            max_idx = max(max_idx, int(suffix))
-    return max_idx + 1
-
-
-def _seed_doronzo_planets(db, npc: Player, now: int) -> int:
-    """Create maxed planets owned by the Doronzo NPC up to DORONZO_PLANET_COUNT, wiring each new
-    node to its nearest neighbors in space like any other node (seeded first at startup, so they
-    take the lowest ids and form the dense galactic core). Each gets a fixed progressive name
-    (DORONZO-1, DORONZO-2, ...) continuing past the highest existing DORONZO-<n>, so it never
-    collides with a planet since conquered (which keeps its name). Idempotent: only the missing
-    planets are created. Returns the number of planets added."""
-    existing = db.query(Planet).filter(Planet.owner_id == npc.id).count()
-    next_index = _next_doronzo_index(db)
-    added = 0
-    for _ in range(DORONZO_PLANET_COUNT - existing):
-        node = _allocate_node(db, f"DORONZO-{next_index + added}")
-        db.add(_make_maxed_planet(node.id, npc.id, now))
-        db.flush()
-        _wire_new_node(db, node)
-        added += 1
-    return added
 
 
 # Each Doronzo planet is guarded by a defender ship parked in its orbit; a defender ship in orbit
@@ -382,9 +330,10 @@ def respawn_doronzo_defenders(db, now: int | None = None) -> int:
 
 
 def ensure_doronzo_empire(db=None) -> Player:
-    """Ensure the Doronzo Empire NPC exists, owns DORONZO_PLANET_COUNT maxed planets, and that each
-    of those planets has a maxed defender ship in orbit. Idempotent: only the missing planets and
-    defenders are created."""
+    """Ensure the Doronzo Empire NPC exists and that each planet it still owns has a maxed defender
+    ship in orbit. Doronzo planets are no longer seeded or replenished, so this only mints the NPC
+    on a fresh database and respawns defenders for whatever planets the empire currently holds.
+    Idempotent: only the missing defenders are created."""
     if db is None:
         from database import get_db
         with get_db() as owned_db:
@@ -399,11 +348,9 @@ def ensure_doronzo_empire(db=None) -> Player:
         db.flush()
 
     now = int(time.time())
-    planets_added = _seed_doronzo_planets(db, npc, now)
     defenders_added = _seed_doronzo_defenders(db, npc, now)
-    if planets_added or defenders_added:
-        logger.info("Seeded Doronzo Empire with %d maxed planets and %d defender ships",
-                    planets_added, defenders_added)
+    if defenders_added:
+        logger.info("Respawned %d Doronzo defender ships", defenders_added)
     return npc
 
 

@@ -16,7 +16,7 @@ from game.biology import clamp_bio_to_level
 from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
-    ensure_planets_available,
+    ensure_free_planet_buffer,
     ensure_starter_planet_pair_available,
     grow_and_pick_starter_pair,
     is_reserved_planet_name,
@@ -215,7 +215,7 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     """Assign a capital planet and a starter ship with base modules to a new player."""
     # The galaxy is unbounded: these always succeed (they mint fresh planets if needed),
     # so there is no "galaxy full" case — they run only to keep a free starter pair ready.
-    grew = ensure_planets_available(db)
+    grew = ensure_free_planet_buffer(db)
     grew = ensure_starter_planet_pair_available(db) or grew
     if grew:
         _broadcast_galaxy_updated(db)
