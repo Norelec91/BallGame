@@ -421,7 +421,17 @@ async function _rawApi(method, path, body) {
   if (!Number.isNaN(serverTime)) S.serverClockOffsetMs = serverTime - Date.now();
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
+    // A 401 on an authenticated call means our token expired or was revoked: drop the
+    // dead session and bounce to login instead of looping on failing requests.
+    if (res.status === 401 && S.token) logout();
     throw new Error(err.detail || res.statusText);
+  }
+  // Sliding session renewal: the server returns a fresh token before the old one lapses
+  // (X-Auth-Token); adopt it so an active session never expires mid-play.
+  const renewedToken = res.headers.get('X-Auth-Token');
+  if (renewedToken && renewedToken !== S.token) {
+    S.token = renewedToken;
+    safeSetItem('auth_token', renewedToken);
   }
   return res.json();
 }

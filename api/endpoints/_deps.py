@@ -1,7 +1,7 @@
 """Shared lookup, response, and auth helpers for API endpoints."""
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from api.database import get_db
@@ -64,11 +64,22 @@ def get_planet_or_404(planet_id: int, db, *, for_update: bool = False) -> Planet
     return or_404(planet, "Planet not found")
 
 
-def get_current_player_dep(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
-    from api.services.auth_service import get_current_player
+def get_current_player_dep(
+    response: Response,
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    from api.services.auth_service import get_current_player, refresh_token_if_stale
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    return get_current_player(db, authorization[7:])
+    token = authorization[7:]
+    player = get_current_player(db, token)
+    # Sliding renewal: hand back a fresh token before the current one lapses so an active
+    # session never expires mid-play. The webapp adopts it from this header.
+    renewed = refresh_token_if_stale(token)
+    if renewed:
+        response.headers["X-Auth-Token"] = renewed
+    return player
 
 
 def require_admin(current_player=Depends(get_current_player_dep)):

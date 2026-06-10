@@ -57,7 +57,10 @@ def _jwt_algorithm() -> str:
 
 SECRET_KEY = _required_secret_key()
 ALGORITHM = _jwt_algorithm()
-EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_HOURS", "72")) * 3600
+EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_HOURS", "720")) * 3600
+# Sliding renewal: reissue a token once it is past the halfway point of its lifetime, so
+# an active session always carries a valid token well before the old one expires.
+REFRESH_THRESHOLD_SECONDS = EXPIRE_SECONDS // 2
 PASSWORD_SCHEME = "pbkdf2_sha256"
 PASSWORD_ITERATIONS = 260_000
 
@@ -124,6 +127,20 @@ def verify_token(token: str) -> int:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+
+def refresh_token_if_stale(token: str) -> Optional[str]:
+    """Return a freshly minted token when the current one is past the halfway point of its
+    lifetime, else None. The caller has already validated the token (get_current_player), so
+    a decode problem here just means 'no refresh' rather than an error."""
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.InvalidTokenError:
+        return None
+    expires_at = int(payload.get("exp", 0))
+    if expires_at - int(time.time()) >= REFRESH_THRESHOLD_SECONDS:
+        return None
+    return create_token(int(payload["sub"]))
 
 
 # Base ship modules every new player starts with, keyed by ship slot. These are shared

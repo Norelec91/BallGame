@@ -104,6 +104,9 @@ app.add_middleware(
     allow_credentials=bool(cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
+    # Expose the sliding-renewal token header (and Date, used for client clock sync) so the
+    # webapp can read them when the API is served from a separate origin.
+    expose_headers=["X-Auth-Token", "Date"],
 )
 
 # All HTTP API lives under /api so the webapp can own the site root.
