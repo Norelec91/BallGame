@@ -29,7 +29,7 @@ from game.economy import (
     effective_sensors,
     engine_speed,
 )
-from game.galaxy_generation import DORONZO_EMPIRE_USERNAME
+from game.galaxy_generation import DORONZO_EMPIRE_USERNAME, doronzo_defender_name
 from game.graph import dijkstra_distances, dijkstra_path
 from game.protection import is_novice_protected
 from game.ticks import start_travel
@@ -152,7 +152,17 @@ def run_doronzo_offensive(db, now: int) -> int:
     raiders = random.sample(raiders, min(DORONZO_OFFENSIVE_PLANET_COUNT, len(raiders)))
 
     targets_by_node = {p.node_id: p for p in candidates}
+    # A Doronzo ship's name tracks the node it is bound to ("Doronzo Sentinel #<node_id>", which is
+    # UNIQUE in ships.name). Reserve every node a Doronzo ship already sits on or is heading to, so
+    # this wave neither double-targets it nor renames a raider onto a name another ship still holds.
     claimed: set[int] = set()
+    for cur, dest in db.query(Ship.current_node_id, Ship.destination_node_id).filter(
+        Ship.owner_id == npc.id
+    ).all():
+        if cur is not None:
+            claimed.add(cur)
+        if dest is not None:
+            claimed.add(dest)
     dispatched = 0
     for raider in raiders:
         ship = lock_ship(db, raider)
@@ -176,6 +186,10 @@ def run_doronzo_offensive(db, now: int) -> int:
         if home is not None and home.owner_id == npc.id:
             home.doronzo_defender_died_at = now
         start_travel(db, ship, path, now)
+        # The raider's name follows it to the world it is now bound for, freeing its old "#home"
+        # name so the seeder can re-garrison home without a uq_ships_name clash. target_node is
+        # unclaimed (above), so the new name is free.
+        ship.name = doronzo_defender_name(target_node)
         claimed.add(target_node)
         dispatched += 1
     db.flush()
