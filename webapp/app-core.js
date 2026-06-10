@@ -87,7 +87,9 @@ const FIRST_OBJECTIVE_BIO_CHAIN = [
 const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
 const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
 const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
-const PLAYER_COLORS = ['#1c4fd8','#d81c1c','#1ca832','#d8b41c','#0a7a96','#8c1cd8','#808080','#d8641c'];
+// The eight Age of Empires II player colors, in AoE2 player order
+// (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange).
+const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6','#9b9b9b','#e88a2a'];
 
 // Cost/balance constants. The backend (game/constants.py) is the source of truth
 // and serves these via GET /config/game-constants; loadGameConfig() fetches them
@@ -662,70 +664,28 @@ async function withScreen(fn) {
     main().innerHTML = alert_('err', errorMessage(e));
   }
 }
-// Player colors: deterministic and perceptually spaced via OKLCH (perceptually ~uniform, unlike
-// HSL where equal hue steps don't look equal). The id is spread around the FULL hue wheel by the
-// golden ratio (consecutive ids land far apart), with lightness from a second, uncorrelated
-// low-discrepancy sequence — so colors spread well in the OKLCH lightness x hue plane. No hue is
-// reserved: the route preview and on-path highlights are drawn in the player's own color (see
-// app-map.js), so player colors no longer compete with the UI accent/warn. Chroma is pushed to the
-// sRGB gamut boundary per color (binary search) for maximum vividness without out-of-gamut
-// clamping. Memoized per id (the gamut search isn't free). With ~1000 players some pairs are still
-// perceptually close — this maximizes separation, not uniqueness (the gamut holds only so many).
-const _PLAYER_HUE_BANDS = (() => {
-  const exclude = [];   // no reserved hues: route/highlights use the player's own color instead
-  const allowed = [];
-  let prev = 0;
-  for (const [s, e] of exclude) { if (s > prev) allowed.push([prev, s]); prev = e; }
-  if (prev < 360) allowed.push([prev, 360]);
-  const span = allowed.reduce((a, [s, e]) => a + (e - s), 0);
-  return { allowed, span };
-})();
-function _playerHue(t) {                      // t in [0,1) -> OKLCH hue in an allowed band
-  let x = t * _PLAYER_HUE_BANDS.span;
-  for (const [s, e] of _PLAYER_HUE_BANDS.allowed) { const w = e - s; if (x < w) return s + x; x -= w; }
-  return _PLAYER_HUE_BANDS.allowed[0][0];
+// Player colors: each player is assigned one of the eight Age of Empires II player colors
+// (PLAYER_COLORS), keyed by player id. Like AoE2 (8 players per game) the palette repeats once
+// there are more than eight players; the mapping is deterministic so a player always renders in the
+// same color. No hue is reserved: route preview and on-path highlights are drawn in the player's
+// own color (see app-map.js), so player colors no longer compete with the UI accent/warn.
+//
+// Exception: the Doronzo Empire NPC always renders in light brown, never an AoE2 player color. Its
+// player id isn't known up front, so it's learned from planet data (planets carry is_doronzo +
+// owner_id) via noteDoronzoOwner(), then matched here.
+const DORONZO_COLOR = '#c19a6b';   // light brown — reserved for the Doronzo Empire NPC
+let _doronzoOwnerId = null;
+function noteDoronzoOwner(planets) {
+  for (const p of planets || []) {
+    if (p && p.is_doronzo && p.owner_id != null) { _doronzoOwnerId = p.owner_id >>> 0; return; }
+  }
 }
-function _oklchLinRgb(L, C, H) {               // OKLCH -> linear sRGB (Bjorn Ottosson's OKLab)
-  const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180);
-  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-  const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
-  ];
-}
-function _inGamut(rgb) { const e = 1e-4; return rgb.every(v => v >= -e && v <= 1 + e); }
-function _oklchToHex(L, C, H) {
-  const g2s = c => { c = Math.min(1, Math.max(0, c)); return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
-  const f = v => Math.round(g2s(v) * 255).toString(16).padStart(2, '0');
-  const [r, g, b] = _oklchLinRgb(L, C, H);
-  return `#${f(r)}${f(g)}${f(b)}`;
-}
-function _oklchMaxChroma(L, H) {               // largest in-gamut chroma at this L,H (the gamut edge)
-  let lo = 0, hi = 0.5;
-  for (let i = 0; i < 18; i++) { const c = (lo + hi) / 2; if (_inGamut(_oklchLinRgb(L, c, H))) lo = c; else hi = c; }
-  return lo;
-}
-function _oklchCuspL(H) {                       // lightness where this hue is most chromatic (its neon point)
-  let bestL = 0.7, bestC = -1;
-  for (let L = 0.40; L <= 0.92; L += 0.02) { const c = _oklchMaxChroma(L, H); if (c > bestC) { bestC = c; bestL = L; } }
-  return bestL;
-}
-const _playerColorCache = {};
 function playerColor(ownerId) {
   const id = (ownerId >>> 0);
-  let hex = _playerColorCache[id];
-  if (hex) return hex;
-  const H = _playerHue((id * 0.6180339887498949) % 1);          // golden-ratio hue spread
-  // Sit at the hue's gamut cusp (its most chromatic lightness) = the most neon color sRGB can show
-  // for that hue, with a small lightness wobble for a second distinctness axis (stays near-max C).
-  const L = _oklchCuspL(H) + (((id * 0.4142135623730951) % 1) - 0.5) * 0.08;
-  hex = _oklchToHex(L, _oklchMaxChroma(L, H), H);
-  _playerColorCache[id] = hex;
-  return hex;
+  if (_doronzoOwnerId !== null && id === _doronzoOwnerId) return DORONZO_COLOR;
+  const n = PLAYER_COLORS.length;
+  // id - 1 so player id 1 maps to AoE2 player 1 (Blue); the double modulo keeps id 0 in range.
+  return PLAYER_COLORS[((id - 1) % n + n) % n];
 }
 function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }
@@ -2041,6 +2001,7 @@ async function refreshMissionObjective() {
 
   const data = await api('GET', '/planets/');
   S.planets = data.planets || [];
+  noteDoronzoOwner(S.planets);
   const owned = S.planets.filter(p => p.owner_id === S.player?.id);
   if (owned.length === 0) {
     S.missionObjective = null;
@@ -2181,6 +2142,7 @@ async function getShipOrbitPlanet(ship) {
   try {
     const data = await api('GET', '/planets/');
     S.planets = data.planets || [];
+    noteDoronzoOwner(S.planets);
     const planet = S.planets.find(atNode);
     if (!planet) return null;
     const fresh = await api('GET', `/planets/${planet.id}`).catch(() => planet);
@@ -3458,7 +3420,7 @@ export {
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
   activeTravelAnim, travelAnimComplete, startEtaTimer, shipDestLabel, shipDestName,
   ownerName, ownerLabel, row, etaRow, capitalBadge,
-  withBtn, withScreen, playerColor, el, main,
+  withBtn, withScreen, playerColor, noteDoronzoOwner, el, main,
   esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
   saveAuth, refreshCurrentPlayer, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
   sortPlanets, register, navigate, navigateBack,

@@ -2,7 +2,7 @@ import {
   S, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
   register, loadShip, shipAtNode, shipEtaSecs, shipVisuallyTraveling,
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
-  clamp01, playerColor, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
+  clamp01, playerColor, noteDoronzoOwner, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
   syncShipTravelAnimation,
   getDetectedShips, getVisibleShips,
@@ -616,6 +616,7 @@ async function reloadMapData() {
     api('GET', '/nodes/'),
   ]);
   S.planets = planetsData.planets || [];
+  noteDoronzoOwner(S.planets);
   const allNodes = nodesData.nodes || [];
   const planetNodeIds = new Set(S.planets.map(p => p.node_id));
   // Non-planet topology we still render as markers. Planet-type nodes that aren't
