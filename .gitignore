@@ -19,6 +19,9 @@ build/
 *.sqlite
 *.sqlite3
 *.log
+
+# Pre-migration database backups (pg_dump snapshots)
+backups/
 review_artifacts/pdf_pages/
 review_artifacts/*.err
 review_artifacts/*.out

@@ -21,12 +21,22 @@ Migrations run automatically at startup right after create_tables() (api/main.py
 applied manually with `python tools/migrate.py`.
 """
 import logging
+import os
+import shutil
+import subprocess
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
+
+# Pre-migration database backups (pg_dump) live here, alongside this module so the location is
+# independent of the working directory. Gitignored; pruned to the most recent _BACKUP_KEEP dumps.
+_BACKUP_DIR = Path(__file__).resolve().parent / "backups"
+_BACKUP_KEEP = 10
 
 # Bookkeeping table recording which migrations have been applied (created on first run).
 _SCHEMA_MIGRATIONS_DDL = text(
@@ -817,9 +827,78 @@ def applied_ids(db) -> set[str]:
     return {row[0] for row in db.execute(text("SELECT id FROM schema_migrations")).all()}
 
 
+def _prune_old_backups() -> None:
+    """Keep only the _BACKUP_KEEP most recent pre-migration dumps so backups/ can't fill the disk."""
+    dumps = sorted(
+        _BACKUP_DIR.glob("migration-backup-*.sql"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for old in dumps[_BACKUP_KEEP:]:
+        try:
+            old.unlink()
+        except OSError:
+            logger.warning("Could not remove old migration backup %s", old, exc_info=True)
+
+
+def _backup_database(next_id: str) -> None:
+    """Write a pg_dump snapshot of the database before any pending migration runs, so there is
+    always a restore point. Aborts (raises) if the backup cannot be produced — a schema change
+    never runs without a backup — unless SKIP_MIGRATION_BACKUP=1 is set (e.g. local dev without
+    pg_dump). Keeps the most recent dumps in backups/ (gitignored). PostgreSQL only."""
+    if os.getenv("SKIP_MIGRATION_BACKUP") == "1":
+        logger.warning("SKIP_MIGRATION_BACKUP=1 — applying migrations WITHOUT a database backup")
+        return
+
+    pg_dump = shutil.which("pg_dump")
+    if pg_dump is None:
+        raise RuntimeError(
+            "pg_dump not found on PATH; refusing to migrate without a database backup. "
+            "Install the PostgreSQL client tools, or set SKIP_MIGRATION_BACKUP=1 to bypass."
+        )
+
+    from database import get_engine
+
+    url = get_engine().url
+    if url.get_backend_name() != "postgresql":
+        raise RuntimeError(
+            f"pre-migration backup supports PostgreSQL only, not {url.get_backend_name()!r}"
+        )
+
+    _BACKUP_DIR.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out_path = _BACKUP_DIR / f"migration-backup-{stamp}-pre-{next_id}.sql"
+    cmd = [
+        pg_dump,
+        "--host", str(url.host or "localhost"),
+        "--port", str(url.port or 5432),
+        "--username", url.username or "postgres",
+        "--dbname", url.database,
+        "--no-owner",
+        "--no-privileges",
+        "--format=plain",
+        "--file", str(out_path),
+    ]
+    env = dict(os.environ)
+    if url.password:
+        env["PGPASSWORD"] = url.password
+
+    logger.info("Backing up database to %s before migrating", out_path)
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        out_path.unlink(missing_ok=True)  # don't leave a partial file looking like a good backup
+        raise RuntimeError(
+            f"pg_dump failed (exit {result.returncode}); refusing to migrate without a backup. "
+            f"stderr: {result.stderr.strip()}"
+        )
+    _prune_old_backups()
+
+
 def run_migrations(db=None) -> int:
     """Apply every pending migration in order, recording each in schema_migrations. Idempotent:
-    already-applied migrations are skipped. Returns the number applied."""
+    already-applied migrations are skipped. Returns the number applied. Before applying any
+    pending migration it writes a pg_dump backup (see _backup_database), so a schema change always
+    has a restore point."""
     if db is None:
         from database import get_db
         with get_db() as owned_db:
@@ -830,6 +909,9 @@ def run_migrations(db=None) -> int:
     if not todo:
         logger.info("Schema migrations up to date")
         return 0
+
+    # Back up before touching the schema; raises and stops here if no backup can be written.
+    _backup_database(todo[0][0])
 
     for mid, description, fn in todo:
         logger.info("Applying migration %s: %s", mid, description)
