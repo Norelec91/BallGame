@@ -131,7 +131,7 @@ KIO = NPCPlayer(
     defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    offensive_interval_seconds=10 * 60,  # 600s = 6 offensives/hour (raids more often than the others)
+    offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,  # 1 offensive/hour
     defender_module_bonuses={"sensors": 7},
     can_attack_npcs=True,
     can_attack_players=True,
