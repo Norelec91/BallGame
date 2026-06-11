@@ -16,6 +16,7 @@ from api.services.planet_action_service import (
     buy_bio,
     claim_planet,
     conquer_planet,
+    destroy_item,
     load_item,
     terraform,
     unload_item,
@@ -35,6 +36,11 @@ class ItemTransferRequest(BaseModel):
     ship_id: int
     item_id: int
     quantity: int
+
+
+class DestroyItemRequest(BaseModel):
+    instance_id: int  # an Item (deposit instance) id to destroy
+    quantity: int = 1
 
 
 class ConquerRequest(BaseModel):
@@ -68,6 +74,13 @@ class ItemTransferResponse(BaseModel):
     quantity_moved: int
     planet_qty_after: int
     ship_qty_after: int
+
+
+class DestroyItemResponse(BaseModel):
+    item_id: int
+    item_name: str
+    quantity_destroyed: int
+    quantity_remaining: int
 
 
 class ConquerResponse(BaseModel):
@@ -130,6 +143,14 @@ def do_unload_item(planet_id: int, body: ItemTransferRequest, db=Depends(get_db)
     ship = get_ship_or_404(body.ship_id, db)
     _require_ship_owner(ship, current_player)
     result = unload_item(db, ship, planet, body.item_id, body.quantity)
+    return asdict(result)
+
+
+@router.post("/{planet_id}/destroy-item", response_model=DestroyItemResponse)
+def do_destroy_item(planet_id: int, body: DestroyItemRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    planet = get_planet_or_404(planet_id, db)
+    _require_planet_owner(planet, current_player)
+    result = destroy_item(db, planet, body.instance_id, body.quantity)
     return asdict(result)
 
 

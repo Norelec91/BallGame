@@ -2346,7 +2346,7 @@ function renderItemList(items, source, planetId) {
     const transferDisabledReason = hasTransferAction && !canTransfer ? inventoryTransferBlockedReason(source) : '';
     const canEquip = source === 'ship' && item.type === 'module';
     const canUse = source === 'ship' && item.usable;
-    const canDestroy = source === 'ship' && (item.quantity || 0) > 0;
+    const canDestroy = (source === 'ship' || source === 'planet') && (item.quantity || 0) > 0;
     const hasActions = hasTransferAction || canEquip || canUse || canDestroy;
     const hasBallIcon = inventoryItemBallColor(item.name);
     const transferTargetQty = canTransfer ? onboardingLoadItemTargetQty(item, source, transferMax) : 0;

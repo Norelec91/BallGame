@@ -66,10 +66,195 @@ function blocksOnboardingReturnToCapital(item) {
 // shared centering/redraw path (and updateMapInfo's ship branch) can reuse the planet/node flow.
 function selectMapShip(ship, kind) {
   if (!ship) { selectMapItem(null); return; }
+  closeMapSelectionPicker();
   selectMapItem({ __shipKind: kind, ship, node_id: ship.current_node_id ?? null });
 }
 
+function closeMapSelectionPicker() {
+  const picker = el('map-selection-picker');
+  if (!picker) return;
+  picker.classList.add('is-hidden');
+  picker.innerHTML = '';
+}
+
+function targetKeyForMapPicker(target) {
+  if (!target) return '';
+  if (target.type === 'ship') return `ship:${target.kind}:${target.ship?.id ?? target.ship?.name ?? 'own'}`;
+  return `${target.type}:${target.item?.node_id ?? target.item?.id}`;
+}
+
+function uniqMapTargets(targets) {
+  const seen = new Set();
+  const out = [];
+  for (const t of targets) {
+    const key = targetKeyForMapPicker(t);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+function findMapNodeById(nodeId) {
+  if (nodeId == null) return null;
+  return S.planets.find(p => Number(p.node_id) === Number(nodeId))
+    || (S.otherNodes || []).find(n => Number(n.id) === Number(nodeId))
+    || null;
+}
+
+function mapTargetLabel(target) {
+  if (target.type === 'ship') {
+    if (target.kind === 'own') return `${rtsIcon('ship')} ${esc(target.ship?.name || 'Your ship')}`;
+    const identified = target.ship?.tier === 'intel' && target.ship?.name;
+    return `${rtsIcon('ship')} ${identified ? esc(target.ship.name) : 'Unidentified contact'}`;
+  }
+  if (target.type === 'planet') return `${rtsIcon('planet')} ${esc(target.item?.name || 'Unclaimed planet')}`;
+  return `${rtsIcon('space')} ${esc(target.item?.name || 'Space node')}`;
+}
+
+function mapTargetMeta(target) {
+  if (target.type === 'ship') {
+    if (target.kind === 'own') return 'YOUR SHIP';
+    if (target.ship?.tier === 'intel' && target.ship?.owner_id != null) return 'SHIP';
+    return 'CONTACT';
+  }
+  if (target.type === 'planet') {
+    if (target.item?.owner_id === S.player?.id) return 'YOUR PLANET';
+    return target.item?.owner_id ? 'PLANET' : 'UNCLAIMED';
+  }
+  return String(target.item?.type || 'NODE').toUpperCase();
+}
+
+function openMapSelectionPicker(mx, my, targets) {
+  const picker = el('map-selection-picker');
+  const canvas = el('map-canvas');
+  if (!picker || !canvas) return;
+  const items = uniqMapTargets(targets);
+  if (!items.length) { closeMapSelectionPicker(); return; }
+
+  picker.innerHTML = `
+    <div class="map-selection-picker-title">SELECT TARGET</div>
+    <div class="map-selection-picker-list">
+      ${items.map((target, i) => `
+        <button class="map-selection-picker-row" type="button" role="menuitem" data-map-picker-index="${i}">
+          <span class="map-selection-picker-name">${mapTargetLabel(target)}</span>
+          <span class="map-selection-picker-meta">${esc(mapTargetMeta(target))}</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+  picker.classList.remove('is-hidden');
+
+  const pad = 8;
+  const rect = canvas.getBoundingClientRect();
+  const pickerRect = picker.getBoundingClientRect();
+  const left = Math.max(pad, Math.min(mx + 10, rect.width - pickerRect.width - pad));
+  const top = Math.max(pad, Math.min(my + 10, rect.height - pickerRect.height - pad));
+  picker.style.left = `${left}px`;
+  picker.style.top = `${top}px`;
+
+  picker.querySelectorAll('[data-map-picker-index]').forEach(btn => {
+    btn.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = items[parseInt(btn.dataset.mapPickerIndex, 10)];
+      closeMapSelectionPicker();
+      if (!target) return;
+      if (target.type === 'ship') selectMapShip(target.ship, target.kind);
+      else selectMapItem(target.item);
+    };
+  });
+}
+
+function mapPickRadii() {
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 640;
+  return {
+    planetDirect: coarse ? 12 : 10,
+    planetPick: coarse ? 30 : 22,
+    shipDirect: coarse ? 13 : 11,
+    shipPick: coarse ? 30 : 22,
+    clusterPick: coarse ? 34 : 26,
+  };
+}
+
+function sortedMapNodeHits(mx, my, radii) {
+  if (!_map.proj) return [];
+  const out = [];
+  for (const item of [...S.planets, ...(S.otherNodes || [])]) {
+    const nodeId = item.node_id ?? item.id;
+    const nc = _map.nodeCoords[nodeId];
+    if (!nc) continue;
+    const [px, py] = projectCanvas(nc.x, nc.y, nc.z ?? 0);
+    const d = Math.hypot(mx - px, my - py);
+    if (d <= radii.planetPick) {
+      out.push({
+        type: item.node_id !== undefined ? 'planet' : 'node',
+        item,
+        d,
+        direct: d <= radii.planetDirect,
+      });
+    }
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+
+function sortedMapShipHits(mx, my, radii) {
+  return (_map.shipHits || [])
+    .map(h => ({ type: 'ship', kind: h.kind, ship: h.ship, d: Math.hypot(mx - h.x, my - h.y), direct: Math.hypot(mx - h.x, my - h.y) <= radii.shipDirect }))
+    .filter(h => h.d <= radii.shipPick)
+    .sort((a, b) => a.d - b.d);
+}
+
+function sortedMapClusterHits(mx, my, radii) {
+  return (_map.shipClusterHits || [])
+    .map(h => ({ ...h, d: Math.hypot(mx - h.x, my - h.y) }))
+    .filter(h => h.d <= Math.max(radii.clusterPick, h.r || 0))
+    .sort((a, b) => a.d - b.d);
+}
+
+function handleMapPick(mx, my) {
+  const radii = mapPickRadii();
+  const clusterHits = sortedMapClusterHits(mx, my, radii);
+  const nodeHits = sortedMapNodeHits(mx, my, radii);
+  const shipHits = sortedMapShipHits(mx, my, radii);
+
+  if (clusterHits.length) {
+    const cluster = clusterHits[0];
+    const node = findMapNodeById(cluster.node_id);
+    const targets = [
+      ...(node ? [{ type: node.node_id !== undefined ? 'planet' : 'node', item: node }] : []),
+      ...(cluster.ships || []).map(ship => ({ type: 'ship', kind: 'visible', ship })),
+      ...shipHits,
+    ];
+    openMapSelectionPicker(mx, my, targets);
+    return;
+  }
+
+  const directNodes = nodeHits.filter(h => h.direct);
+  const directShips = shipHits.filter(h => h.direct);
+
+  if (directNodes.length === 1 && directShips.length === 0) { selectMapItem(directNodes[0].item); return; }
+  if (directShips.length === 1 && directNodes.length === 0) { selectMapShip(directShips[0].ship, directShips[0].kind); return; }
+
+  const ambiguous = directNodes.length > 1 || directShips.length > 1
+    || (directNodes.length && directShips.length)
+    || (nodeHits.length && shipHits.length)
+    || shipHits.length > 1;
+
+  if (ambiguous) {
+    openMapSelectionPicker(mx, my, [...directNodes, ...nodeHits, ...directShips, ...shipHits]);
+    return;
+  }
+
+  if (nodeHits.length) { selectMapItem(nodeHits[0].item); return; }
+  if (shipHits.length) { selectMapShip(shipHits[0].ship, shipHits[0].kind); return; }
+
+  closeMapSelectionPicker();
+  selectMapItem(null);
+}
+
 function selectMapItem(item) {
+  closeMapSelectionPicker();
   _map.selected = item || null;
   updateMapInfo(_map.selected);
   // Center from the layout (keyed by node id), not from the item's mirrored x/y which
@@ -144,6 +329,7 @@ register('map', async () => {
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-canvas"></canvas>
+      <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
       <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
       <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
       <div class="map-tools">
@@ -175,7 +361,7 @@ register('map', async () => {
   }
 
   S.mapOffset = { x: 0, y: 0 };
-  S.mapScale = window.innerWidth <= 480 ? MAP_INITIAL_SCALE * 2.2 : MAP_INITIAL_SCALE;
+  S.mapScale = window.innerWidth <= 480 ? MAP_INITIAL_SCALE * 2 : MAP_INITIAL_SCALE;
   _map.selected = null;
   _map.dragMoved = false;
   _map.pointers = {};
@@ -262,31 +448,23 @@ register('map', async () => {
 
   const canvas = el('map-canvas');
 
+  if (_map.pickerOutsideHandler) {
+    document.removeEventListener('pointerdown', _map.pickerOutsideHandler, true);
+  }
+  _map.pickerOutsideHandler = e => {
+    const picker = el('map-selection-picker');
+    if (!picker || picker.classList.contains('is-hidden')) return;
+    if (picker.contains(e.target)) return;
+    closeMapSelectionPicker();
+  };
+  document.addEventListener('pointerdown', _map.pickerOutsideHandler, true);
+
   canvas.addEventListener('click', e => {
     if (_map.dragMoved) return;
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-
-    // Ships sit on top of nodes and are the more specific target, so test them first using the
-    // marker positions recorded during the last frame (which follow orbit/travel motion).
-    let shipHit = null, shipBest = Infinity;
-    for (const h of _map.shipHits) {
-      const d = Math.hypot(mx - h.x, my - h.y);
-      if (d < h.r && d < shipBest) { shipHit = h; shipBest = d; }
-    }
-    if (shipHit) { selectMapShip(shipHit.ship, shipHit.kind); return; }
-
-    let hit = null;
-    if (_map.proj) {
-      let bestDist = Infinity;
-      for (const item of [...S.planets, ...(S.otherNodes || [])]) {
-        const [px, py] = projectCanvas(item.x, item.y, item.z ?? 0);
-        const d = Math.hypot(mx - px, my - py);
-        if (d < 18 && d < bestDist) { hit = item; bestDist = d; }
-      }
-    }
-    selectMapItem(hit);
+    handleMapPick(mx, my);
   });
 
   canvas.addEventListener('pointerdown', e => {
@@ -717,6 +895,7 @@ const _map = {
   // Screen-space hit regions for ship markers, rebuilt every drawMap so tapping a ship picks
   // the marker the user actually sees (positions track orbit/travel motion). Tested before nodes.
   shipHits: [],
+  shipClusterHits: [],
   targetOffset: { x: 0, y: 0 },
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
@@ -728,6 +907,7 @@ const _map = {
   travelPathKey: null,
   lastEtaText: '',
   pathRequestFor: null,
+  pickerOutsideHandler: null,
   // Render gating: the loop redraws only when something changed (dirty) or is animating, rather than
   // every frame. lastDrawAt throttles animation-only frames; layoutSig lets reloadMapData skip
   // recomputing the (id-derived) node layout when the node set is unchanged.
@@ -738,8 +918,10 @@ const _map = {
 const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;  // how often to re-poll detectable enemy ships
 const MAP_ANIM_FRAME_MS = 33;  // animation-only frames (orbit/travel) throttled to ~30fps
 const GALAXY_RELOAD_DEBOUNCE_MS = 1500;  // coalesce bursts of galaxy_updated into one full reload
-const MAP_INITIAL_SCALE = 2.1;
-const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1.2 : 0.7;
+const MAP_SHIP_CLUSTER_MIN = 4;
+const MAP_SHIP_HIT_RADIUS = 22;
+const MAP_INITIAL_SCALE = 2.0;
+const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1 : 0.5;
 const MAP_MAX_SCALE = 50;
 const MAP_LABEL_MIN_SCALE = 1.6;   // edges: overview (batched/faint) vs zoomed-in (per-edge)
 const MAP_NAME_MIN_SCALE = 6;      // other planets'/nodes' names appear only past this zoom
@@ -927,43 +1109,102 @@ function drawShipSelectionRing(ctx, x, y, pal) {
   ctx.restore();
 }
 
+function drawShipClusterBadge(ctx, x, y, count, pal) {
+  const label = `🚀×${fmtNumber(count)}`;
+  ctx.save();
+  ctx.font = `bold 10px ${pal.mono}`;
+  const w = Math.ceil(ctx.measureText(label).width) + 12;
+  const h = 19;
+  const left = x - w / 2;
+  const top = y - h / 2;
+  ctx.fillStyle = 'rgba(3,8,10,.92)';
+  ctx.strokeStyle = hexAlpha(pal.accent, 0.72);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(left, top, w, h, 4);
+  else ctx.rect(left, top, w, h);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = pal.textBright;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y + 0.5);
+  ctx.restore();
+}
+
+function stationaryVisibleShipGroups(ships, nodeCoords) {
+  const groups = new Map();
+  const traveling = [];
+  for (const m of ships || []) {
+    const cur = nodeCoords[m.current_node_id];
+    if (!cur) continue;
+    const next = (m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null) ? nodeCoords[m.next_hop_node_id] : null;
+    if (next) { traveling.push({ ship: m, cur, next }); continue; }
+    const key = String(m.current_node_id);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  return { groups, traveling };
+}
+
 // Draw markers for other players' detectable ships. 'intel' ships use their owner's color;
 // 'contact' ships are anonymous neutral blips. Travelling ships interpolate along their current
 // hop from the server's epochs (no route line is drawn).
 function drawVisibleShips(ctx, pal, nodeCoords, project) {
   const ships = S.mapVisibleShips;
   if (!ships || !ships.length) return;
-  for (const m of ships) {
-    const cur = nodeCoords[m.current_node_id];
-    if (!cur) continue;
+  const { groups, traveling } = stationaryVisibleShipGroups(ships, nodeCoords);
+  // Foreign/NPC ship names follow the same zoom gate as other planets'/nodes' names: shown only
+  // past MAP_NAME_MIN_SCALE so the overview stays uncluttered. Our own ship is labeled elsewhere.
+  const showNames = S.mapScale >= MAP_NAME_MIN_SCALE;
+
+  for (const { ship: m, cur, next } of traveling) {
     const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
-    const next = (m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null) ? nodeCoords[m.next_hop_node_id] : null;
-    if (next) {
-      const dep = m.departure_epoch_seconds, arr = m.arrival_epoch_seconds;
-      let frac;
-      if (m.paused_epoch_seconds) {
-        frac = arr > dep ? clamp01((m.paused_epoch_seconds - dep) / (arr - dep)) : 0;
-      } else {
-        frac = arr > dep ? clamp01((serverNowEpoch() - dep) / (arr - dep)) : 1;
-      }
-      const [ox, oy] = project(cur.x, cur.y);
-      const [dx, dy] = project(next.x, next.y);
-      const mx = ox + (dx - ox) * frac;
-      const my = oy + (dy - oy) * frac;
-      drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
-      drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
-      _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'visible', ship: m });
+    const dep = m.departure_epoch_seconds, arr = m.arrival_epoch_seconds;
+    let frac;
+    if (m.paused_epoch_seconds) {
+      frac = arr > dep ? clamp01((m.paused_epoch_seconds - dep) / (arr - dep)) : 0;
     } else {
-      // Orbiting/stationary: circle the node like our own ship does. A per-id phase offset
-      // spreads co-orbiting ships around the node instead of stacking them.
-      const [px, py] = project(cur.x, cur.y);
-      const r = (S.mapScale < 1.2 ? 3.5 : 5) + 7;
+      frac = arr > dep ? clamp01((serverNowEpoch() - dep) / (arr - dep)) : 1;
+    }
+    const [ox, oy] = project(cur.x, cur.y);
+    const [dx, dy] = project(next.x, next.y);
+    const mx = ox + (dx - ox) * frac;
+    const my = oy + (dy - oy) * frac;
+    drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
+    if (showNames) drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
+    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
+  }
+
+  for (const [nodeId, group] of groups) {
+    const cur = nodeCoords[nodeId];
+    if (!cur) continue;
+    const [px, py] = project(cur.x, cur.y);
+    const r = (S.mapScale < 1.2 ? 3.5 : 5) + 7;
+
+    if (group.length >= MAP_SHIP_CLUSTER_MIN) {
+      const angle = (Date.now() / 1200 + (Number(nodeId) % 12) * (Math.PI / 6)) % (Math.PI * 2);
+      const mx = px + Math.cos(angle) * r;
+      const my = py + Math.sin(angle) * r;
+      drawShipClusterBadge(ctx, mx, my, group.length, pal);
+      _map.shipClusterHits.push({ x: mx, y: my, r: 24, node_id: Number(nodeId), ships: group });
+      for (const m of group) {
+        _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
+      }
+      continue;
+    }
+
+    for (let i = 0; i < group.length; i++) {
+      const m = group[i];
+      const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
+      // Orbiting/stationary: keep the same ship orientation as before, with a per-id phase
+      // offset so co-orbiting ships do not stack on top of each other.
       const angle = (Date.now() / 1200 + (m.id % 12) * (Math.PI / 6)) % (Math.PI * 2);
       const mx = px + Math.cos(angle) * r;
       const my = py + Math.sin(angle) * r;
       drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal, color);
-      drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
-      _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'visible', ship: m });
+      if (showNames) drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
+      _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
     }
   }
 }
@@ -1095,7 +1336,7 @@ function drawMap() {
     // (upright, not tilted, so it stays readable).
     drawShipNameLabel(ctx, mx, my + 10, name, pal);
     // drawOrbit is only used for our own ship, so record it as a tappable 'own' hit.
-    _map.shipHits.push({ x: mx, y: my, r: 14, kind: 'own', ship: S.ship });
+    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
   };
 
   const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false, color = null) => {
@@ -1150,12 +1391,8 @@ function drawMap() {
       ctx.stroke();
     }
 
-    // Doronzo (NPC core) planets are deliberately unlabeled on the map; their DORONZO-N name still
-    // exists for the detail panel and backend, it's just never drawn as a map label.
-    if (!p.is_doronzo) {
-      const showLabel = isSelected || ((isOwned || isShipHere) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
-      drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
-    }
+    const showLabel = isSelected || ((isOwned || isShipHere || p.is_capital) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
+    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
   });
 
   // Non-planet nodes
@@ -1196,6 +1433,7 @@ function drawMap() {
 
   // Rebuilt fresh each frame: ship markers register their screen positions here for tap hit-testing.
   _map.shipHits = [];
+  _map.shipClusterHits = [];
 
   // Other players' detectable ships (orbiting or travelling), drawn before our own ship so it
   // stays on top. Only the markers are shown — never their routes.
@@ -1261,7 +1499,7 @@ function drawMap() {
     const sy = oy + (dy - oy) * frac;
     drawShipMarker(ctx, sx, sy, Math.atan2(dy - oy, dx - ox), 7, pal);
     drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
-    _map.shipHits.push({ x: sx, y: sy, r: 14, kind: 'own', ship: S.ship });
+    _map.shipHits.push({ x: sx, y: sy, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
   } else if (shipVisuallyArrived(S.ship)) {
     // Draw the orbiting ship LAST so it sits on top of the planets and is never occluded by a
     // later-drawn neighbor. Use the ship's current node position (the full topology has it).
@@ -1276,7 +1514,7 @@ function drawMap() {
       const [dx, dy] = projectCanvas(S.ship.dest_x ?? S.ship.x + 1, S.ship.dest_y ?? S.ship.y, S.ship.dest_z ?? S.ship.z ?? 0);
       drawShipMarker(ctx, sx, sy, Math.atan2(dy - sy, dx - sx), 7, pal);
       drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
-      _map.shipHits.push({ x: sx, y: sy, r: 14, kind: 'own', ship: S.ship });
+      _map.shipHits.push({ x: sx, y: sy, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
     }
   }
 

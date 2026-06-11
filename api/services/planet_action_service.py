@@ -105,6 +105,14 @@ class LoadUnloadResult:
 
 
 @dataclass
+class DestroyItemResult:
+    item_id: int
+    item_name: str
+    quantity_destroyed: int
+    quantity_remaining: int
+
+
+@dataclass
 class ConquerPlanetResult:
     success: bool
     new_owner_id: Optional[int]
@@ -300,6 +308,49 @@ def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> Lo
 def unload_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> LoadUnloadResult:
     """Move items from ship hold to planet."""
     return _transfer_item(db, ship, planet, item_id, quantity, to_ship=False)
+
+
+def destroy_item(db, planet: Planet, instance_id: int, quantity: int) -> DestroyItemResult:
+    """Permanently remove up to `quantity` units of a deposit item (identified by its Item
+    instance id) from the planet. Locks the planet through the lock_for_action chokepoint so the
+    destruction is serialized with other actions; the row must live in this planet's deposit."""
+    from models import Item
+
+    planet = lock_for_action(db, planet)
+    if planet is None:
+        raise HTTPException(status_code=404, detail="Planet not found")
+    if quantity <= 0:
+        raise HTTPException(status_code=400, detail="quantity must be positive")
+    row = (
+        db.query(Item)
+        .filter(Item.id == instance_id, Item.planet_id == planet.id)
+        .with_for_update()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=400, detail="Item not in planet deposit")
+    cat = db.get(ItemCatalog, row.catalog_id)
+    catalog_id = row.catalog_id
+    item_name = cat.name if cat else "Item"
+    destroyed = min(quantity, row.quantity or 0)
+    row.quantity = (row.quantity or 0) - destroyed
+    remaining = row.quantity
+    if row.quantity <= 0:
+        db.delete(row)
+        remaining = 0
+    db.flush()
+    try:
+        from api.services.tick_service import _planet_payload
+        if planet.owner_id is not None:
+            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
+    except Exception:
+        pass
+    return DestroyItemResult(
+        item_id=catalog_id,
+        item_name=item_name,
+        quantity_destroyed=destroyed,
+        quantity_remaining=remaining,
+    )
 
 
 

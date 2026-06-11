@@ -527,6 +527,20 @@ async function refreshShipHoldStateForTransfer() {
   }
 }
 
+function planetInventoryMenuHandlers() {
+  return {
+    destroy: async (instanceId, quantity) => {
+      if (!S.currentPlanet?.id) return;
+      try {
+        await api('POST', `/planets/${S.currentPlanet.id}/destroy-item`, { instance_id: instanceId, quantity });
+        await refreshPlanetInventoryCardAndModal();
+      } catch (e) {
+        showTopAlert('err', errorMessage(e));
+      }
+    },
+  };
+}
+
 async function refreshPlanetInventoryCardAndModal() {
   if (!S.currentPlanet?.id) return [];
   if (S.currentPlanet.owner_id !== S.player?.id) {
@@ -567,7 +581,7 @@ async function refreshPlanetInventoryCardAndModal() {
   const itemsEl = el('planet-hold-items');
   if (modal?.classList.contains('open') && itemsEl) {
     itemsEl.innerHTML = renderItemList(items, 'planet', canTransferToShip ? S.currentPlanet.id : null);
-    wireInventoryItemMenus(itemsEl);
+    wireInventoryItemMenus(itemsEl, planetInventoryMenuHandlers());
   }
 
   const totalEl = el('planet-hold-total');
@@ -634,7 +648,7 @@ async function openPlanetHoldModal() {
     if (itemsEl) {
       const canTransferToShip = shipAtPlanet(S.ship, S.currentPlanet) && S.shipHoldTransferReady !== false;
       itemsEl.innerHTML = renderItemList(items, 'planet', canTransferToShip ? S.currentPlanet.id : null);
-      wireInventoryItemMenus(itemsEl);
+      wireInventoryItemMenus(itemsEl, planetInventoryMenuHandlers());
     }
   } catch (e) {
     if (itemsEl) itemsEl.innerHTML = `<div class="alert alert-err">${esc(errorMessage(e, 'Unable to load deposit'))}</div>`;
