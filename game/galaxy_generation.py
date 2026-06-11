@@ -92,11 +92,11 @@ def _allocate_node(db, name: str) -> SpaceNode:
     return node
 
 
-def generate_planet(db) -> Planet:
-    """Generate a new unclaimed neutral planet and wire it into the graph."""
+def seed_neutral_planet(db, node) -> Planet:
+    """Build an unclaimed neutral planet on an existing (already-wired) node and add it to the
+    session. Shared by generate_planet (which first mints the node) and the orphan-node repair
+    migration (which re-seeds nodes left planet-less by a planet deletion)."""
     now = int(time.time())
-    node = _allocate_node(db, "")
-
     atm  = random.choice([0, 100])
     temp = random.choice([0, 100])
     planet = Planet(
@@ -127,6 +127,13 @@ def generate_planet(db) -> Planet:
     )
     db.add(planet)
     db.flush()
+    return planet
+
+
+def generate_planet(db) -> Planet:
+    """Generate a new unclaimed neutral planet and wire it into the graph."""
+    node = _allocate_node(db, "")
+    planet = seed_neutral_planet(db, node)
     _wire_new_node(db, node)
     logger.info("Generated planet (node %d)", node.id)
     return planet

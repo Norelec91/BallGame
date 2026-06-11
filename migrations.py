@@ -634,6 +634,31 @@ def _m_0029_trim_npc_planets_to_ten(db) -> None:
     db.execute(text("DELETE FROM planets WHERE id = ANY(:ids)"), {"ids": planet_ids})
 
 
+def _m_0030_reseed_emptied_planet_nodes(db) -> None:
+    """Repair the side effect of 0029: deleting NPC planet rows left their space_nodes (type
+    'planet') with no planet behind them, which the map hides as bare planet-type nodes. Re-seed
+    each such orphaned node as an unclaimed neutral planet (owner_id NULL), reusing
+    galaxy_generation.seed_neutral_planet so the worlds match freshly minted ones. The node's
+    leftover NPC core name (e.g. 'DORONZO-123') is blanked first so the world reads as a fresh
+    neutral planet and is not held back by the reserved-name guard. The nodes already exist and
+    are wired into the graph, so no node allocation/wiring is needed. Idempotent: once every
+    planet-type node has a planet the selection is empty (a no-op on re-run and on a fresh
+    database)."""
+    from game.galaxy_generation import seed_neutral_planet
+    from models import SpaceNode
+
+    node_ids = [r[0] for r in db.execute(text(
+        "SELECT id FROM space_nodes WHERE type = 'planet' "
+        "AND id NOT IN (SELECT node_id FROM planets)"
+    )).all()]
+    for node_id in node_ids:
+        node = db.get(SpaceNode, node_id)
+        if node is None:
+            continue
+        node.name = ""  # drop the leftover NPC core name; fresh neutral worlds are unnamed
+        seed_neutral_planet(db, node)
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -776,6 +801,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0029_trim_npc_planets_to_ten",
         "Trim each NPC empire to 10 planets (keep capital + 9 highest-level; delete the rest and their parked garrison ships)",
         _m_0029_trim_npc_planets_to_ten,
+    ),
+    (
+        "0030_reseed_emptied_planet_nodes",
+        "Re-seed every planet-type node left without a planet (0029's deletions) as an unclaimed neutral planet; blanks the leftover NPC core name",
+        _m_0030_reseed_emptied_planet_nodes,
     ),
 ]
 
