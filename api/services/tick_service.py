@@ -6,7 +6,7 @@ Scheduled by api/scheduler.py. State changes are persisted as notification rows.
 import logging
 import time
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from database import get_db, get_engine
 from game.constants import DEBUG_TRAVEL_SECS_PER_HOP
@@ -34,7 +34,7 @@ from game.galaxy_generation import ensure_free_planet_buffer, respawn_npc_defend
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_decay, apply_ship_energy
-from models import NPCPlayerState, Planet, Ship, SpaceNode
+from models import Item, NPCPlayerState, Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
@@ -92,6 +92,11 @@ def _ship_payload(db, ship) -> dict:
         "level": ship.level,
         "upgrade_cost": next_ship_upgrade_cost(ship.level),
         "hold": ship.hold,
+        # Total units in the hold, summed exactly like the /ships/{id}/inventory endpoint
+        # (all Item rows on this ship). Lets the ship-view SSE handler skip the inventory
+        # refetch on energy/arrival ticks (which never touch the hold) and refresh only when
+        # the hold actually changed (e.g. combat loot).
+        "hold_used": int(db.query(func.sum(Item.quantity)).filter(Item.ship_id == ship.id).scalar() or 0),
         "hp": ship.hp,
         "hull": ship.hull,
         "repair_cost": ship_repair_cost(ship.hull, ship.hp),

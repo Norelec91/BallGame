@@ -7,6 +7,7 @@ from api.schemas.limits import USERNAME_MAX_LENGTH
 from api.schemas.player import (
     PlayerResponse, PlayerCreate, PlayerUpdate, PlayerListResponse,
     LeaderboardEntry, LeaderboardResponse, PlayerPublicResponse,
+    NpcRelationshipsResponse,
 )
 from api.services.player_service import (
     get_player_by_id,
@@ -17,6 +18,7 @@ from api.services.player_service import (
     delete_player,
     count_players,
 )
+from api.services.relationship_service import relationships_payload
 from models import Player
 from sqlalchemy.orm import Session
 
@@ -54,6 +56,13 @@ def get_leaderboard(limit: int = Query(10000, le=10000), db: Session = Depends(g
         for i, p in enumerate(players)
     ]
     return LeaderboardResponse(entries=entries)
+
+
+@router.get("/{player_id}/relationships", response_model=NpcRelationshipsResponse)
+def read_player_relationships(player_id: int, db: Session = Depends(get_db), _current_player=Depends(get_current_player_dep)):
+    """The player's standing with every hostile NPC (effective value + hostile flag)."""
+    player = or_404(get_player_by_id(db, player_id), "Player not found")
+    return NpcRelationshipsResponse(relationships=relationships_payload(db, player))
 
 
 @router.get("/{player_id}", response_model=PlayerPublicResponse)

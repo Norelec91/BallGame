@@ -37,26 +37,36 @@ from game.npc_players import NPCPlayer, defender_name, planet_name
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected
+from game.relationships import effective_relationship
 from game.ticks import start_travel
 from models import Planet, Player, Ship
 from repositories.notifications import add_notification
+from repositories.relationships import load_values_for_npc
 from api.announcement_messages import npc_offensive_conquered
 from api.notification_messages import planet_conquered_notice, planet_conquest_repelled_notice
 from api.services.concurrency import lock_planet, lock_ship
 from api.services.npc_player_service import enforce_npc_last_planet_capital, npc_player_of_owner
+from api.services.relationship_service import npc_is_hostile
 from api.services.telegram_announce_service import announce
 
 
-def _eligible_targets(db, npc_id: int, attack_npcs: bool, attack_players: bool) -> list[Planet]:
-    """Planets the offensive may go for: an unclaimed neutral world to claim, plus — depending on the
-    NPC's flags — a real player's world (attack_players) and/or a rival NPC's world (attack_npcs).
-    Tutorial colonies, capitals, the NPC's own worlds, and novice-protected players' worlds are
-    excluded. Neutral worlds are always eligible regardless of the flags."""
-    clauses = [Planet.owner_id.is_(None)]  # an unclaimed neutral world is always claimable
+def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
+    """Planets the offensive may go for, depending on the NPC's flags: an unclaimed neutral world to
+    claim (can_claim), a real player's world (can_attack_players), and/or a rival NPC's world
+    (can_attack_npcs). Tutorial colonies, capitals, the NPC's own worlds, novice-protected players,
+    and players this NPC is not hostile to (effective standing > 0) are excluded."""
+    attack_npcs = npc_player.can_attack_npcs
+    attack_players = npc_player.can_attack_players
+    can_claim = npc_player.can_claim
+    clauses = []
+    if can_claim:
+        clauses.append(Planet.owner_id.is_(None))  # an unclaimed neutral world, only when allowed
     if attack_players:
         clauses.append(Planet.owner_id >= 0)  # real players keep positive ids
     if attack_npcs:
         clauses.append(and_(Planet.owner_id < 0, Planet.owner_id != npc_id))  # other NPCs
+    if not clauses:
+        return []  # an NPC that neither claims nor attacks anything has no targets
     rows = (
         db.query(Planet)
         .options(joinedload(Planet.owner))
@@ -67,27 +77,45 @@ def _eligible_targets(db, npc_id: int, attack_npcs: bool, attack_players: bool) 
         )
         .all()
     )
-    return [p for p in rows if p.owner is None or not is_novice_protected(p.owner)]
+    # Per-player standings for this NPC, loaded once: a real player's world is a target only while
+    # novice protection is off AND the NPC is hostile to them (effective standing <= 0). Neutral and
+    # rival-NPC worlds (already gated by the SQL clauses) carry no relationship.
+    bases = load_values_for_npc(db, npc_id) if attack_players else {}
+    out = []
+    for p in rows:
+        owner = p.owner
+        if owner is None or owner.id < 0:
+            out.append(p)
+            continue
+        if is_novice_protected(owner):
+            continue
+        if effective_relationship(npc_player, owner.ascension or 0, bases.get(owner.id)) > 0:
+            continue  # positive standing: this NPC is not hostile to them
+        out.append(p)
+    return out
 
 
-def _is_valid_target(db, planet: Planet, npc_id: int, attack_npcs: bool, attack_players: bool) -> bool:
+def _is_valid_target(db, planet: Planet, npc_player: NPCPlayer, npc_id: int) -> bool:
     """Re-validate a target under the lock (ownership/flags may have changed since selection). An
-    unclaimed, non-tutorial world is a valid claim target; an owned one is valid only if not the
-    NPC's own, not a capital/tutorial colony, and not under novice protection. A real player's world
-    is valid only when attack_players is True; a rival NPC's world only when attack_npcs is True."""
+    unclaimed, non-tutorial world is a valid claim target only when can_claim is True; an owned one is
+    valid only if not the NPC's own, not a capital/tutorial colony, and not under novice protection. A
+    real player's world is valid only when can_attack_players is True and this NPC is hostile to them
+    (effective standing <= 0); a rival NPC's world only when can_attack_npcs is True."""
     if planet.is_capital or planet.tutorial_owner_id is not None:
         return False
     if planet.owner_id is None:
-        return True  # unclaimed neutral world: the NPC can claim it uncontested
+        return npc_player.can_claim  # unclaimed neutral world: claimed uncontested only when allowed
     owner = db.get(Player, planet.owner_id)
     if owner is None or owner.id == npc_id:
         return False
     if owner.id >= 0:  # a real player
-        if not attack_players:
+        if not npc_player.can_attack_players:
             return False
-        return not is_novice_protected(owner)
+        if is_novice_protected(owner):
+            return False
+        return npc_is_hostile(db, npc_player, owner)
     # another NPC (negative id)
-    return attack_npcs
+    return npc_player.can_attack_npcs
 
 
 def _idle_defenders(db, npc_id: int) -> list[Ship]:
@@ -156,19 +184,25 @@ def _nearest_unclaimed_target(distances: dict, targets_by_node: dict, claimed: s
 
 
 def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
-    """Run one offensive for the given NPC: a few idle defenders set out toward the nearest eligible
-    world — a player world to conquer or a neutral one to claim — traveling there like any ship (no
-    teleport). The outcome is resolved on arrival (resolve_npc_arrival). Returns the ships sent."""
+    """Run one offensive for the given NPC: up to one idle defender per real player sets out toward the
+    nearest eligible world — a player world to conquer or (when it may claim) a neutral one — traveling
+    there like any ship (no teleport). The outcome is resolved on arrival (resolve_npc_arrival).
+    Returns the ships sent."""
     npc = db.query(Player).filter(Player.username == npc_player.username).first()
     if npc is None:
         return 0
-    candidates = _eligible_targets(db, npc.id, npc_player.can_attack_npcs, npc_player.can_attack_players)
+    candidates = _eligible_targets(db, npc_player, npc.id)
     if not candidates:
         return 0
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    raiders = random.sample(raiders, min(npc_player.offensive_count, len(raiders)))
+    # Hourly raid budget: each NPC may command one raider per real player (id>=0). NPCs live in the
+    # negative id space, so they are excluded; with no real players, no raid goes out.
+    player_count = db.query(Player).filter(Player.id >= 0).count()
+    if player_count <= 0:
+        return 0
+    raiders = random.sample(raiders, min(player_count, len(raiders)))
 
     targets_by_node = {p.node_id: p for p in candidates}
     # An NPC ship's name tracks the node it is bound to ("<prefix> <suffix> #<node_id>", which is
@@ -194,9 +228,7 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
         if target_node is None:
             continue
         planet = lock_planet(db, targets_by_node[target_node])
-        if planet is None or not _is_valid_target(
-            db, planet, npc.id, npc_player.can_attack_npcs, npc_player.can_attack_players
-        ):
+        if planet is None or not _is_valid_target(db, planet, npc_player, npc.id):
             continue
         path = dijkstra_path(db, ship.current_node_id, target_node)
         if not path or len(path) < 2:
@@ -234,9 +266,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
     if target is None:
         return False
     planet = lock_planet(db, target)
-    if planet is None or not _is_valid_target(
-        db, planet, npc.id, npc_player.can_attack_npcs, npc_player.can_attack_players
-    ):
+    if planet is None or not _is_valid_target(db, planet, npc_player, npc.id):
         return False
     planet_label = planet.node.name or f"node #{planet.node_id}"
 

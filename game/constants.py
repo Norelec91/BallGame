@@ -14,13 +14,22 @@ PLANETS_PER_PLAYER = 10
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Hourly NPC offensive: every interval the NPC sends up to DEFAULT_NPC_OFFENSIVE_PLANET_COUNT idle
-# defenders toward the nearest eligible world — a player world to conquer or an unclaimed neutral one
-# to claim (capitals, tutorial colonies, and novice-protected players are off limits; two attackers
-# never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at,
-# so the schedule survives restarts.
+# Hourly NPC offensive: every interval the NPC sends up to one idle defender per real player toward
+# the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed neutral
+# one (capitals, tutorial colonies, and novice-protected players are off limits; two attackers never
+# hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so the
+# schedule survives restarts.
 DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
-DEFAULT_NPC_OFFENSIVE_PLANET_COUNT = 2
+
+# --- Player <-> NPC relationships ---
+# Each player holds a per-NPC standing in [RELATIONSHIP_MIN, RELATIONSHIP_MAX]. An NPC raids a
+# player only while their standing is <= 0 (a positive standing is safe). The effective standing is
+# the player's stored base for that NPC plus the NPC's ascension factor times the player's ascension
+# (see game/relationships.py); every hostile act the player commits against an NPC (a ship attack or
+# a conquest attempt) lowers the stored base by RELATIONSHIP_ATTACK_PENALTY, floored at RELATIONSHIP_MIN.
+RELATIONSHIP_MIN = -100
+RELATIONSHIP_MAX = 100
+RELATIONSHIP_ATTACK_PENALTY = 10
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is

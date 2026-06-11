@@ -22,7 +22,6 @@ from .constants import (
     DEFAULT_NPC_DEFENDER_LEVEL,
     DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
     DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    DEFAULT_NPC_OFFENSIVE_PLANET_COUNT,
 )
 
 # The eight ship module slots and the title used in an NPC defender's catalog module name; the
@@ -54,16 +53,24 @@ class NPCPlayer:
     defender_combat_bonus: int             # combat-slot module bonus (one above the player cap)
     respawn_seconds: int                   # cooldown before a destroyed defender re-seeds
     offensive_interval_seconds: int        # how often the offensive runs
-    offensive_count: int                   # idle defenders sent per offensive wave
     # Per-slot module bonus overrides for the weak (non-combat) slots; slots absent here are forged
     # at defender_combat_bonus.
     defender_module_bonuses: dict = field(default_factory=dict)
-    # Whether the offensive may target other NPCs' worlds. When False this NPC only raids players and
-    # claims neutral worlds; when True its raids may also conquer rival NPCs.
+    # Whether the offensive may target other NPCs' worlds. When False this NPC does not raid rival
+    # NPCs; when True its raids may also conquer them.
     can_attack_npcs: bool = False
     # Whether the offensive may target real players' worlds. When False this NPC never touches human
-    # players (it only fights rival NPCs and/or claims neutral worlds); defaults True.
+    # players; defaults True.
     can_attack_players: bool = True
+    # Whether the offensive may claim unclaimed neutral worlds. When False this NPC never colonizes
+    # empty worlds; it only fights the owned worlds its can_attack_* flags allow. Defaults True.
+    can_claim: bool = True
+    # Per-player relationship (game/relationships.py): a new player starts at base_relationship with
+    # this NPC, and the NPC raids them only while their effective standing is <= 0.
+    # ascension_relationship_factor scales the player's ascension into the standing — Kio +1 (a
+    # bonus), TheConquister -1 (a malus), Doronzo 0 (ignores ascension).
+    base_relationship: int = 0
+    ascension_relationship_factor: int = 0
 
 
 DORONZO = NPCPlayer(
@@ -78,10 +85,11 @@ DORONZO = NPCPlayer(
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
     offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    offensive_count=DEFAULT_NPC_OFFENSIVE_PLANET_COUNT,
     defender_module_bonuses={"sensors": 7},
     can_attack_npcs=True,
     can_attack_players=True,
+    can_claim=True,
+    base_relationship=-50,  # players start hostile to Doronzo; it ignores ascension (factor 0)
 )
 
 THECONQUISTER = NPCPlayer(
@@ -96,14 +104,17 @@ THECONQUISTER = NPCPlayer(
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
     offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    offensive_count=DEFAULT_NPC_OFFENSIVE_PLANET_COUNT,
     defender_module_bonuses={"sensors": 7},
     can_attack_npcs=False,
     can_attack_players=True,
+    can_claim=False,
+    base_relationship=-100,            # players start maximally hostile to TheConquister
+    ascension_relationship_factor=-1,  # ascension is a malus: it only deepens the hostility
 )
 
-# Kio raids only other NPCs (and claims neutral worlds); it never touches real players
-# (can_attack_players=False).
+# Kio is peaceful toward players by default: it starts at a positive standing (+50) and counts each
+# player's ascension as a relationship bonus, so it raids a player only once provoked into hostility
+# (standing <= 0). It also raids other NPCs and claims neutral worlds.
 KIO = NPCPlayer(
     key="kio",
     username="Kio",
@@ -116,10 +127,12 @@ KIO = NPCPlayer(
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
     offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    offensive_count=DEFAULT_NPC_OFFENSIVE_PLANET_COUNT,
     defender_module_bonuses={"sensors": 7},
     can_attack_npcs=True,
-    can_attack_players=False,
+    can_attack_players=True,
+    can_claim=True,
+    base_relationship=50,             # players start on good terms with Kio
+    ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via

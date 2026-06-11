@@ -144,7 +144,29 @@ el('leaderboard-backdrop')?.addEventListener('click', closeLeaderboardDrawer);
 // Screen: Player public profile
 const ROUTE_LABEL = { planet: 'planet', map: 'map', ship: 'ship', forge: 'forge' };
 
+let viewedNpcId = null;  // the NPC whose profile is open, for live relationship-bar updates
+
+// Relationship meter colour: red at -100, through yellow at 0, to green at +100.
+function relColor(value) {
+  const hue = Math.round((Math.max(-100, Math.min(100, value)) + 100) / 200 * 120);
+  return `hsl(${hue}, 70%, 45%)`;
+}
+
+// The player's standing with an NPC, drawn with the shared meter (.bio-health-meter): the fill
+// width maps [-100, 100] -> [0%, 100%] and its colour runs red -> green.
+function relationshipBlock(value) {
+  const v = Math.max(-100, Math.min(100, Number(value) || 0));
+  const valText = `${v > 0 ? '+' : ''}${fmtNumber(v)}`;
+  return `<div class="row"><span class="label">Relationship</span><span class="value" id="npc-rel-val">${valText}</span></div>`
+    + `<div class="bio-health-meter" style="margin-top:6px"><span id="npc-rel-fill" style="width:${(v + 100) / 2}%;background:${relColor(v)}"></span></div>`;
+}
+
 register('player-profile', async ({ player_id, username } = {}) => {
+  // NPCs (Doronzo, TheConquister, Kio) are players with negative ids. For an NPC profile we show
+  // the current player's standing with it (a red->green bar) instead of listing its worlds.
+  const isNpc = Number(player_id) < 0;
+  viewedNpcId = isNpc ? Number(player_id) : null;
+
   let planets = [];
   let playerData = null;
   try {
@@ -154,6 +176,14 @@ register('player-profile', async ({ player_id, username } = {}) => {
   try {
     playerData = await api('GET', `/players/${player_id}`);
   } catch { /* ascension optional */ }
+
+  let npcRel = null;
+  if (isNpc && S.player) {
+    try {
+      const relData = await api('GET', `/players/${S.player.id}/relationships`);
+      npcRel = (relData.relationships || []).find(r => Number(r.npc_id) === Number(player_id)) || null;
+    } catch { /* relationship optional */ }
+  }
 
   const isMe = S.player && player_id === S.player.id;
   // Fall back to the fetched username when the caller couldn't supply one (e.g. opening a
@@ -178,8 +208,9 @@ register('player-profile', async ({ player_id, username } = {}) => {
       ${capital ? row('Capital', esc(capital.name)) : ''}
       ${ascension !== null ? row('Ascension', `${rtsIcon('asc')} ${fmtNumber(ascension)}`) : ''}
       ${doronzoCount !== null ? row('Doronzo planets', fmtNumber(doronzoCount)) : ''}
+      ${npcRel ? relationshipBlock(npcRel.value) : ''}
     </div>
-    ${planets.length ? `
+    ${!isNpc && planets.length ? `
     <div class="section">
       <div class="card-title">Planets</div>
       ${planetRows}
@@ -198,4 +229,18 @@ onSSEEvent('player', (data) => {
   if (!entry) return;
   entry.doronzo_planets_conquered = data.doronzo_planets_conquered;
   renderLeaderboardList(el('lb-search')?.value || '');
+});
+
+// Live update of the relationship bar when standings change (the backend pushes after a hostile
+// act). Only touches the DOM when the matching NPC profile is currently open.
+onSSEEvent('npc_relationships', (data) => {
+  if (viewedNpcId == null) return;
+  const entry = (data?.relationships || []).find(r => Number(r.npc_id) === viewedNpcId);
+  const fill = el('npc-rel-fill');
+  if (!entry || !fill) return;
+  const v = Math.max(-100, Math.min(100, Number(entry.value) || 0));
+  fill.style.width = `${(v + 100) / 2}%`;
+  fill.style.background = relColor(v);
+  const val = el('npc-rel-val');
+  if (val) val.textContent = `${v > 0 ? '+' : ''}${fmtNumber(v)}`;
 });

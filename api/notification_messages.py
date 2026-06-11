@@ -135,6 +135,13 @@ def novice_protection_ended_notice() -> str:
     )
 
 
+def npc_relationship_changed_notice(npc_name: str, new_value: int, became_hostile: bool) -> str:
+    base = f"Your standing with {npc_name} fell to {new_value}."
+    if became_hostile:
+        return base + f" {npc_name} is now hostile and may raid your worlds."
+    return base
+
+
 def ascension_changed_notice(delta: int) -> str:
     direction = "increased" if delta > 0 else "decreased"
     return f"Your ascension has {direction} by {abs(delta)}."

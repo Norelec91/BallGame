@@ -74,3 +74,15 @@ class LeaderboardEntry(BaseModel):
 
 class LeaderboardResponse(BaseModel):
     entries: list[LeaderboardEntry]
+
+
+class NpcRelationshipResponse(BaseModel):
+    key: str
+    npc_id: int
+    name: str
+    value: int     # effective standing in [-100, 100]
+    hostile: bool  # True while the NPC may raid this player (value <= 0)
+
+
+class NpcRelationshipsResponse(BaseModel):
+    relationships: list[NpcRelationshipResponse]

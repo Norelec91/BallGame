@@ -46,6 +46,7 @@ from api.services.combat_helpers import (
     require_target_attackable,
 )
 from api.services.npc_player_service import npc_player_of_owner
+from api.services.relationship_service import apply_relationship_penalty
 
 
 @dataclass
@@ -468,6 +469,11 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     target = _require_target_ship(db, ship, target_ship_id, "attack")
     require_target_attackable(db, target.owner_id, "attacked")
     forfeit_protection(db, ship.owner_id)
+    # Attacking an NPC-owned ship is a hostile act: lower the attacker's standing with that NPC by
+    # one step (any outcome — win, loss, or finishing off a disabled defender).
+    target_npc = npc_player_of_owner(db, target.owner_id)
+    if target_npc is not None:
+        apply_relationship_penalty(db, ship.owner_id, target_npc)
 
     # Already disabled — skip the duel. A real player's ship is boarded and looted; a Doronzo NPC
     # ship has no 1-HP survival floor, so it is destroyed instead (its hold is empty, nothing to loot).

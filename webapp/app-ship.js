@@ -71,7 +71,7 @@ function startVitalsTimer(s) {
       const energyPct = Math.round((energy / energyMax) * 100);
       const energyCountEl  = el('vitals-energy-count');
       const energyMeterEl  = el('vitals-energy-meter');
-      if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))}/${fmtNumber(energyMax)}`;
+      if (energyCountEl)  energyCountEl.textContent  = `${fmtNumber(Math.round(energy))} / ${fmtNumber(energyMax)}`;
       if (energyMeterEl)  energyMeterEl.style.width  = `${energyPct}%`;
       if (S.ship?.id === s.id) { S.ship.energy = Math.round(energy); updateTopbarShipStats(); }
       if (S.missionObjective?.action === 'ship') {
@@ -390,7 +390,7 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
     <div class="vitals-steps">
       <div class="vitals-step is-${v.hullTone}">
         <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
-        <div class="bio-health-count">${fmtNumber(s.hp)}/${fmtNumber(s.hull)}</div>
+        <div class="bio-health-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
         <div class="bio-health-meter"><span style="width:${v.hpPct}%"></span></div>
       </div>
     </div>`;
@@ -407,20 +407,20 @@ function renderShipVitals(s, holdUsed, shipBalls = 0, prodRate = 1, opts = {}) {
     <div class="vitals-steps">
       <div class="vitals-step is-${v.hullTone}">
         <div class="bio-health-top"><span>${rtsIcon('ship')} Hull</span></div>
-        <div class="bio-health-count" id="vitals-hull-count">${fmtNumber(s.hp)}/${fmtNumber(s.hull)}</div>
+        <div class="bio-health-count" id="vitals-hull-count">${fmtNumber(s.hp)} / ${fmtNumber(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:${v.hpPct}%"></span></div>
         ${repairBtn}
       </div>
       <div class="vitals-step is-${v.energyTone}" id="ship-energy-card">
         <div class="bio-health-top"><span>${rtsIcon('battery')} Energy</span></div>
-        <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)}/${fmtNumber(v.energyMax)}</div>
+        <div class="bio-health-count" id="vitals-energy-count">${fmtNumber(s.energy || 0)} / ${fmtNumber(v.energyMax)}</div>
         <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:${v.energyPct}%"></span></div>
       </div>
       <button type="button" class="vitals-step vitals-hold-card is-${v.holdTone}" id="ship-hold-card" aria-haspopup="dialog" aria-label="Manage cargo hold">
         <div class="hold-card-shell">
           <div class="hold-card-main">
             <div class="bio-health-top"><span>${rtsIcon('load')} Cargo Hold</span></div>
-            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${fmtNumber(holdUsed)}/${fmtNumber(s.hold)} units</div>
+            <div class="bio-health-count${holdUsed > s.hold ? ' hold-over' : ''}">${fmtNumber(holdUsed)} / ${fmtNumber(s.hold)} units</div>
             <div class="bio-health-meter"><span style="width:${v.holdPct}%"></span></div>
           </div>
         </div>
@@ -877,10 +877,21 @@ async function shipAction(method, path, body, messageFn) {
   }
 }
 
-onSSEEvent('ship', () => {
-  // Hold/ball quantities aren't carried in the ship SSE payload, so refetch the hold
-  // and orbit-planet inventory (tick mining, load/unload) rather than re-render cache.
-  if (S.route === 'ship' && S.ship?.id && !_inspectShip) applyShipActionUpdate().catch(() => {});
+onSSEEvent('ship', (data) => {
+  // Energy/arrival ticks fire a ship event roughly every 30s but never change the hold
+  // (mining deposits to the planet, not the ship). The fresh ship snapshot is already
+  // merged into S.ship, so a full refetch (hold + orbit-planet inventory) + re-render is
+  // wasted on those — re-render in place with no network. Only do the heavy refresh when
+  // the hold actually changed (combat loot; our own load/unload already refresh directly)
+  // or while the cargo modal is open (it also shows the orbited planet's inventory). The
+  // payload carries hold_used as the authoritative total; treat a missing field (older
+  // server) as "unknown" and refetch to stay safe.
+  if (S.route !== 'ship' || !S.ship?.id || _inspectShip) return;
+  const holdUnknown = data?.hold_used == null;
+  const holdChanged = !holdUnknown && data.hold_used !== (S.shipHoldUsed ?? 0);
+  const holdModalOpen = el('ship-hold-modal')?.classList.contains('open');
+  if (holdUnknown || holdChanged || holdModalOpen) applyShipActionUpdate().catch(() => {});
+  else applyShipSSEUpdate();
 });
 
 onSSEEvent('foreign_ship', () => {});

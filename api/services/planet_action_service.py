@@ -44,6 +44,7 @@ from api.services.npc_player_service import (
     is_doronzo_owner,
     record_doronzo_conquest,
 )
+from api.services.relationship_service import apply_relationship_penalty
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from repositories.inventory import (
     adjust_planet_item,
@@ -317,6 +318,11 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
     require_target_attackable(db, planet.owner_id, "conquered")
     forfeit_protection(db, ship.owner_id)
+    # Attempting to conquer an NPC-owned world is a hostile act (whether it succeeds or is
+    # repelled): lower the attacker's standing with that NPC by one step.
+    target_npc = npc_player_of_owner(db, planet.owner_id)
+    if target_npc is not None:
+        apply_relationship_penalty(db, ship.owner_id, target_npc)
     _require_no_defender(db, planet, "conquest")
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")

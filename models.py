@@ -300,6 +300,24 @@ class DirectMessage(Base):
     recipient    = relationship("Player", foreign_keys=[recipient_id])
 
 
+class PlayerNpcRelationship(Base):
+    """A player's standing with one hostile NPC. The stored `value` is the base standing (it starts
+    at the NPC's base_relationship and is lowered by the player's hostile acts); the effective
+    standing folds in ascension at read time (game/relationships.py). A missing row means "still at
+    the NPC's base", so no seeding is needed. `npc_id` is the NPC's (negative) players.id."""
+    __tablename__ = "player_npc_relationships"
+    __table_args__ = (
+        UniqueConstraint("player_id", "npc_id", name="uq_player_npc_rel"),
+        Index("ix_player_npc_rel_npc", "npc_id"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    player_id  = Column(BigInteger, ForeignKey("players.id", name="fk_player_npc_rel_player", ondelete="CASCADE"), nullable=False)
+    npc_id     = Column(BigInteger, ForeignKey("players.id", name="fk_player_npc_rel_npc",    ondelete="CASCADE"), nullable=False)
+    value      = Column(Integer, nullable=False)
+    updated_at = Column(BigInteger, nullable=False)
+
+
 class FcmToken(Base):
     __tablename__ = "fcm_tokens"
 
