@@ -656,6 +656,24 @@ background:radial-gradient(circle at 35% 35%,#d6b7ea 0 18%,#a569c9 19% 62%,#6131
 .row .ball-swatch,.action-cost .ball-swatch{
 vertical-align:-1px;
 }
+.player-color-picker{
+display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;
+}
+.player-color-swatch{
+width:28px;height:28px;border-radius:var(--radius);border:2px solid var(--border-highlight);cursor:pointer;padding:0;transition:transform .1s,border-color .15s,box-shadow .15s;
+}
+.player-color-swatch:hover{
+transform:scale(1.08);
+}
+.player-color-swatch.selected{
+border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);
+}
+.player-color-auto{
+height:28px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);background:var(--bg);border:2px solid var(--border-highlight);border-radius:var(--radius);cursor:pointer;transition:color .15s,border-color .15s,box-shadow .15s;
+}
+.player-color-auto.selected{
+color:var(--text-accent);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);
+}
 input[type="password"],input[type="text"],input[type="number"],input[type="search"],.form-group input,.form-group select,select{
 background:var(--panel-screen),var(--dither);color:var(--text-bright);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.12);
 }

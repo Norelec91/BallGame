@@ -197,8 +197,8 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    # Hourly raid budget: each NPC may command one raider per real player (id>=0). NPCs live in the
-    # negative id space, so they are excluded; with no real players, no raid goes out.
+    # Per-offensive raid budget: each NPC may command one raider per real player (id>=0). NPCs live in
+    # the negative id space, so they are excluded; with no real players, no raid goes out.
     player_count = db.query(Player).filter(Player.id >= 0).count()
     if player_count <= 0:
         return 0

@@ -57,6 +57,10 @@ class ProfileUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     new_password: Optional[str] = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
+    # Chosen player color: a 1-based index into the palette, or null to clear (default rotation).
+    # Optional and nullable, so "field omitted" (leave as-is) and "field set to null" (clear) are
+    # told apart via model_fields_set below.
+    color_index: Optional[int] = None
 
 
 @router.put("/profile", response_model=PlayerResponse)
@@ -65,5 +69,9 @@ def update_profile_endpoint(
     player=Depends(get_current_player_dep),
     db: Session = Depends(get_db),
 ):
-    updated = update_profile(db, player, body.new_password or None)
+    updated = update_profile(
+        db, player, body.new_password or None,
+        color_index=body.color_index,
+        set_color="color_index" in body.model_fields_set,
+    )
     return PlayerResponse.model_validate(updated)

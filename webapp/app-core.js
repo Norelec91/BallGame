@@ -87,9 +87,9 @@ const FIRST_OBJECTIVE_BIO_CHAIN = [
 const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
 const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
 const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
-// The eight player colors, in fixed player order
-// (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange).
-const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6','#9b9b9b','#e88a2a'];
+// The twelve player colors, in fixed player order
+// (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange, 9 Brown, 10 Pink, 11 Violet, 12 Lime).
+const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6','#9b9b9b','#e88a2a','#8b4513','#ff6ea9','#7d4fff','#9acd32'];
 
 // Cost/balance constants. The backend (game/constants.py) is the source of truth
 // and serves these via GET /config/game-constants; loadGameConfig() fetches them
@@ -674,26 +674,31 @@ async function withScreen(fn) {
     main().innerHTML = alert_('err', errorMessage(e));
   }
 }
-// Player colors: each player is assigned one of the eight player colors
-// (PLAYER_COLORS), keyed by player id. The eight-color palette repeats once
-// there are more than eight players; the mapping is deterministic so a player always renders in the
-// same color. No hue is reserved: route preview and on-path highlights are drawn in the player's
-// own color (see app-map.js), so player colors no longer compete with the UI accent/warn.
+// Player colors: each player renders in one of the twelve player colors (PLAYER_COLORS). A player
+// who picked a color in their profile (color_index, a 1-based palette index) uses that; everyone
+// else falls back to a deterministic rotation keyed by player id, so the twelve-color palette
+// repeats once there are more than twelve unpicked players and a player always renders in the same
+// color. No hue is reserved: route preview and on-path highlights are drawn in the player's own
+// color (see app-map.js), so player colors no longer compete with the UI accent/warn.
 //
-// Exception: the Doronzo Empire NPC always renders in light brown, never a player palette color. Its
-// player id isn't known up front, so it's learned from planet data (planets carry is_doronzo +
-// owner_id) via noteDoronzoOwner(), then matched here.
-const DORONZO_COLOR = '#c19a6b';   // light brown — reserved for the Doronzo Empire NPC
-let _doronzoOwnerId = null;
-function noteDoronzoOwner(planets) {
+// Chosen colors aren't known up front; they're learned from owner data (planet.owner.color_index
+// and the current player) via noteOwnerColors() into _playerColorOverrides, then matched here. An
+// owner whose chosen color hasn't been seen yet falls back to rotation until one of their planets
+// (or their own profile) is loaded.
+const _playerColorOverrides = {};   // playerId -> 1-based color_index
+function noteOwnerColors(planets) {
   for (const p of planets || []) {
-    if (p && p.is_doronzo && p.owner_id != null) { _doronzoOwnerId = p.owner_id >>> 0; return; }
+    if (p && p.owner_id != null && p.owner && p.owner.color_index != null) {
+      _playerColorOverrides[p.owner_id >>> 0] = p.owner.color_index;
+    }
   }
+  if (S.player && S.player.color_index != null) _playerColorOverrides[S.player.id >>> 0] = S.player.color_index;
 }
 function playerColor(ownerId) {
   const id = (ownerId >>> 0);
-  if (_doronzoOwnerId !== null && id === _doronzoOwnerId) return DORONZO_COLOR;
   const n = PLAYER_COLORS.length;
+  const chosen = _playerColorOverrides[id];
+  if (chosen != null && chosen >= 1 && chosen <= n) return PLAYER_COLORS[chosen - 1];
   // id - 1 so player id 1 maps to palette color 1 (Blue); the double modulo keeps id 0 in range.
   return PLAYER_COLORS[((id - 1) % n + n) % n];
 }
@@ -878,6 +883,7 @@ function logout() {
   S.ship = null;
   S.missionObjective = null;
   S.missionTargetPlanet = null;
+  S.mapCamera = null;  // don't carry the previous account's map framing into the next login
   localStorage.removeItem('auth_token');
   localStorage.removeItem('player');
   if (S.sseSource) { S.sseSource.close(); S.sseSource = null; }
@@ -2011,7 +2017,7 @@ async function refreshMissionObjective() {
 
   const data = await api('GET', '/planets/');
   S.planets = data.planets || [];
-  noteDoronzoOwner(S.planets);
+  noteOwnerColors(S.planets);
   const owned = S.planets.filter(p => p.owner_id === S.player?.id);
   if (owned.length === 0) {
     S.missionObjective = null;
@@ -2152,7 +2158,7 @@ async function getShipOrbitPlanet(ship) {
   try {
     const data = await api('GET', '/planets/');
     S.planets = data.planets || [];
-    noteDoronzoOwner(S.planets);
+    noteOwnerColors(S.planets);
     const planet = S.planets.find(atNode);
     if (!planet) return null;
     const fresh = await api('GET', `/planets/${planet.id}`).catch(() => planet);
@@ -3430,7 +3436,7 @@ export {
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
   activeTravelAnim, travelAnimComplete, startEtaTimer, shipDestLabel, shipDestName,
   ownerName, ownerLabel, row, etaRow, capitalBadge,
-  withBtn, withScreen, playerColor, noteDoronzoOwner, el, main,
+  withBtn, withScreen, playerColor, noteOwnerColors, el, main,
   esc, spinner, alert_, showTopAlert, clearTopAlert, playUiSound, playMusic, updateSoundButton, updateMusicButton, toggleSound, toggleMusic,
   saveAuth, refreshCurrentPlayer, logout, updateAccountMenu, toggleAccountMenu, closeAccountMenu,
   sortPlanets, register, navigate, navigateBack,

@@ -599,6 +599,14 @@ def _m_0027_name_npc_owned_unnamed_planets(db) -> None:
     logger.info("Migration 0027: named %d previously-unnamed NPC-owned planet(s)", total)
 
 
+def _m_0028_players_color_index(db) -> None:
+    """Add players.color_index (INTEGER, nullable): a 1-based index into the player color palette
+    (game.constants.PLAYER_COLORS) chosen by the player in their profile. NULL means use the default
+    id-rotation color. Idempotent via ADD COLUMN IF NOT EXISTS, and a no-op on a fresh database whose
+    models.py already defines the column."""
+    db.execute(text("ALTER TABLE players ADD COLUMN IF NOT EXISTS color_index INTEGER"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -731,6 +739,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0027_name_npc_owned_unnamed_planets",
         "Name NPC-owned planets with a blank node name to '<planet_prefix>-<node_id>' (covers Doronzo, TheConquister, Kio via the NPC registry)",
         _m_0027_name_npc_owned_unnamed_planets,
+    ),
+    (
+        "0028_players_color_index",
+        "Add players.color_index (INTEGER, nullable): the player's chosen 1-based palette color index (NULL = default rotation)",
+        _m_0028_players_color_index,
     ),
 ]
 

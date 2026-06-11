@@ -22,6 +22,8 @@ import uuid
 
 from PIL import Image, ImageDraw, ImageFont
 
+from game.constants import PLAYER_COLORS as _PLAYER_COLORS
+
 logger = logging.getLogger(__name__)
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -29,13 +31,9 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 _API_TIMEOUT_SECONDS = 30
 
 # ── Palette ──────────────────────────────────────────────────────────────────
-# Mirrors the webapp exactly: PLAYER_COLORS / GAIA_COLOR / DORONZO_COLOR in
-# app-core.js and the CSS theme variables in style.css. If the web palette
-# changes, change these too.
-_PLAYER_COLORS = ["#2f5fe0", "#e23a3a", "#2eb344", "#e8d22e",
-                  "#2bc2c2", "#c43cd6", "#9b9b9b", "#e88a2a"]
+# The player palette is the canonical game.constants.PLAYER_COLORS (imported above), mirrored by
+# the webapp's PLAYER_COLORS in app-core.js. The rest mirror the CSS theme variables in style.css.
 _GAIA_COLOR = "#ffffff"      # neutral (unclaimed) planets
-_NPC_COLOR = "#c19a6b"       # light brown — reserved for hostile NPC players (mirrors the web's DORONZO_COLOR)
 _BG = "#0d1f2d"              # --bg
 _PANEL = "#142436"           # --bg-panel (legend background)
 _TEXT_MUTED = "#7aaabb"      # --text-muted (starfield, non-planet nodes)
@@ -51,13 +49,13 @@ def _hex(color: str, alpha: int = 255) -> tuple:
     return (int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16), alpha)
 
 
-def _player_color(owner_id: int) -> str:
-    """Same mapping as playerColor in app-core.js: the eight-color palette keyed
-    by (id - 1) mod 8, with hostile NPC players (negative ids) always in the
-    reserved brown."""
-    if owner_id < 0:
-        return _NPC_COLOR
+def _player_color(owner_id: int, color_index: int | None = None) -> str:
+    """Same mapping as playerColor in app-core.js: a player who picked a color uses that 1-based
+    palette index (color_index); otherwise the palette is keyed by (id - 1) mod len (the double
+    modulo keeps negative NPC ids in range)."""
     n = len(_PLAYER_COLORS)
+    if color_index is not None and 1 <= color_index <= n:
+        return _PLAYER_COLORS[color_index - 1]
     return _PLAYER_COLORS[((owner_id - 1) % n + n) % n]
 
 
@@ -95,7 +93,12 @@ def _fetch_map_data() -> dict | None:
                 .all()
             )
             owner_ids = {p[1] for p in planet_rows if p[1] is not None} - hidden_owner_ids
-            name_rows = db.query(Player.id, Player.username).filter(Player.id.in_(owner_ids)).all() if owner_ids else []
+            owner_rows = (
+                db.query(Player.id, Player.username, Player.color_index)
+                .filter(Player.id.in_(owner_ids))
+                .all()
+                if owner_ids else []
+            )
         return {
             "nodes": [(int(i), t) for i, t in node_rows],
             "edges": [(int(a), int(b)) for a, b in edge_rows],
@@ -104,7 +107,9 @@ def _fetch_map_data() -> dict | None:
                 for n, o, c in planet_rows
                 if o is None or o not in hidden_owner_ids
             ],
-            "owner_names": {int(i): u for i, u in name_rows},
+            "owner_names": {int(i): u for i, u, _ci in owner_rows},
+            # Per-owner chosen palette index (1-based), only for owners who picked one.
+            "owner_colors": {int(i): int(ci) for i, _u, ci in owner_rows if ci is not None},
         }
     except Exception as exc:
         logger.warning("Galaxy map data fetch failed: %s", exc)
@@ -121,6 +126,10 @@ def render_map_png(data: dict) -> bytes:
     planets = data["planets"]
     owner_of = {node_id: owner for node_id, owner, _cap in planets if owner is not None}
     planet_node_ids = {node_id for node_id, _o, _c in planets}
+    owner_colors = data.get("owner_colors", {})
+
+    def pcolor(owner_id):
+        return _player_color(owner_id, owner_colors.get(owner_id))
 
     W = _SIZE * _SS
     img = Image.new("RGB", (W, W), _hex(_BG)[:3])
@@ -164,7 +173,7 @@ def render_map_png(data: dict) -> bytes:
         draw.line((*project(a), *project(b)), fill=_hex(_GAIA_COLOR, 18), width=_SS)
     for a, b, owner in owned_edges:
         draw.line((*project(a), *project(b)),
-                  fill=_hex(_player_color(owner), 115), width=_SS + 1)
+                  fill=_hex(pcolor(owner), 115), width=_SS + 1)
 
     # Non-planet nodes (and hidden planets' anchors stay edge-only, like the web).
     for node_id, node_type in nodes:
@@ -174,13 +183,13 @@ def render_map_png(data: dict) -> bytes:
         r = 2.5 * _SS
         draw.ellipse((px - r, py - r, px + r, py + r), fill=_hex(_TEXT_MUTED, 115))
 
-    # Planet dots: owner color, neutral white, NPC players brown; capitals slightly
+    # Planet dots: owner color (chosen or rotation), neutral white for unclaimed; capitals slightly
     # larger with a bright ring (the static stand-in for the web's bold label).
     for node_id, owner, is_capital in planets:
         if node_id not in positions:
             continue
         px, py = project(node_id)
-        color = _GAIA_COLOR if owner is None else _player_color(owner)
+        color = _GAIA_COLOR if owner is None else pcolor(owner)
         r = (5.5 if is_capital else 4.0) * _SS
         draw.ellipse((px - r, py - r, px + r, py + r), fill=_hex(color))
         if is_capital:
@@ -196,6 +205,7 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
     """Top-left legend: color swatch, owner name, owned-planet count. A static
     image has no tap-to-inspect, so the legend stands in for the web's UI."""
     planets = data["planets"]
+    owner_colors = data.get("owner_colors", {})
     counts: dict = {}
     neutral = 0
     for _node, owner, _cap in planets:
@@ -204,8 +214,8 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
         else:
             counts[owner] = counts.get(owner, 0) + 1
 
-    # Hostile NPC players (negative ids) are listed separately at the bottom in their brown,
-    # under their own name; real commanders (positive ids) are ranked above by planet count.
+    # Hostile NPC players (negative ids) are listed separately at the bottom under their own
+    # name, in their own palette color; real commanders (positive ids) are ranked above by planet count.
     npc_counts = {o: c for o, c in counts.items() if o < 0}
     player_counts = {o: c for o, c in counts.items() if o >= 0}
 
@@ -214,12 +224,12 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
     max_players = 14
     for owner, count in ranked[:max_players]:
         label = data["owner_names"].get(owner, f"Comandante {owner}")
-        entries.append((_player_color(owner), label, count))
+        entries.append((_player_color(owner, owner_colors.get(owner)), label, count))
     if len(ranked) > max_players:
         others = sum(c for _o, c in ranked[max_players:])
         entries.append((_TEXT_MUTED, f"...altri {len(ranked) - max_players}", others))
     for owner, count in sorted(npc_counts.items(), key=lambda kv: kv[1], reverse=True):
-        entries.append((_NPC_COLOR, data["owner_names"].get(owner, f"Fazione {owner}"), count))
+        entries.append((_player_color(owner, owner_colors.get(owner)), data["owner_names"].get(owner, f"Fazione {owner}"), count))
     if neutral:
         entries.append((_GAIA_COLOR, "Liberi", neutral))
     if not entries:

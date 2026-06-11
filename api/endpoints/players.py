@@ -19,6 +19,7 @@ from api.services.player_service import (
     count_players,
 )
 from api.services.relationship_service import relationships_payload
+from game.constants import PLAYER_COLORS
 from models import Player
 from sqlalchemy.orm import Session
 
@@ -103,6 +104,10 @@ def update_existing_player(
         if len(telegram_username) > USERNAME_MAX_LENGTH:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Telegram username must be {USERNAME_MAX_LENGTH} characters or fewer")
         update_data["telegram_username"] = telegram_username or None
+    if "color_index" in update_data and update_data["color_index"] is not None:
+        color_index = update_data["color_index"]
+        if not (1 <= color_index <= len(PLAYER_COLORS)):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Color must be between 1 and {len(PLAYER_COLORS)}")
     return or_404(update_player(db, player_id, update_data), "Player not found")
 
 

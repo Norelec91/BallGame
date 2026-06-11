@@ -2,7 +2,7 @@ import {
   S, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
   register, loadShip, shipAtNode, shipEtaSecs, shipVisuallyTraveling,
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
-  clamp01, playerColor, noteDoronzoOwner, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
+  clamp01, playerColor, noteOwnerColors, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
   refreshShipHop, onSSEEvent, ballColorEmoji, rtsIcon,
   syncShipTravelAnimation,
   getDetectedShips, getVisibleShips,
@@ -373,8 +373,16 @@ register('map', async () => {
   _map.dirty = true;
   drawMap();
   const onboardingPlanet = mapOnboardingPlanet();
+  // Restore the camera saved on the last exit so switching to another view and back keeps
+  // pan/zoom, instead of snapping to the ship. Skipped during onboarding (camera is locked)
+  // and absent on a fresh page load (S is in-memory), where the initial fit still runs.
+  const savedCamera = (!onboardingPlanet && onboardingIsComplete()) ? S.mapCamera : null;
   if (_map.proj) {
-    if (onboardingPlanet) {
+    if (savedCamera) {
+      S.mapScale = savedCamera.scale;
+      _map.targetOffset.x = savedCamera.offsetX;
+      _map.targetOffset.y = savedCamera.offsetY;
+    } else if (onboardingPlanet) {
       // Tutorial map shows only the capital and the colony; the default zoom would
       // stretch those two nodes to opposite edges, making the colony look far away.
       // Frame both together with margin so it reads as a short hop from home.
@@ -391,7 +399,15 @@ register('map', async () => {
 
   if (_map.animFrame) cancelAnimationFrame(_map.animFrame);
   (function loop() {
-    if (!el('map-canvas')) { _map.animFrame = null; return; }
+    if (!el('map-canvas')) {
+      _map.animFrame = null;
+      // The canvas is gone: we've left the map. Remember the camera so returning restores
+      // the last view. Not during onboarding, where the framing is locked.
+      if (onboardingIsComplete()) {
+        S.mapCamera = { scale: S.mapScale, offsetX: _map.targetOffset.x, offsetY: _map.targetOffset.y };
+      }
+      return;
+    }
     const now = Date.now();
     const tdx = _map.targetOffset.x - S.mapOffset.x;
     const tdy = _map.targetOffset.y - S.mapOffset.y;
@@ -810,7 +826,7 @@ async function reloadMapData() {
     api('GET', '/nodes/'),
   ]);
   S.planets = planetsData.planets || [];
-  noteDoronzoOwner(S.planets);
+  noteOwnerColors(S.planets);
   const allNodes = nodesData.nodes || [];
   const planetNodeIds = new Set(S.planets.map(p => p.node_id));
   // Non-planet topology we still render as markers. Planet-type nodes that aren't
@@ -1154,9 +1170,10 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
   const ships = S.mapVisibleShips;
   if (!ships || !ships.length) return;
   const { groups, traveling } = stationaryVisibleShipGroups(ships, nodeCoords);
-  // Foreign/NPC ship names follow the same zoom gate as other planets'/nodes' names: shown only
-  // past MAP_NAME_MIN_SCALE so the overview stays uncluttered. Our own ship is labeled elsewhere.
-  const showNames = S.mapScale >= MAP_NAME_MIN_SCALE;
+  // Human-player ships are labeled at any zoom (like our own ship, drawn elsewhere); NPC ships
+  // (negative owner id) follow the planet/node name gate (MAP_NAME_MIN_SCALE) to keep the overview
+  // uncluttered. Unidentified 'contact' blips carry no name, so drawShipNameLabel no-ops regardless.
+  const showShipName = (m) => !(m.owner_id != null && m.owner_id < 0) || S.mapScale >= MAP_NAME_MIN_SCALE;
 
   for (const { ship: m, cur, next } of traveling) {
     const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
@@ -1172,7 +1189,7 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
     const mx = ox + (dx - ox) * frac;
     const my = oy + (dy - oy) * frac;
     drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
-    if (showNames) drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
+    if (showShipName(m)) drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
     _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
   }
 
@@ -1203,7 +1220,7 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
       const mx = px + Math.cos(angle) * r;
       const my = py + Math.sin(angle) * r;
       drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal, color);
-      if (showNames) drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
+      if (showShipName(m)) drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
       _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
     }
   }

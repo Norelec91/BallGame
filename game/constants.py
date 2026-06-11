@@ -14,12 +14,13 @@ PLANETS_PER_PLAYER = 10
 # planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on the next startup.
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Hourly NPC offensive: every interval the NPC sends up to one idle defender per real player toward
-# the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed neutral
-# one (capitals, tutorial colonies, and novice-protected players are off limits; two attackers never
-# hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so the
-# schedule survives restarts.
-DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
+# Default NPC offensive cadence: every interval the NPC sends up to one idle defender per real player
+# toward the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed
+# neutral one (capitals, tutorial colonies, and novice-protected players are off limits; two attackers
+# never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so
+# the schedule survives restarts. An NPC may override offensive_interval_seconds for a faster/slower
+# cadence (e.g. Kio raids more often).
+DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 30 * 60  # 1800s = 2 offensives/hour
 
 # --- Player <-> NPC relationships ---
 # Each player holds a per-NPC standing in [RELATIONSHIP_MIN, RELATIONSHIP_MAX]. An NPC raids a
@@ -30,6 +31,17 @@ DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60
 RELATIONSHIP_MIN = -100
 RELATIONSHIP_MAX = 100
 RELATIONSHIP_ATTACK_PENALTY = 10
+
+# --- Player colors ---
+# The fixed player color palette, in player order (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan,
+# 6 Purple, 7 Gray, 8 Orange, 9 Brown, 10 Pink, 11 Violet, 12 Lime). A player with no chosen color
+# (players.color_index NULL) renders in the palette entry for ((id - 1) mod len) — a deterministic
+# rotation; a player who picks one in their profile stores a 1-based index into this list instead.
+# MIRRORED in webapp/app-core.js (PLAYER_COLORS) and MUST stay in sync.
+PLAYER_COLORS = [
+    "#2f5fe0", "#e23a3a", "#2eb344", "#e8d22e", "#2bc2c2", "#c43cd6",
+    "#9b9b9b", "#e88a2a", "#8b4513", "#ff6ea9", "#7d4fff", "#9acd32",
+]
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
 # A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is

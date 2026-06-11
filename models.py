@@ -45,6 +45,9 @@ class Player(Base):
     onboarding_voyage_complete = Column(Boolean, default=False, nullable=False, server_default="false")
     onboarding_claim_complete = Column(Boolean, default=False, nullable=False, server_default="false")
     onboarding_completed_at = Column(BigInteger, nullable=True)
+    # Chosen player color: a 1-based index into game.constants.PLAYER_COLORS. NULL = use the default
+    # id-rotation color. Range is validated in the API (players endpoint) against the palette length.
+    color_index       = Column(Integer,    nullable=True)
 
 
 class SpaceNode(Base):

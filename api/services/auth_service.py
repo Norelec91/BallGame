@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from dotenv import load_dotenv
 
 from game.biology import clamp_bio_to_level
-from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, STARTER_RED_BALL_BONUS
+from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, PLAYER_COLORS, STARTER_RED_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
     ensure_free_planet_buffer,
@@ -311,10 +311,19 @@ def update_profile(
     db,
     player: Player,
     new_password: Optional[str],
+    color_index: Optional[int] = None,
+    set_color: bool = False,
 ) -> Player:
     if new_password is not None:
         _validate_password(new_password)
         player.password_hash = _hash_password(new_password)
+    if set_color:
+        if color_index is not None and not (1 <= color_index <= len(PLAYER_COLORS)):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Color must be between 1 and {len(PLAYER_COLORS)}",
+            )
+        player.color_index = color_index
     db.flush()
     return player
 
