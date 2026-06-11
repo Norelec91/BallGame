@@ -117,6 +117,37 @@ The webapp is a browser/PWA client; push is delivered via Firebase Cloud Messagi
 same-origin hosting (URL derived from `window.location`); set it only when the API
 is served from a different origin than the webapp.
 
+## Webapp Space Map (Leaflet)
+
+The in-game galaxy map (`webapp/app-map.js`) renders on **Leaflet**
+(`webapp/vendor/leaflet/`, vendored 1.9.4, loaded as a classic script in
+`index.html` so the `L` global is ready before the deferred modules). The galaxy is a
+pure graph with no coordinates, so the map uses `L.CRS.Simple` and maps a layout point
+`(x, y)` to `L.latLng(-y, x)`; `computeGraphLayout` mirrors `game/galaxy_layout.py`
+exactly so drawn distances match the wired travel edges.
+
+- **Three stacked layers** inside `#map-screen`: a screen-space starfield canvas
+  (behind), the Leaflet map (`#map-leaflet`, transparent so the starfield shows), and a
+  ship overlay canvas (`#map-ships`, on top, pointer-transparent).
+- The **static graph** (edges, planets, nodes, shortest path) is a custom `L.Layer`
+  whose canvas lives in Leaflet's overlay pane: Leaflet CSS-translates it during a pan
+  (no redraw), and it reprojects/repaints — viewport-culled — only on zoom/move-end and
+  on explicit `redraw()` (selection, path, owner/SSE, reload). This is the performance
+  reason the map was moved off the old full-redraw canvas.
+- The **ship layer** (own ship orbit/travel + dashed route, foreign ships, `🚀×N`
+  clusters, selection ring) is redrawn every frame by the existing `requestAnimationFrame`
+  loop via `drawShipsFrame`, projecting through the live Leaflet transform so markers
+  track pan/zoom.
+- `S.mapScale` is kept as a **derived mirror** of the Leaflet zoom (`2^zoom / u`, where
+  `u` is px-per-game-unit at the whole-galaxy fit), so the existing zoom-gating
+  thresholds (label/dot sizes, edge batching) are unchanged. `projectCanvas` is a thin
+  wrapper over `map.latLngToContainerPoint`. Gestures (drag/pinch/wheel) are Leaflet's;
+  taps go through `map.on('click')` → `handleMapPick`. Camera framing/save-restore use
+  `setView` (`S.mapCamera` stores `{center, zoom}`); the onboarding camera lock disables
+  Leaflet's handlers.
+- Vendored Leaflet files are precached in `webapp/sw.js`; bump its `CACHE` version when
+  the bundle changes so clients pick up the new assets.
+
 ## Telegram Announcer (Public Feed)
 
 A one-way public feed that posts notable game events (new commanders, conquests,

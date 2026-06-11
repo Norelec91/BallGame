@@ -127,7 +127,7 @@ function mapTargetMeta(target) {
 
 function openMapSelectionPicker(mx, my, targets) {
   const picker = el('map-selection-picker');
-  const canvas = el('map-canvas');
+  const canvas = el('map-leaflet');
   if (!picker || !canvas) return;
   const items = uniqMapTargets(targets);
   if (!items.length) { closeMapSelectionPicker(); return; }
@@ -328,7 +328,9 @@ function updateMapEtaOverlay() {
 register('map', async () => {
   main().innerHTML = `
     <div id="map-screen">
-      <canvas id="map-canvas"></canvas>
+      <canvas id="map-starfield" class="map-starfield"></canvas>
+      <div id="map-leaflet" class="map-leaflet"></div>
+      <canvas id="map-ships" class="map-ships"></canvas>
       <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
       <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
       <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
@@ -360,76 +362,90 @@ register('map', async () => {
     return;
   }
 
-  S.mapOffset = { x: 0, y: 0 };
-  S.mapScale = window.innerWidth <= 480 ? MAP_INITIAL_SCALE * 2 : MAP_INITIAL_SCALE;
   _map.selected = null;
-  _map.dragMoved = false;
-  _map.pointers = {};
-  _map.pinchDist = null;
-  _map.targetOffset = { x: 0, y: 0 };
   _map.travelPath = [];
   _map.travelPathKey = null;
   _map.palette = mapPalette();
-  _map.dirty = true;
-  drawMap();
+  _map.camMoving = false;
+  _map.starfieldKey = null;
+
+  // The map screen's DOM is rebuilt on every entry, so tear down the previous Leaflet instance
+  // (its container is gone) before binding a fresh one to the new #map-leaflet element.
+  if (_map.lmap) { try { _map.lmap.remove(); } catch (_) { /* already detached */ } _map.lmap = null; _map.graphLayer = null; }
+  const map = _map.lmap = initLeafletMap(el('map-leaflet'));
+  map.setView([0, 0], 0);          // placeholder view so projection works before framing
+  applyZoomLimits();               // translate MAP_MIN/MAX_SCALE into Leaflet zoom bounds
+  _map.graphLayer = new GraphLayer();
+  _map.graphLayer.addTo(map);
+
+  map.on('movestart zoomstart', () => { _map.camMoving = true; });
+  map.on('moveend zoomend', () => {
+    _map.camMoving = false;
+    syncScaleMirror();   // refresh the S.mapScale mirror that gates labels/dot sizes
+    drawShipsFrame();    // settle the ship overlay at the new camera (static layer redraws itself)
+  });
+  map.on('click', e => handleMapPick(e.containerPoint.x, e.containerPoint.y));
+
+  // Recompute zoom limits + starfield and repaint when the viewport changes (rotation, keyboard).
+  if (_map.resizeHandler) window.removeEventListener('resize', _map.resizeHandler);
+  _map.resizeHandler = () => {
+    if (!_map.lmap || !el('map-leaflet')) return;
+    _map.lmap.invalidateSize();
+    applyZoomLimits();
+    _map.starfieldKey = null;
+    drawMap();
+  };
+  window.addEventListener('resize', _map.resizeHandler);
+
+  // Lock the camera during the scripted onboarding (the old applyZoom early-returned while it ran).
+  _map.interactiveState = onboardingIsComplete();
+  setMapInteractive(_map.interactiveState);
+
   const onboardingPlanet = mapOnboardingPlanet();
   // Restore the camera saved on the last exit so switching to another view and back keeps
   // pan/zoom, instead of snapping to the ship. Skipped during onboarding (camera is locked)
   // and absent on a fresh page load (S is in-memory), where the initial fit still runs.
   const savedCamera = (!onboardingPlanet && onboardingIsComplete()) ? S.mapCamera : null;
-  if (_map.proj) {
-    if (savedCamera) {
-      S.mapScale = savedCamera.scale;
-      _map.targetOffset.x = savedCamera.offsetX;
-      _map.targetOffset.y = savedCamera.offsetY;
-    } else if (onboardingPlanet) {
-      // Tutorial map shows only the capital and the colony; the default zoom would
-      // stretch those two nodes to opposite edges, making the colony look far away.
-      // Frame both together with margin so it reads as a short hop from home.
-      fitTutorialMapView();
-    } else {
-      // Center on the player's ship at a readable zoom so they can find themselves even
-      // in a galaxy of thousands of nodes (falls back to the whole-galaxy fit).
-      fitPlayerView();
-    }
-    S.mapOffset.x = _map.targetOffset.x;
-    S.mapOffset.y = _map.targetOffset.y;
-    drawMap();
+  if (savedCamera && savedCamera.center) {
+    map.setView(savedCamera.center, savedCamera.zoom, { animate: false });
+  } else if (onboardingPlanet) {
+    // Tutorial map shows only the capital and the colony; the default zoom would
+    // stretch those two nodes to opposite edges, making the colony look far away.
+    // Frame both together with margin so it reads as a short hop from home.
+    fitTutorialMapView();
+  } else {
+    // Center on the player's ship at a readable zoom so they can find themselves even
+    // in a galaxy of thousands of nodes (falls back to the whole-galaxy fit).
+    fitPlayerView();
   }
+  syncScaleMirror();
+  drawMap();
 
   if (_map.animFrame) cancelAnimationFrame(_map.animFrame);
   (function loop() {
-    if (!el('map-canvas')) {
+    if (!el('map-leaflet')) {
       _map.animFrame = null;
-      // The canvas is gone: we've left the map. Remember the camera so returning restores
-      // the last view. Not during onboarding, where the framing is locked.
-      if (onboardingIsComplete()) {
-        S.mapCamera = { scale: S.mapScale, offsetX: _map.targetOffset.x, offsetY: _map.targetOffset.y };
+      // The map is gone: we've left the screen. Remember the camera so returning restores the last
+      // view. Not during onboarding, where the framing is locked.
+      if (onboardingIsComplete() && _map.lmap) {
+        S.mapCamera = { center: _map.lmap.getCenter(), zoom: _map.lmap.getZoom() };
       }
       return;
     }
     const now = Date.now();
-    const tdx = _map.targetOffset.x - S.mapOffset.x;
-    const tdy = _map.targetOffset.y - S.mapOffset.y;
-    if (Math.abs(tdx) > 0.5 || Math.abs(tdy) > 0.5) {
-      S.mapOffset.x += tdx * 0.08;
-      S.mapOffset.y += tdy * 0.08;
-      _map.dirty = true;
-    } else if (S.mapOffset.x !== _map.targetOffset.x || S.mapOffset.y !== _map.targetOffset.y) {
-      S.mapOffset.x = _map.targetOffset.x;
-      S.mapOffset.y = _map.targetOffset.y;
-      _map.dirty = true;
-    }
-    // Redraw only when something changed (dirty) or is in motion. An explicit change draws
-    // immediately so interaction stays snappy; pure animation (orbit/travel/foreign ships) is
-    // throttled below 60fps so an idle galaxy of thousands of nodes doesn't peg the main thread.
+    // Keep the gesture lock in sync with onboarding progress (it can complete while the map is open).
+    const interactive = onboardingIsComplete();
+    if (interactive !== _map.interactiveState) { _map.interactiveState = interactive; setMapInteractive(interactive); }
+    // Redraw only when something changed (dirty) or is in motion. An explicit change draws the full
+    // map immediately so interaction stays snappy; pure animation (orbit/travel/foreign ships) only
+    // repaints the cheap ship overlay, throttled below 60fps so an idle galaxy doesn't peg the CPU.
     if (_map.dirty) {
       _map.dirty = false;
       _map.lastDrawAt = now;
       drawMap();
     } else if (mapAnimating() && now - _map.lastDrawAt >= MAP_ANIM_FRAME_MS) {
       _map.lastDrawAt = now;
-      drawMap();
+      drawShipsFrame();
     }
     updateMapEtaOverlay();
     positionMapRecenterBtn();
@@ -462,8 +478,6 @@ register('map', async () => {
   updateMapEtaOverlay();
   document.dispatchEvent(new CustomEvent('map:rendered'));
 
-  const canvas = el('map-canvas');
-
   if (_map.pickerOutsideHandler) {
     document.removeEventListener('pointerdown', _map.pickerOutsideHandler, true);
   }
@@ -474,69 +488,6 @@ register('map', async () => {
     closeMapSelectionPicker();
   };
   document.addEventListener('pointerdown', _map.pickerOutsideHandler, true);
-
-  canvas.addEventListener('click', e => {
-    if (_map.dragMoved) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    handleMapPick(mx, my);
-  });
-
-  canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId);
-    _map.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-    _map.dragMoved = false;
-    _map.dragStart = { x: e.clientX, y: e.clientY };
-  });
-
-  canvas.addEventListener('pointermove', e => {
-    if (!_map.pointers[e.pointerId]) return;
-    const prev = _map.pointers[e.pointerId];
-    const ids = Object.keys(_map.pointers);
-    if (ids.length === 1) {
-      const dx = e.clientX - prev.x;
-      const dy = e.clientY - prev.y;
-      if (_map.dragStart) {
-        const tdx = e.clientX - _map.dragStart.x;
-        const tdy = e.clientY - _map.dragStart.y;
-        if (Math.abs(tdx) > 8 || Math.abs(tdy) > 8) _map.dragMoved = true;
-      }
-      if (_map.dragMoved) {
-        S.mapOffset.x += dx;
-        S.mapOffset.y += dy;
-        _map.targetOffset.x += dx;
-        _map.targetOffset.y += dy;
-        _map.dirty = true;
-      }
-    } else if (ids.length === 2) {
-      _map.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-      const pts = Object.values(_map.pointers);
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      if (_map.pinchDist !== null) {
-        const rect = canvas.getBoundingClientRect();
-        const cx = (pts[0].x + pts[1].x) / 2 - rect.left;
-        const cy = (pts[0].y + pts[1].y) / 2 - rect.top;
-        applyZoom(cx, cy, dist / _map.pinchDist);
-      }
-      _map.pinchDist = dist;
-      return;
-    }
-    _map.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-  });
-
-  const endPointer = e => {
-    delete _map.pointers[e.pointerId];
-    if (Object.keys(_map.pointers).length < 2) _map.pinchDist = null;
-  };
-  canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', endPointer);
-
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    applyZoom(e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? 1.15 : 1 / 1.15);
-  }, { passive: false });
 });
 
 
@@ -903,16 +854,19 @@ const _map = {
   selected: null,
   path: [],
   proj: null,
+  // Leaflet map instance + the custom static-graph layer it hosts. The galaxy graph
+  // (edges/planets/nodes) is drawn on the graph layer's canvas inside Leaflet's pane, so
+  // Leaflet CSS-translates it during a pan (no redraw); ships render on a separate screen-space
+  // overlay canvas redrawn every frame. See the layer/projection block below.
+  lmap: null,
+  graphLayer: null,
+  camMoving: false,   // true while Leaflet is animating a pan/zoom, so ships keep tracking it
+  starfieldKey: null, // 'W×H' of the last starfield paint, so it only repaints on resize
   animFrame: null,
-  dragMoved: false,
-  dragStart: null,
-  pointers: {},
-  pinchDist: null,
-  // Screen-space hit regions for ship markers, rebuilt every drawMap so tapping a ship picks
-  // the marker the user actually sees (positions track orbit/travel motion). Tested before nodes.
+  // Screen-space hit regions for ship markers, rebuilt every ship-layer frame so tapping a ship
+  // picks the marker the user actually sees (positions track orbit/travel motion).
   shipHits: [],
   shipClusterHits: [],
-  targetOffset: { x: 0, y: 0 },
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
   nodeCoords: {},
@@ -942,83 +896,133 @@ const MAP_MAX_SCALE = 50;
 const MAP_LABEL_MIN_SCALE = 1.6;   // edges: overview (batched/faint) vs zoomed-in (per-edge)
 const MAP_NAME_MIN_SCALE = 6;      // other planets'/nodes' names appear only past this zoom
 
-// Uniform 2D projection: one game-units-to-pixels factor for both axes, so the graph
-// keeps its true shape (the round disk stays round instead of being stretched to the
-// canvas aspect ratio). mapScale/mapOffset then handle zoom and pan.
-function _projFactor() {
-  const { rangeX, rangeY, W, pad } = _map.proj;
-  const span = Math.max(rangeX, rangeY) || 1;
-  return { u: (W - pad * 2) / span, pad };
+// The galaxy layout has no geographic coordinates, so the Leaflet map uses L.CRS.Simple and we map
+// a layout point (x, y) to L.latLng(-y, x): with CRS.Simple the pixel for latLng(lat,lng) is
+// (2^zoom·lng, -2^zoom·lat), so this yields pixels (2^zoom·x, 2^zoom·y) — a y-down plane identical
+// in orientation to the old canvas. 2^zoom is therefore the px-per-game-unit at the current zoom.
+function gameToLatLng(gx, gy) {
+  return L.latLng(-gy, gx);
 }
 
+// Screen (container-pixel) position of a game coordinate, via the live Leaflet transform — the
+// drop-in replacement for the old projectCanvas, so the draw code keeps the same call shape. The
+// optional z arg is ignored (the layout is 2D). Returns [x, y] in CSS pixels.
 function projectCanvas(gx, gy) {
-  const { minX, minY } = _map.proj;
-  const { u, pad } = _projFactor();
-  const bx = pad + (gx - minX) * u;
-  const by = pad + (gy - minY) * u;
-  return [bx * S.mapScale + S.mapOffset.x, by * S.mapScale + S.mapOffset.y];
+  const map = _map.lmap;
+  if (!map) return [0, 0];
+  const p = map.latLngToContainerPoint(gameToLatLng(gx, gy));
+  return [p.x, p.y];
 }
 
-function centerOn(gameX, gameY) {
-  const { minX, minY, W, H } = _map.proj;
-  const { u, pad } = _projFactor();
+// Geometry descriptor used by the camera/framing helpers and as the "map is ready" guard the rest
+// of the module checks (the old _map.proj). `u` is the px-per-game-unit at the whole-galaxy fit —
+// the unit in which the old S.mapScale was expressed — recomputed from the current viewport width.
+function refreshProj() {
+  const map = _map.lmap;
+  if (!map || !_map.bounds) { _map.proj = null; return; }
+  const size = map.getSize();
+  const { minX, rangeX, minY, rangeY } = _map.bounds;
+  const pad = 42;
+  const span = Math.max(rangeX, rangeY) || 1;
+  const u = (Math.max(1, size.x) - pad * 2) / span;
+  _map.proj = { minX, rangeX, minY, rangeY, W: size.x, H: size.y, pad, u: u > 0 ? u : 1 };
+}
+
+// Effective old-canvas "scale" mirrored from the Leaflet zoom: 2^zoom is the px-per-game-unit, and
+// dividing by `u` (px-per-unit at the whole-galaxy fit) reproduces the old S.mapScale exactly, so
+// every zoom-gating threshold (label/dot sizes, edge batching cutover) keeps behaving identically.
+function effectiveScaleFromZoom(zoom) {
+  if (!_map.proj) refreshProj();
+  const u = _map.proj ? _map.proj.u : 1;
+  return Math.pow(2, zoom) / u;
+}
+
+function syncScaleMirror() {
+  if (_map.lmap) S.mapScale = effectiveScaleFromZoom(_map.lmap.getZoom());
+}
+
+// Inverse of effectiveScaleFromZoom: the Leaflet zoom that yields a given old-canvas scale.
+function zoomForScale(scale) {
+  if (!_map.proj) refreshProj();
+  const u = _map.proj ? _map.proj.u : 1;
+  return Math.log2(Math.max(1e-6, scale * u));
+}
+
+function clampZoom(z) {
+  const map = _map.lmap;
+  if (!map) return z;
+  return Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
+}
+
+// Translate the old MAP_MIN_SCALE/MAP_MAX_SCALE bounds (relative to the whole-galaxy fit) into
+// Leaflet zoom limits. Recomputed whenever the viewport changes, since `u` depends on width.
+function applyZoomLimits() {
+  refreshProj();
+  const map = _map.lmap;
+  if (!map || !_map.proj) return;
+  const u = _map.proj.u;
+  map.setMinZoom(Math.log2(Math.max(1e-6, MAP_MIN_SCALE * u)));
+  map.setMaxZoom(Math.log2(Math.max(1e-6, MAP_MAX_SCALE * u)));
+}
+
+function panelHeight() {
   const panelEl = el('map-panel');
-  const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
-  _map.targetOffset.x = W / 2 - (pad + (gameX - minX) * u) * S.mapScale;
-  _map.targetOffset.y = (H - panelH) / 2 - (pad + (gameY - minY) * u) * S.mapScale;
+  return (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
 }
 
-// Pre-scale (mapScale-independent) canvas position of a game coordinate.
-function mapBasePoint(gx, gy) {
-  const { minX, minY } = _map.proj;
-  const { u, pad } = _projFactor();
-  return { bx: pad + (gx - minX) * u, by: pad + (gy - minY) * u };
+// Frame a game point at the horizontal center and just above the bottom panel (matching the old
+// centerOn's panel-aware vertical placement), optionally also setting the zoom from an old-canvas
+// scale. `animate` false snaps (used by the initial framing); true eases (the recenter button).
+function frameGame(gx, gy, scale, animate) {
+  const map = _map.lmap;
+  if (!map) return;
+  const z = scale != null ? clampZoom(zoomForScale(scale)) : map.getZoom();
+  const panelH = panelHeight();
+  // Shifting the center down by panelH/2 px lifts the point above the panel, just like the old
+  // centerOn placed it at (H - panelH) / 2.
+  const centerPix = map.project(gameToLatLng(gx, gy), z).add(L.point(0, panelH / 2));
+  map.setView(map.unproject(centerPix, z), z, { animate: !!animate });
+}
+
+// Pan (keeping the current zoom) to re-center on a game point.
+function centerOn(gameX, gameY) {
+  frameGame(gameX, gameY, null, true);
 }
 
 // Tutorial framing: pick a zoom that fits the visible nodes (capital + colony) with
 // margin and center on their midpoint, so they read as close together rather than
 // stretched edge-to-edge by the default zoom. Travel time is unaffected (edge weight).
 function fitTutorialMapView() {
-  if (!_map.proj || !_map.bounds) return;
-  const { minX, rangeX, minY, rangeY, minZ, rangeZ } = _map.bounds;
-  const a = mapBasePoint(minX, minY, minZ);
-  const b = mapBasePoint(minX + rangeX, minY + rangeY, minZ + rangeZ);
-  const dx = Math.abs(a.bx - b.bx);
-  const dy = Math.abs(a.by - b.by);
-  const panelEl = el('map-panel');
-  const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
+  refreshProj();
+  if (!_map.lmap || !_map.bounds || !_map.proj) return;
+  const { minX, rangeX, minY, rangeY } = _map.bounds;
+  const u = _map.proj.u;
+  const dx = (rangeX * u), dy = (rangeY * u);
   const availW = _map.proj.W * 0.55;
-  const availH = Math.max(80, _map.proj.H - panelH) * 0.55;
+  const availH = Math.max(80, _map.proj.H - panelHeight()) * 0.55;
   let scale = Math.min(dx > 1 ? availW / dx : Infinity, dy > 1 ? availH / dy : Infinity);
   if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
-  S.mapScale = Math.min(scale, MAP_INITIAL_SCALE);
-  centerOn(minX + rangeX / 2, minY + rangeY / 2, minZ + rangeZ / 2);
+  scale = Math.min(scale, MAP_INITIAL_SCALE);
+  frameGame(minX + rangeX / 2, minY + rangeY / 2, scale, false);
 }
 
 // Fit the whole galaxy into the viewport and center on it. Used on map open so the
 // graph is always fully visible regardless of how large the layout's coordinate range
 // is (the layout has no fixed bounds), then the player can zoom/pan from there.
 function fitMapView() {
-  if (!_map.proj || !_map.bounds) return;
-  const { minX, rangeX, minY, rangeY, minZ = 0, rangeZ = 1 } = _map.bounds;
-  const a = mapBasePoint(minX, minY, minZ);
-  const b = mapBasePoint(minX + rangeX, minY + rangeY, minZ + rangeZ);
-  const dx = Math.abs(a.bx - b.bx) || 1;
-  const dy = Math.abs(a.by - b.by) || 1;
-  const panelEl = el('map-panel');
-  const panelH = (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
+  refreshProj();
+  if (!_map.lmap || !_map.bounds || !_map.proj) return;
+  const { minX, rangeX, minY, rangeY } = _map.bounds;
+  const u = _map.proj.u;
+  const dx = (rangeX * u) || 1, dy = (rangeY * u) || 1;
   const availW = _map.proj.W * 0.9;
-  const availH = Math.max(80, _map.proj.H - panelH) * 0.9;
+  const availH = Math.max(80, _map.proj.H - panelHeight()) * 0.9;
   let scale = Math.min(availW / dx, availH / dy);
   if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
-  S.mapScale = Math.max(MAP_MIN_SCALE, Math.min(scale, MAP_MAX_SCALE));
-  centerOn(minX + rangeX / 2, minY + rangeY / 2, minZ + rangeZ / 2);
+  scale = Math.max(MAP_MIN_SCALE, Math.min(scale, MAP_MAX_SCALE));
+  frameGame(minX + rangeX / 2, minY + rangeY / 2, scale, false);
 }
 
-// Open the map centered on the player's capital at a readable zoom (a window of roughly
-// CAP_WINDOW game-units). In a large galaxy, fitting the whole thing leaves the player as an
-// unfindable speck; this drops them at home with their neighbourhood in view. Falls back to
-// the whole-galaxy fit when there's no capital yet.
 // The player's ship position in layout space: its current node if known, else its mirrored
 // position while traveling. Null when there's no ship or no layout for its node yet.
 function shipFocus() {
@@ -1032,24 +1036,25 @@ function shipFocus() {
   return null;
 }
 
+// Open the map centered on the player's ship at maximum zoom, falling back to the capital, then to
+// the whole-galaxy fit. In a large galaxy, fitting the whole thing leaves the player an unfindable
+// speck; this drops them at home with their neighbourhood in view.
 function fitPlayerView() {
-  if (!_map.proj || !_map.bounds) return;
-  // Center on the player's ship, falling back to the capital, then to fitting the whole galaxy.
+  refreshProj();
+  if (!_map.lmap || !_map.bounds) return;
   let focus = shipFocus();
   if (!focus) {
     const capital = S.planets.find(p => p.is_capital && p.owner_id === S.player?.id);
     focus = capital ? _map.nodeCoords[capital.node_id] : null;
   }
   if (!focus) { fitMapView(); return; }
-  // Open at maximum zoom, centered on the ship.
-  S.mapScale = MAP_MAX_SCALE;
-  centerOn(focus.x, focus.y);
+  frameGame(focus.x, focus.y, MAP_MAX_SCALE, false);
 }
 
 // Pan (keeping the current zoom) to re-center on the player's ship. Backs the bottom-right
 // recenter button.
 function centerMapOnShip() {
-  if (!_map.proj) return;
+  if (!_map.lmap) return;
   const focus = shipFocus();
   if (!focus) { showTopAlert('info', 'No ship to center on.'); return; }
   centerOn(focus.x, focus.y);
@@ -1069,18 +1074,35 @@ function positionMapRecenterBtn() {
   if (btn.style.bottom !== bottom) btn.style.bottom = bottom;
 }
 
-function applyZoom(cx, cy, factor) {
-  // Map zoom (wheel + pinch) is locked during the scripted onboarding to keep the framing fixed;
-  // programmatic framing sets S.mapScale directly and is unaffected.
-  if (!onboardingIsComplete()) return;
-  const newScale = Math.max(MAP_MIN_SCALE, Math.min(MAP_MAX_SCALE, S.mapScale * factor));
-  const eff = newScale / S.mapScale;
-  S.mapOffset.x = cx - (cx - S.mapOffset.x) * eff;
-  S.mapOffset.y = cy - (cy - S.mapOffset.y) * eff;
-  S.mapScale = newScale;
-  _map.targetOffset.x = S.mapOffset.x;
-  _map.targetOffset.y = S.mapOffset.y;
-  _map.dirty = true;
+// Enable/disable Leaflet's pan/zoom gestures. During the scripted onboarding the camera framing is
+// locked (the old applyZoom early-returned), so gestures are disabled; programmatic framing via
+// setView is unaffected.
+function setMapInteractive(enabled) {
+  const map = _map.lmap;
+  if (!map) return;
+  for (const h of ['dragging', 'scrollWheelZoom', 'touchZoom', 'boxZoom', 'keyboard']) {
+    if (map[h]) enabled ? map[h].enable() : map[h].disable();
+  }
+}
+
+// Create the Leaflet map over the given container. L.CRS.Simple + continuous zoom (zoomSnap 0);
+// zoom/fade/inertia animations are off to match the old instant wheel-zoom and glide-free drag, and
+// to avoid per-frame canvas zoom-transform math (pinch still scales the whole pane live). Min/max
+// zoom are applied by the caller via applyZoomLimits once the layout bounds are known.
+function initLeafletMap(container) {
+  return L.map(container, {
+    crs: L.CRS.Simple,
+    zoomControl: false,
+    attributionControl: false,
+    zoomSnap: 0,
+    zoomDelta: 0.4,
+    wheelPxPerZoomLevel: 120,
+    wheelDebounceTime: 20,
+    zoomAnimation: false,
+    fadeAnimation: false,
+    inertia: false,
+    doubleClickZoom: false,
+  });
 }
 
 function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
@@ -1226,57 +1248,109 @@ function drawVisibleShips(ctx, pal, nodeCoords, project) {
   }
 }
 
-// True while something on the map is moving and needs a fresh frame even without an explicit
-// change: the camera easing toward its target, our own ship (orbiting when docked or interpolating
-// in transit), or any detectable foreign ship (they orbit/travel every frame).
+// True while something on the map is moving and needs a fresh ship-layer frame even without an
+// explicit change: Leaflet animating a pan/zoom, our own ship (orbiting when docked or
+// interpolating in transit), or any detectable foreign ship (they orbit/travel every frame).
 function mapAnimating() {
-  if (!_map.proj) return false;
-  if (Math.abs(_map.targetOffset.x - S.mapOffset.x) > 0.5 ||
-      Math.abs(_map.targetOffset.y - S.mapOffset.y) > 0.5) return true;
+  if (!_map.lmap) return false;
+  if (_map.camMoving) return true;
   if (S.ship && (shipVisuallyTraveling(S.ship) || shipVisuallyArrived(S.ship))) return true;
   if (S.mapVisibleShips && S.mapVisibleShips.length) return true;
   return false;
 }
 
+// Custom Leaflet layer hosting the static galaxy graph (edges + planets + nodes + path) on its own
+// canvas inside the map's overlay pane. Leaflet CSS-translates the pane during a pan, so the graph
+// tracks the drag with NO redraw; it reprojects and repaints only on zoom/move-end (and on explicit
+// redraw() for selection/path/owner/data changes). This is the core performance win over the old
+// full-canvas per-frame redraw.
+const GraphLayer = L.Layer.extend({
+  onAdd(map) {
+    this._map = map;
+    const canvas = this._canvas = L.DomUtil.create('canvas', '');
+    canvas.style.position = 'absolute';
+    canvas.style.top = '0';
+    canvas.style.left = '0';
+    canvas.style.pointerEvents = 'none';
+    map.getPanes().overlayPane.appendChild(canvas);
+    map.on('moveend zoomend resize viewreset', this._reset, this);
+    this._reset();
+    return this;
+  },
+  onRemove(map) {
+    map.off('moveend zoomend resize viewreset', this._reset, this);
+    L.DomUtil.remove(this._canvas);
+    this._canvas = null;
+    return this;
+  },
+  redraw() { if (this._canvas) this._reset(); },
+  _reset() {
+    const map = this._map;
+    if (!map || !this._canvas) return;
+    const canvas = this._canvas;
+    const size = map.getSize();
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.round(size.x * dpr), bh = Math.round(size.y * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    canvas.style.width = `${size.x}px`;
+    canvas.style.height = `${size.y}px`;
+    // Pin the canvas at the current container top-left (in layer space) so drawing in container
+    // pixels (via projectCanvas) lands correctly; Leaflet then translates the whole pane on pan.
+    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.x, size.y);
+    drawStatic(ctx, _map.palette || mapPalette());
+  },
+});
+
+// Public redraw entry: repaints the (screen-space) starfield if the viewport changed, the static
+// graph layer, and the ship overlay. Discrete callers (selection, path load, SSE, reload) use this;
+// the animation loop drives the ship overlay alone via drawShipsFrame().
 function drawMap() {
-  const canvas = el('map-canvas');
-  if (!canvas) return;
+  if (!_map.lmap) return;
+  drawStarfield();
+  if (_map.graphLayer) _map.graphLayer.redraw();
+  drawShipsFrame();
+}
+
+// Faint deterministic starfield, screen-space (it does NOT pan/zoom — same as the old canvas), on
+// its own backdrop canvas behind Leaflet. Repainted only when the viewport size changes.
+function drawStarfield() {
+  const canvas = el('map-starfield');
+  const map = _map.lmap;
+  if (!canvas || !map) return;
+  const size = map.getSize();
+  const W = size.x, H = size.y;
+  const key = `${W}x${H}`;
+  if (_map.starfieldKey === key && canvas.width) return;
+  _map.starfieldKey = key;
   const dpr = window.devicePixelRatio || 1;
-  const W = canvas.offsetWidth;
-  const H = canvas.offsetHeight || canvas.offsetWidth;
-  // Only resize the backing store when the CSS size or DPR actually changed: assigning
-  // canvas.width/height reallocates and clears the buffer, which is wasteful to do every frame.
-  // The background fillRect below clears the canvas, so a persisted buffer is fine between frames.
-  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
-  if (canvas.width !== bw || canvas.height !== bh) {
-    canvas.width = bw;
-    canvas.height = bh;
-  }
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  canvas.style.width = `${W}px`;
+  canvas.style.height = `${H}px`;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
+  ctx.clearRect(0, 0, W, H);
   const pal = _map.palette || mapPalette();
-
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, W, H);
-
-  if (!S.planets.length || !_map.bounds) {
-    updateMapOnboardingTarget();
-    return;
-  }
-
-  const { minX, rangeX, minY, rangeY, minZ = 0, rangeZ = 1 } = _map.bounds;
-  const pad = 42;
-  _map.proj = { minX, rangeX, minY, rangeY, minZ, rangeZ, W, H, pad };
-
-  // Faint starfield backdrop (screen-space, deterministic) so the map reads as deep space.
-  ctx.save();
   ctx.fillStyle = hexAlpha(pal.textMuted, 0.16);
   for (let i = 0; i < 160; i++) {
     const sx = _hash01(i * 2 + 1) * W, sy = _hash01(i * 2 + 7) * H;
     ctx.beginPath(); ctx.arc(sx, sy, _hash01(i * 2 + 13) < 0.18 ? 1.3 : 0.7, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.restore();
+}
+
+// Static graph: edges, planets, non-planet nodes, and the shortest-path overlay. Drawn on the
+// GraphLayer canvas; reprojected only on zoom/move-end. Everything off-screen is culled (the old
+// renderer drew the whole galaxy every frame regardless of the viewport).
+function drawStatic(ctx, pal) {
+  const map = _map.lmap;
+  if (!map) return;
+  if (!S.planets.length || !_map.bounds) return;
+  const size = map.getSize();
+  const W = size.x, H = size.y;
+  const inView = (x, y, m) => x >= -m && x <= W + m && y >= -m && y <= H + m;
 
   const nodeCoords = _map.nodeCoords;
 
@@ -1302,6 +1376,7 @@ function drawMap() {
         if (ownerA && ownerA === ownerB) { ownedEdges.push(e); continue; }
         const [ax, ay] = projectCanvas(a.x, a.y);
         const [bx, by] = projectCanvas(b.x, b.y);
+        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
       }
@@ -1310,6 +1385,7 @@ function drawMap() {
         const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
         const [ax, ay] = projectCanvas(a.x, a.y);
         const [bx, by] = projectCanvas(b.x, b.y);
+        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
         ctx.strokeStyle = hexAlpha(playerColor(_map.nodeOwnerMap[e.a_id]), 0.45);
         ctx.beginPath();
         ctx.moveTo(ax, ay);
@@ -1322,6 +1398,7 @@ function drawMap() {
         if (!a || !b) continue;
         const [ax, ay] = projectCanvas(a.x, a.y);
         const [bx, by] = projectCanvas(b.x, b.y);
+        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
         const ownerA = _map.nodeOwnerMap?.[e.a_id];
         const ownerB = _map.nodeOwnerMap?.[e.b_id];
         ctx.strokeStyle = (ownerA && ownerA === ownerB)
@@ -1337,24 +1414,10 @@ function drawMap() {
   }
 
   const pathNodeSet = new Set(_map.path.length > 1 ? _map.path : []);
-  // A selected ship highlights the ship marker itself (ring drawn below), never the planet/node
-  // it sits on, so node selection is suppressed for ship selections.
   const selectedNodeId = (_map.selected && !_map.selected.__shipKind) ? (_map.selected.node_id ?? _map.selected.id) : null;
   // The route preview and its on-path highlights use the player's own color (the animated travel
   // route already does), so the route reads as "yours" and the accent hue stays free for players.
   const routeColor = S.player ? playerColor(S.player.id) : pal.accent;
-
-  const drawOrbit = (px, py, r, name) => {
-    const angle = (Date.now() / 1200) % (Math.PI * 2);
-    const mx = px + Math.cos(angle) * (r + 7);
-    const my = py + Math.sin(angle) * (r + 7);
-    drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal);
-    // Keep the name glued just below the orbiting marker so it travels around with the ship
-    // (upright, not tilted, so it stays readable).
-    drawShipNameLabel(ctx, mx, my + 10, name, pal);
-    // drawOrbit is only used for our own ship, so record it as a tappable 'own' hit.
-    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
-  };
 
   const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false, color = null) => {
     if (!isSelected && !showAlways) return;
@@ -1373,6 +1436,7 @@ function drawMap() {
     const nc = _map.nodeCoords[p.node_id];
     if (!nc) return;
     const [px, py] = projectCanvas(nc.x, nc.y);
+    if (!inView(px, py, 64)) return;
     const isSelected = selectedNodeId === p.node_id;
     const isShipHere = shipAtNode(S.ship, p.node_id);
     const isOwned = p.owner_id === S.player?.id;
@@ -1417,6 +1481,7 @@ function drawMap() {
     const nc = _map.nodeCoords[n.id];
     if (!nc) continue;
     const [px, py] = projectCanvas(nc.x, nc.y);
+    if (!inView(px, py, 64)) continue;
     const isSelected = selectedNodeId === n.id;
     const s = isSelected ? 7 : (S.mapScale < 1.2 ? 3 : 5);
     ctx.save();
@@ -1447,6 +1512,50 @@ function drawMap() {
     ctx.stroke();
     ctx.restore();
   }
+}
+
+// Resize/clear the screen-space ship overlay and paint the dynamic layer (foreign + own ships)
+// every animation frame. Cheap (a handful of ships); projects via the live Leaflet transform so the
+// markers track pan/zoom. Also repositions the onboarding DOM marker each frame so it stays glued.
+function drawShipsFrame() {
+  const canvas = el('map-ships');
+  const map = _map.lmap;
+  if (!canvas || !map) return;
+  const size = map.getSize();
+  const W = size.x, H = size.y;
+  const dpr = window.devicePixelRatio || 1;
+  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (S.planets.length && _map.bounds) drawShips(ctx, _map.palette || mapPalette());
+  updateMapOnboardingTarget();
+}
+
+// Dynamic ship layer: detectable foreign ships (orbiting/travelling) drawn first, then our own ship
+// on top (orbiting when docked, interpolating with a dashed route in transit), then the selection
+// ring. Rebuilds the screen-space hit regions each frame for tap targeting.
+function drawShips(ctx, pal) {
+  const nodeCoords = _map.nodeCoords;
+  const selectedNodeId = (_map.selected && !_map.selected.__shipKind) ? (_map.selected.node_id ?? _map.selected.id) : null;
+
+  const drawOrbit = (px, py, r, name) => {
+    const angle = (Date.now() / 1200) % (Math.PI * 2);
+    const mx = px + Math.cos(angle) * (r + 7);
+    const my = py + Math.sin(angle) * (r + 7);
+    drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal);
+    // Keep the name glued just below the orbiting marker so it travels around with the ship
+    // (upright, not tilted, so it stays readable).
+    drawShipNameLabel(ctx, mx, my + 10, name, pal);
+    // drawOrbit is only used for our own ship, so record it as a tappable 'own' hit.
+    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
+  };
 
   // Rebuilt fresh each frame: ship markers register their screen positions here for tap hit-testing.
   _map.shipHits = [];
@@ -1544,8 +1653,6 @@ function drawMap() {
       : (h.kind === 'visible' && h.ship?.id === sel.ship?.id));
     if (hit) drawShipSelectionRing(ctx, hit.x, hit.y, pal);
   }
-
-  updateMapOnboardingTarget();
 }
 
 function initMapPanelSwipe() {
