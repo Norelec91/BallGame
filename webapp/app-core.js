@@ -676,31 +676,36 @@ async function withScreen(fn) {
 }
 // Player colors: each player renders in one of the twelve player colors (PLAYER_COLORS). A player
 // who picked a color in their profile (color_index, a 1-based palette index) uses that; everyone
-// else falls back to a deterministic rotation keyed by player id, so the twelve-color palette
-// repeats once there are more than twelve unpicked players and a player always renders in the same
-// color. No hue is reserved: route preview and on-path highlights are drawn in the player's own
-// color (see app-map.js), so player colors no longer compete with the UI accent/warn.
+// else falls back to a deterministic rotation keyed by player id. Real players (positive ids) walk
+// the palette from the FRONT (id 1 -> color 1 Blue, id 2 -> color 2 Red, ...); NPC players (negative
+// ids) walk it from the BACK, so -1 -> color 12 (last), -2 -> color 11, -3 -> color 10, ... This
+// keeps NPCs visually clear of the early commanders. Both directions wrap, so the palette repeats
+// once there are more than twelve of either; a player always renders in the same color. No hue is
+// reserved: route preview and on-path highlights are drawn in the player's own color (see
+// app-map.js), so player colors no longer compete with the UI accent/warn.
 //
 // Chosen colors aren't known up front; they're learned from owner data (planet.owner.color_index
 // and the current player) via noteOwnerColors() into _playerColorOverrides, then matched here. An
 // owner whose chosen color hasn't been seen yet falls back to rotation until one of their planets
 // (or their own profile) is loaded.
-const _playerColorOverrides = {};   // playerId -> 1-based color_index
+const _playerColorOverrides = {};   // playerId (signed) -> 1-based color_index
 function noteOwnerColors(planets) {
   for (const p of planets || []) {
     if (p && p.owner_id != null && p.owner && p.owner.color_index != null) {
-      _playerColorOverrides[p.owner_id >>> 0] = p.owner.color_index;
+      _playerColorOverrides[p.owner_id] = p.owner.color_index;
     }
   }
-  if (S.player && S.player.color_index != null) _playerColorOverrides[S.player.id >>> 0] = S.player.color_index;
+  if (S.player && S.player.color_index != null) _playerColorOverrides[S.player.id] = S.player.color_index;
 }
 function playerColor(ownerId) {
-  const id = (ownerId >>> 0);
+  const id = Math.trunc(Number(ownerId));   // keep the sign: NPCs have negative ids
   const n = PLAYER_COLORS.length;
   const chosen = _playerColorOverrides[id];
   if (chosen != null && chosen >= 1 && chosen <= n) return PLAYER_COLORS[chosen - 1];
-  // id - 1 so player id 1 maps to palette color 1 (Blue); the double modulo keeps id 0 in range.
-  return PLAYER_COLORS[((id - 1) % n + n) % n];
+  // NPCs (id < 0) count from the end: -1 -> last color, -2 -> second to last, ... (wraps).
+  // Real players (id >= 0) count from the start: id 1 -> color 1 (the modulo keeps id 0 in range).
+  const index = id < 0 ? (n - 1) - ((-id - 1) % n) : ((id - 1) % n + n) % n;
+  return PLAYER_COLORS[index];
 }
 function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }

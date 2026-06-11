@@ -51,12 +51,15 @@ def _hex(color: str, alpha: int = 255) -> tuple:
 
 def _player_color(owner_id: int, color_index: int | None = None) -> str:
     """Same mapping as playerColor in app-core.js: a player who picked a color uses that 1-based
-    palette index (color_index); otherwise the palette is keyed by (id - 1) mod len (the double
-    modulo keeps negative NPC ids in range)."""
+    palette index (color_index); otherwise real players (id >= 0) walk the palette from the front
+    (id 1 -> color 1) and NPC players (id < 0) walk it from the back (-1 -> last color, -2 ->
+    second to last, ...). Both directions wrap."""
     n = len(_PLAYER_COLORS)
     if color_index is not None and 1 <= color_index <= n:
         return _PLAYER_COLORS[color_index - 1]
-    return _PLAYER_COLORS[((owner_id - 1) % n + n) % n]
+    if owner_id < 0:
+        return _PLAYER_COLORS[(n - 1) - ((-owner_id - 1) % n)]
+    return _PLAYER_COLORS[(owner_id - 1) % n]
 
 
 def _font(size: int):
