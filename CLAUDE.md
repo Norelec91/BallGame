@@ -98,6 +98,8 @@ The colored singleton ball items in `item_catalog` are pinned to fixed names by 
 
 Destructive one-off data repairs live in standalone scripts under `tools/` (e.g. `tools/rewire_galaxy.py`) and are gated behind `ALLOW_DESTRUCTIVE_SCHEMA_REPAIR`, which must be set to `1` before they write any changes.
 
+Before applying any pending migration, `run_migrations()` writes a `pg_dump` snapshot to `backups/` (gitignored, the 10 most recent kept) so every schema change has a restore point. This runs once, only when migrations are actually pending, for both startup and `tools/migrate.py`. It **requires `pg_dump` on the host's PATH** (the PostgreSQL client tools): if the backup cannot be written it raises and **no migration runs**, so the deploy/startup fails until it is fixed. Set `SKIP_MIGRATION_BACKUP=1` to bypass the backup — needed for local dev without `pg_dump`, where startup would otherwise abort whenever a migration is pending.
+
 ## Push Notifications (Web FCM)
 
 The webapp is a browser/PWA client; push is delivered via Firebase Cloud Messaging.
