@@ -576,6 +576,29 @@ def _m_0026_rename_theconquister_ships_by_node(db) -> None:
         db.execute(text("UPDATE ships SET name = :n WHERE id = :id"), {"n": name, "id": sid})
 
 
+def _m_0027_name_npc_owned_unnamed_planets(db) -> None:
+    """Give every NPC-owned planet with a blank node name its NPC reserved core name
+    ('<planet_prefix>-<node_id>'), so a world an NPC holds (most often one it conquered) never reads as
+    a bare 'node #<id>'. Worlds taken from a player keep their existing (non-blank) name. The name
+    embeds the node id, so each is globally unique, lands in the NPC's reserved namespace, and matches
+    the seeder/runtime convention; only blank rows are touched and no two target the same name, so
+    there is no transient collision on the partial unique space_nodes(name) index WHERE name <> ''.
+    Iterates the NPC registry (negative ids), so it covers Doronzo, TheConquister, Kio and any future
+    NPC. Idempotent: only blank owned nodes are selected, so a fresh database and re-runs touch 0
+    rows."""
+    from game.npc_players import NPC_PLAYERS
+
+    total = 0
+    for npc in NPC_PLAYERS:
+        result = db.execute(text(
+            "UPDATE space_nodes AS sn SET name = :prefix || '-' || sn.id::text "
+            "FROM planets p "
+            "WHERE sn.id = p.node_id AND p.owner_id = :npc_id AND sn.name = ''"
+        ), {"prefix": npc.planet_prefix, "npc_id": npc.npc_id})
+        total += result.rowcount or 0
+    logger.info("Migration 0027: named %d previously-unnamed NPC-owned planet(s)", total)
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -703,6 +726,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0026_rename_theconquister_ships_by_node",
         "Rename every TheConquister ship from legacy 'TheConquister  #<node>' to 'TheConquister<node_id>'; two-pass, de-duped, collision-safe against uq_ships_name",
         _m_0026_rename_theconquister_ships_by_node,
+    ),
+    (
+        "0027_name_npc_owned_unnamed_planets",
+        "Name NPC-owned planets with a blank node name to '<planet_prefix>-<node_id>' (covers Doronzo, TheConquister, Kio via the NPC registry)",
+        _m_0027_name_npc_owned_unnamed_planets,
     ),
 ]
 

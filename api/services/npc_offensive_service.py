@@ -42,7 +42,7 @@ from game.ticks import start_travel
 from models import Planet, Player, Ship
 from repositories.notifications import add_notification
 from repositories.relationships import load_values_for_npc
-from api.announcement_messages import npc_offensive_conquered
+from api.announcement_messages import planet_conquered
 from api.notification_messages import planet_conquered_notice, planet_conquest_repelled_notice
 from api.services.concurrency import lock_planet, lock_ship
 from api.services.npc_player_service import enforce_npc_last_planet_capital, npc_player_of_owner
@@ -298,10 +298,16 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
     planet.is_capital = False
     planet.last_mine_check = now
     planet.doronzo_defender_died_at = None  # this raider now garrisons it; no respawn needed
+    # An unnamed conquered world (e.g. a blank world taken from a rival NPC) takes this NPC's reserved
+    # core name so it never reads as a bare "node #<id>"; a named player world keeps its name as a
+    # trophy. Done before the notification/announcement so they carry the new name.
+    if planet.node is not None and not planet.node.name:
+        planet.node.name = planet_name(npc_player, planet.node_id)
+        planet_label = planet.node.name
     if owner is not None:
         if owner.id >= 0:  # only a real player reads notifications
             add_notification(db, owner.id, planet_conquered_notice(planet_label, npc.username))
-        announce(db, npc_offensive_conquered(npc_player.announce_name, ship.name, planet_label, owner.username))
+        announce(db, planet_conquered(npc_player.announce_name, planet_label, owner.username))
     enforce_npc_last_planet_capital(db, npc_player)
     # The rival NPC just lost a world: re-assert its last-planet capital protection too, so it is
     # never wiped out (its capital is already off limits to targeting).
