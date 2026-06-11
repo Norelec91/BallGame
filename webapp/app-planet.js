@@ -1,5 +1,5 @@
 import {
-  S, api, errorMessage, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
+  S, RT, api, errorMessage, esc, ownerLabel, ownerName, row, etaRow, navigate, el,
   main, alert_, register, loadShip, shipAtPlanet, shipVisuallyTraveling,
   shipEtaSecs, shipDestLabel, startEtaTimer, refreshShipArrival,
   renderItemList, withBtn, withScreen, openAttackPreviewModal, openConquerPreviewModal,
@@ -1203,7 +1203,7 @@ function registerCombatScreen(routeName, { title, emptyMsg, filterFn = null, car
             openAttackResultModal(r, targetShip.name || 'target');
           });
         });
-      }, { signal: S.screenAbort.signal });
+      }, { signal: RT.screenAbort.signal });
     });
   });
 }

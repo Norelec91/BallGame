@@ -1,10 +1,11 @@
 'use strict';
 
-const CACHE = 'ballgame-v25';
+const CACHE = 'ballgame-v26';
 
 const STATIC = [
   '/',
   '/style.css',
+  '/app-state.js',
   '/app-core.js',
   '/app-map.js',
   '/app-planet.js',

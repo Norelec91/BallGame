@@ -1,5 +1,5 @@
 import {
-  S, api, register, el, main, withScreen, withBtn, showTopAlert,
+  S, RT, api, register, el, main, withScreen, withBtn, showTopAlert,
   loadShip, getShipInventory, SHIP_SLOT_OPTIONS, esc, rtsIcon, ballColorSwatch, ballQty, GAME,
   fmtNumber,
 } from './app-core.js';
@@ -279,7 +279,7 @@ register('forge', async () => {
     };
 
     for (const c of _BALL_COLORS) {
-      el(`forge-ball-${c}`).addEventListener('input', updatePreview, { signal: S.screenAbort.signal });
+      el(`forge-ball-${c}`).addEventListener('input', updatePreview, { signal: RT.screenAbort.signal });
     }
     for (const btn of document.querySelectorAll('.forge-slot-choice')) {
       btn.addEventListener('click', () => {
@@ -290,7 +290,7 @@ register('forge', async () => {
           other.setAttribute('aria-checked', active ? 'true' : 'false');
         }
         updatePreview();
-      }, { signal: S.screenAbort.signal });
+      }, { signal: RT.screenAbort.signal });
     }
     updatePreview();
 
@@ -334,7 +334,7 @@ register('forge', async () => {
           showTopAlert('ok', `Forged ${esc(r.name)} +${_fmt(r.bonus)}`);
         }
       });
-    }, { signal: S.screenAbort.signal });
+    }, { signal: RT.screenAbort.signal });
 
     // Create Item is intentionally disabled for now. This feature is planned for a later development phase.
   });

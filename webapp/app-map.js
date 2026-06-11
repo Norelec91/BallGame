@@ -1,5 +1,5 @@
 import {
-  S, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
+  S, RT, api, errorMessage, eta, esc, ownerLabel, row, navigate, el, main, alert_,
   register, loadShip, shipAtNode, shipEtaSecs, shipVisuallyTraveling,
   shipVisuallyArrived, activeTravelAnim, travelAnimComplete, serverNowEpoch,
   clamp01, playerColor, noteOwnerColors, withBtn, showTopAlert, clearTopAlert, createTravelAnim,
@@ -1901,7 +1901,7 @@ async function moveShipTo(dest) {
     S.ship.arrival_epoch_seconds = result.arrival_epoch_seconds;
     S.ship.departure_epoch_seconds = result.departure_epoch_seconds;
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
-    S.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
+    RT.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
     S.currentPlanet = null;
     _map.selected = null;
     drawMap();

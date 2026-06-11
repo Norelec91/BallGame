@@ -9,39 +9,10 @@ const API = (() => {
 })();
 
 // ── State ─────────────────────────────────────────────────────────────────────
-const S = {
-  token: localStorage.getItem('auth_token'),
-  player: JSON.parse(localStorage.getItem('player') || 'null'),
-  ship: null,
-  planets: [],
-  currentPlanet: null,
-  route: 'map',
-  notifOpen: false,
-  missionObjective: null,
-  missionTargetPlanet: null,
-  doronzoStatus: null,
-  pendingOnboardingModalObjective: null,
-  pendingOnboardingModalRoute: null,
-  onboardingModalGestureArmed: false,
-  firstVoyageTargetNodeId: null,
-  lastOnboardingStep: null,
-  notifications: [],
-  unreadCount: 0,
-  soundEnabled: localStorage.getItem('sound_enabled') !== '0',
-  musicEnabled: localStorage.getItem('music_enabled') !== '0',
-  transferCtx: null,        // {direction, itemId, itemName, max, planetId}
-  onTransferComplete: null, // set by ship view for in-place update after load/unload
-  sseSource: null,
-  screenAbort: null,
-  etaInterval: null,
-  travelAnim: null,
-  serverClockOffsetMs: 0,
-  mapOffset: { x: 0, y: 0 },
-  mapScale: 1,
-  edges: [],
-  navHistory: [],
-  navParams: null,
-};
+// Shared global state lives in app-state.js (the single swap point for a future
+// Vue.js port). `S` is the reactive state, `RT` holds non-reactive runtime
+// handles (streams, timers, abort, animation), and `subscribe` is the pub/sub shim.
+import { S, RT, subscribe } from './app-state.js';
 
 // ── Safe storage ────────────────────────────────────────────────────────────────
 // localStorage writes can throw QuotaExceededError when storage is full or blocked
@@ -584,15 +555,15 @@ function createTravelAnim(ship, etaSeconds) {
 }
 
 function activeTravelAnim(ship) {
-  if (!ship || !S.travelAnim) return null;
-  if (S.travelAnim.shipId !== ship.id) return null;
-  if (S.travelAnim.fromX !== ship.x || S.travelAnim.fromY !== ship.y) return null;
-  if (S.travelAnim.destX !== ship.dest_x || S.travelAnim.destY !== ship.dest_y || S.travelAnim.destZ !== ship.dest_z) return null;
+  if (!ship || !RT.travelAnim) return null;
+  if (RT.travelAnim.shipId !== ship.id) return null;
+  if (RT.travelAnim.fromX !== ship.x || RT.travelAnim.fromY !== ship.y) return null;
+  if (RT.travelAnim.destX !== ship.dest_x || RT.travelAnim.destY !== ship.dest_y || RT.travelAnim.destZ !== ship.dest_z) return null;
   // Invalidate when the arc schedule shifted (e.g. resuming after a power outage)
   // so the animation is rebuilt from the fresh departure/arrival timestamps.
-  if (S.travelAnim.departure !== ship.departure_epoch_seconds) return null;
+  if (RT.travelAnim.departure !== ship.departure_epoch_seconds) return null;
   if (!shipVisuallyTraveling(ship)) return null;
-  return S.travelAnim;
+  return RT.travelAnim;
 }
 
 function travelAnimComplete(ship) {
@@ -601,16 +572,16 @@ function travelAnimComplete(ship) {
 }
 
 function startEtaTimer(arrivalEpoch) {
-  if (S.etaInterval) clearInterval(S.etaInterval);
-  S.etaInterval = setInterval(async () => {
+  if (RT.etaInterval) clearInterval(RT.etaInterval);
+  RT.etaInterval = setInterval(async () => {
     const etaEl = document.getElementById('eta-value');
-    if (!etaEl) { clearInterval(S.etaInterval); S.etaInterval = null; return; }
+    if (!etaEl) { clearInterval(RT.etaInterval); RT.etaInterval = null; return; }
     if (S.ship && S.ship.paused_epoch_seconds) { etaEl.textContent = 'Stranded'; return; }
     const secs = arrivalEpoch - serverNowEpoch();
     etaEl.textContent = secs > 0 ? eta(secs) : 'Arrived';
     if (secs <= 0) {
-      clearInterval(S.etaInterval);
-      S.etaInterval = null;
+      clearInterval(RT.etaInterval);
+      RT.etaInterval = null;
       const orbitPlanet = await refreshShipArrival();
       if (S.route === 'planet') navigate('planet', { planet: orbitPlanet || S.currentPlanet });
       else if (S.route === 'ship') navigate('ship');
@@ -891,7 +862,7 @@ function logout() {
   S.mapCamera = null;  // don't carry the previous account's map framing into the next login
   localStorage.removeItem('auth_token');
   localStorage.removeItem('player');
-  if (S.sseSource) { S.sseSource.close(); S.sseSource = null; }
+  if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; }
   el('tab-bar').style.display = 'none';
   closeAccountMenu();
   updateAccountMenu();
@@ -957,9 +928,9 @@ function _doNavigate(route, params) {
     route = onboardingSafeRoute();
     params = undefined;
   }
-  if (S.screenAbort) S.screenAbort.abort();
-  S.screenAbort = new AbortController();
-  if (S.etaInterval) { clearInterval(S.etaInterval); S.etaInterval = null; }
+  if (RT.screenAbort) RT.screenAbort.abort();
+  RT.screenAbort = new AbortController();
+  if (RT.etaInterval) { clearInterval(RT.etaInterval); RT.etaInterval = null; }
   clearTopAlert();
   S.navParams = params || null;
   S.route = route;
@@ -1091,9 +1062,9 @@ function onSSEEvent(event, fn) {
 }
 
 function startSSE() {
-  if (!S.player || S.sseSource) return;
+  if (!S.player || RT.sseSource) return;
   const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
-  S.sseSource = src;
+  RT.sseSource = src;
   src.onopen = () => { _sseRetryMs = 2000; };
   // Unnamed events: initial unread_count on connect
   src.onmessage = (e) => {
@@ -1162,7 +1133,7 @@ function startSSE() {
   });
   src.onerror = () => {
     src.close();
-    S.sseSource = null;
+    RT.sseSource = null;
     setTimeout(() => { _sseRetryMs = Math.min(_sseRetryMs * 2, 60000); startSSE(); }, _sseRetryMs);
   };
 }
@@ -3427,16 +3398,16 @@ function syncShipTravelAnimation(ship) {
   _applyNodePosition(ship);
   const now = serverNowEpoch();
   if (ship.arrival_epoch_seconds === 0) {
-    if (S.travelAnim?.shipId === ship.id) S.travelAnim = null;
+    if (RT.travelAnim?.shipId === ship.id) RT.travelAnim = null;
   } else if (!activeTravelAnim(ship)) {
-    if (S.travelAnim?.shipId === ship.id) S.travelAnim = null;
-    if (!S.travelAnim) S.travelAnim = createTravelAnim(ship, Math.max(1, ship.arrival_epoch_seconds - now));
+    if (RT.travelAnim?.shipId === ship.id) RT.travelAnim = null;
+    if (!RT.travelAnim) RT.travelAnim = createTravelAnim(ship, Math.max(1, ship.arrival_epoch_seconds - now));
   }
   return ship;
 }
 
 export {
-  S, api, errorMessage, serverNowEpoch, shipEtaSecs, fmtNumber, formatLoot, ts, eta, clamp01, sleep,
+  S, RT, subscribe, api, errorMessage, serverNowEpoch, shipEtaSecs, fmtNumber, formatLoot, ts, eta, clamp01, sleep,
   refreshShipArrival, refreshShipHop, shipAtDestination, shipVisuallyArrived,
   shipVisuallyTraveling, shipAtNode, shipAtPlanet, createTravelAnim,
   activeTravelAnim, travelAnimComplete, startEtaTimer, shipDestLabel, shipDestName,
