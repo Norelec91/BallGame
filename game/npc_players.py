@@ -53,6 +53,10 @@ class NPCPlayer:
     defender_combat_bonus: int             # combat-slot module bonus (one above the player cap)
     respawn_seconds: int                   # cooldown before a destroyed defender re-seeds
     offensive_interval_seconds: int        # how often the offensive runs
+    # Defender ship name template, formatted with {prefix} (name_prefix), {suffix} (defender_suffix)
+    # and {node} (node id). The default reproduces the historical "<prefix> <suffix> #<node>" format;
+    # override it for an NPC that names its ships differently (e.g. TheConquister -> "TheConquister42").
+    defender_name_template: str = "{prefix} {suffix} #{node}"
     # Per-slot module bonus overrides for the weak (non-combat) slots; slots absent here are forged
     # at defender_combat_bonus.
     defender_module_bonuses: dict = field(default_factory=dict)
@@ -100,6 +104,7 @@ THECONQUISTER = NPCPlayer(
     planet_prefix="TheConquister",
     name_prefix="TheConquister",
     defender_suffix="",
+    defender_name_template="{prefix}{node}",  # defender ships are "TheConquister<node_id>"
     defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
@@ -167,7 +172,9 @@ def defender_name(npc_player: NPCPlayer, node_id: int) -> str:
     """Reserved name of the defender ship guarding this NPC's planet at the given node id. Derived
     from the node id (not the planet name) so it is always unique and within the ships.name 32-char
     limit, even after the NPC conquers a long-named player world."""
-    return f"{npc_player.name_prefix} {npc_player.defender_suffix} #{node_id}"
+    return npc_player.defender_name_template.format(
+        prefix=npc_player.name_prefix, suffix=npc_player.defender_suffix, node=node_id
+    )
 
 
 def planet_name(npc_player: NPCPlayer, node_id: int) -> str:
@@ -195,11 +202,19 @@ _RESERVED_PLANET_RE = re.compile(
     r"^(" + "|".join(re.escape(n.planet_prefix) for n in NPC_PLAYERS) + r")-\d+$",
     re.IGNORECASE,
 )
-# Reserved defender ship names: "<name_prefix> <defender_suffix> #<n>" for any NPC.
+# Reserved defender ship names: each NPC's defender_name namespace (its name template with the node
+# id as any run of digits). Derived from the same template defender_name uses, so the two stay in
+# sync: render with a sentinel node, escape the literal parts, then swap the sentinel for \d+.
+_NODE_SENTINEL = "\x00"
 _RESERVED_SHIP_RE = re.compile(
     r"^("
     + "|".join(
-        rf"{re.escape(n.name_prefix)} {re.escape(n.defender_suffix)} #\d+" for n in NPC_PLAYERS
+        re.escape(
+            n.defender_name_template.format(
+                prefix=n.name_prefix, suffix=n.defender_suffix, node=_NODE_SENTINEL
+            )
+        ).replace(re.escape(_NODE_SENTINEL), r"\d+")
+        for n in NPC_PLAYERS
     )
     + r")$",
     re.IGNORECASE,

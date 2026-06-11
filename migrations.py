@@ -527,6 +527,55 @@ def _m_0025_drop_game_state_last_doronzo_offensive_at(db) -> None:
     db.execute(text("ALTER TABLE game_state DROP COLUMN IF EXISTS last_doronzo_offensive_at"))
 
 
+def _m_0026_rename_theconquister_ships_by_node(db) -> None:
+    """Rename every TheConquister ship from the legacy 'TheConquister  #<node>' rendering (its empty
+    defender_suffix produced a double space before the '#') to the new 'TheConquister<node_id>'
+    convention the runtime now maintains (game/npc_players.py: THECONQUISTER.defender_name_template
+    '{prefix}{node}'). Only TheConquister adopts the new format; Doronzo and Kio defenders keep the
+    historical '<prefix> <suffix> #<node>'.
+
+    ships.name is UNIQUE, so renaming in place can transiently collide. Two passes like 0021: park
+    each matching ship on a unique temporary name, then assign the finals. Final names are de-duped
+    against the names other ships already hold (a ship-id-based suffix in the rare clash) so the
+    UNIQUE constraint always holds. Idempotent: only legacy 'TheConquister  #<node>' names are
+    matched, so a fresh database and re-runs touch 0 rows."""
+    npc = db.execute(text("SELECT id FROM players WHERE username = 'TheConquister'")).scalar()
+    if npc is None:
+        return
+    ships = db.execute(text(
+        "SELECT id, name FROM ships "
+        "WHERE owner_id = :npc AND name ~ '^TheConquister  #[0-9]+$' ORDER BY id"
+    ), {"npc": npc}).all()
+    if not ships:
+        return
+    migrating = [sid for sid, _ in ships]
+    # Names held by every ship that is not being migrated; the migrating ones are all reassigned.
+    used = {
+        r[0] for r in db.execute(
+            text("SELECT name FROM ships WHERE id <> ALL(:ids)"), {"ids": migrating}
+        ).all()
+    }
+    finals: dict[int, str] = {}
+    for sid, name in ships:
+        node = name.split("#", 1)[1]  # the legacy pattern guarantees a trailing '#<digits>'
+        base = f"TheConquister{node}"[:32]
+        final = base
+        bump = 0
+        while final in used:  # extremely rare: keep the UNIQUE constraint with a numeric suffix
+            bump += 1
+            suffix = f"-{bump}"
+            final = base[:32 - len(suffix)] + suffix
+        used.add(final)
+        finals[sid] = final
+    # Pass 1: park every matching ship on a unique temporary name so pass 2 cannot collide mid-rename.
+    for sid in migrating:
+        db.execute(text("UPDATE ships SET name = :n WHERE id = :id"),
+                   {"n": f"~tcmig~{sid}", "id": sid})
+    # Pass 2: assign the final node-based names.
+    for sid, name in finals.items():
+        db.execute(text("UPDATE ships SET name = :n WHERE id = :id"), {"n": name, "id": sid})
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -649,6 +698,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0025_drop_game_state_last_doronzo_offensive_at",
         "Drop the dead game_state.last_doronzo_offensive_at column (offensive cadence moved to npc_player_state.last_offensive_at)",
         _m_0025_drop_game_state_last_doronzo_offensive_at,
+    ),
+    (
+        "0026_rename_theconquister_ships_by_node",
+        "Rename every TheConquister ship from legacy 'TheConquister  #<node>' to 'TheConquister<node_id>'; two-pass, de-duped, collision-safe against uq_ships_name",
+        _m_0026_rename_theconquister_ships_by_node,
     ),
 ]
 
