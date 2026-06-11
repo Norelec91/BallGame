@@ -1,8 +1,8 @@
 """Periodic NPC offensive: a hostile NPC player raids player worlds and claims neutral ones.
 
 Driven by the background tick (api/services/tick_service.py) once every npc_player.offensive_interval_
-seconds. Each run, a few idle NPC defenders set out toward the *nearest* eligible planet from where
-they sit — a player-occupied world to conquer, or an unclaimed neutral world to claim. Instead of
+seconds. Each run, a single idle NPC defender sets out toward the *nearest* eligible planet from where
+it sits — a player-occupied world to conquer, or an unclaimed neutral world to claim. Instead of
 teleporting, each ship travels to its target like any player ship (start_travel), and the outcome is
 resolved when it arrives (resolve_npc_arrival, from finalize_ship_arrival): an owned world is taken
 by beating its garrison (a loss leaves the raider disabled in orbit for the player to finish off); an
@@ -184,8 +184,8 @@ def _nearest_unclaimed_target(distances: dict, targets_by_node: dict, claimed: s
 
 
 def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
-    """Run one offensive for the given NPC: up to one idle defender per real player sets out toward the
-    nearest eligible world — a player world to conquer or (when it may claim) a neutral one — traveling
+    """Run one offensive for the given NPC: a single idle defender sets out toward the nearest
+    eligible world — a player world to conquer or (when it may claim) a neutral one — traveling
     there like any ship (no teleport). The outcome is resolved on arrival (resolve_npc_arrival).
     Returns the ships sent."""
     npc = db.query(Player).filter(Player.username == npc_player.username).first()
@@ -197,12 +197,12 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
     raiders = _idle_defenders(db, npc.id)
     if not raiders:
         return 0
-    # Per-offensive raid budget: each NPC may command one raider per real player (id>=0). NPCs live in
-    # the negative id space, so they are excluded; with no real players, no raid goes out.
+    # An NPC only raids a populated galaxy, and sends a single raider per hourly offensive (real
+    # players carry id>=0; NPCs live in the negative id space, so with no real players no raid goes out).
     player_count = db.query(Player).filter(Player.id >= 0).count()
     if player_count <= 0:
         return 0
-    raiders = random.sample(raiders, min(player_count, len(raiders)))
+    raiders = [random.choice(raiders)]
 
     targets_by_node = {p.node_id: p for p in candidates}
     # An NPC ship's name tracks the node it is bound to ("<prefix> <suffix> #<node_id>", which is
@@ -214,6 +214,16 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
     ).all():
         if cur is not None:
             claimed.add(cur)
+        if dest is not None:
+            claimed.add(dest)
+    # A world is raided by at most one NPC ship: also reserve every node a rival NPC's raider is
+    # already inbound to (in-flight, arrival_epoch_seconds != 0), so two empires never converge on the
+    # same target. Only in-flight destinations are reserved (not their parked garrisons), so a rival
+    # NPC's settled world stays a valid target when can_attack_npcs is set. The per-NPC offensives run
+    # sequentially in one tick and each flushes its dispatch, so a same-tick raid is seen here too.
+    for (dest,) in db.query(Ship.destination_node_id).filter(
+        Ship.owner_id < 0, Ship.owner_id != npc.id, Ship.arrival_epoch_seconds != 0
+    ).all():
         if dest is not None:
             claimed.add(dest)
     dispatched = 0

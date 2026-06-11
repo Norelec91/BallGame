@@ -607,6 +607,33 @@ def _m_0028_players_color_index(db) -> None:
     db.execute(text("ALTER TABLE players ADD COLUMN IF NOT EXISTS color_index INTEGER"))
 
 
+def _m_0029_trim_npc_planets_to_ten(db) -> None:
+    """Trim every NPC empire (owner_id < 0) down to 10 planets: keep its capital (if any) plus the
+    9 highest-level worlds (tie-break: stability desc, then node id), and delete the rest. Items on
+    a deleted planet cascade away (fk_items_in_planet ON DELETE CASCADE); its parked NPC garrison
+    ship is removed explicitly (the node persists, so the ship would otherwise orbit an ownerless
+    node). Idempotent: once an NPC has <= 10 planets the selection is empty, so a no-op on re-run
+    and on a fresh database with no NPC planets."""
+    rows = db.execute(text(
+        "SELECT id, node_id FROM ("
+        "  SELECT id, node_id, ROW_NUMBER() OVER ("
+        "    PARTITION BY owner_id "
+        "    ORDER BY is_capital DESC, level DESC, stability DESC, node_id ASC"
+        "  ) AS rn FROM planets WHERE owner_id < 0"
+        ") ranked WHERE rn > 10"
+    )).all()
+    if not rows:
+        return
+    planet_ids = [r[0] for r in rows]
+    node_ids = [r[1] for r in rows]
+    # Remove the orphaned NPC garrison ships parked at the planets we are about to delete.
+    db.execute(
+        text("DELETE FROM ships WHERE owner_id < 0 AND current_node_id = ANY(:nodes)"),
+        {"nodes": node_ids},
+    )
+    db.execute(text("DELETE FROM planets WHERE id = ANY(:ids)"), {"ids": planet_ids})
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -744,6 +771,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0028_players_color_index",
         "Add players.color_index (INTEGER, nullable): the player's chosen 1-based palette color index (NULL = default rotation)",
         _m_0028_players_color_index,
+    ),
+    (
+        "0029_trim_npc_planets_to_ten",
+        "Trim each NPC empire to 10 planets (keep capital + 9 highest-level; delete the rest and their parked garrison ships)",
+        _m_0029_trim_npc_planets_to_ten,
     ),
 ]
 

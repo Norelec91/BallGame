@@ -1,5 +1,7 @@
 from typing import Optional
 
+from sqlalchemy import or_
+
 from game.economy import detection_tier, effective_cloaking, effective_sensors
 from models import Planet, Ship, Item, Player, SpaceNode
 from repositories.players import onboarding_owner_ids
@@ -58,14 +60,19 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
 
     Unlike ships_in_orbit_with_tier this ignores co-orbit/range entirely (the only gate is
     sensors vs cloaking) and includes ships that are travelling, so the map can show enemy
-    movement. The observer's own ships are skipped (the client draws those itself). This is a
-    pure read: it relies on the tick to keep travelling ships' hop state current rather than
-    refreshing it on every poll.
+    movement. The observer's own ships are skipped (the client draws those itself). Parked NPC
+    garrisons are excluded too — they are the bulk of the markers and make the map laggy; a
+    moving NPC raider still shows. This is a pure read: it relies on the tick to keep travelling
+    ships' hop state current rather than refreshing it on every poll.
     """
     sensors = effective_sensors(db, observer_ship)
     hidden_owner_ids = onboarding_owner_ids(db)
     rows = []
-    for s in db.query(Ship).all():
+    # Hide parked NPC garrisons from the map (owner_id < 0, arrival_epoch_seconds == 0); a moving
+    # NPC raider (arrival_epoch_seconds != 0) and every human-player ship still show.
+    for s in db.query(Ship).filter(
+        or_(Ship.owner_id >= 0, Ship.arrival_epoch_seconds != 0)
+    ).all():
         if s.owner_id == observer_ship.owner_id:
             continue
         if s.owner_id in hidden_owner_ids:
