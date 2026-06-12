@@ -27,11 +27,12 @@
   };
 </script>
 
-<nav class="tab-bar" id="tab-bar" style:display={$route === 'login' ? 'none' : 'flex'}>
-  {#each TABS as t (t.route)}
-    <button data-route={t.route} class:active={$route === t.route} style:display={hidden(t.route) ? 'none' : ''}
-      disabled={hidden(t.route)} on:click={() => navigate(t.route)}>
-      <svg class="rts-icon" aria-hidden="true"><use href="#{t.icon}"></use></svg>{t.label}
-    </button>
-  {/each}
-</nav>
+<!-- Rendered into the existing #tab-bar <nav> (its display is toggled on login by _doNavigate). Buttons
+     own their active state + the onboarding gate reactively, so _doNavigate / applyOnboardingGate no
+     longer touch them. -->
+{#each TABS as t (t.route)}
+  <button data-route={t.route} class:active={$route === t.route} style:display={hidden(t.route) ? 'none' : ''}
+    disabled={hidden(t.route)} on:click={() => navigate(t.route)}>
+    <svg class="rts-icon" aria-hidden="true"><use href="#{t.icon}"></use></svg>{t.label}
+  </button>
+{/each}

@@ -106,11 +106,9 @@ register('login', () => {
 });
 
 // ── Tab bar ───────────────────────────────────────────────────────────────────
-el('tab-bar').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-route]');
-  if (!btn) return;
-  navigate(btn.dataset.route);
-});
+// The tab bar is TabBar.svelte now (it owns clicks + the onboarding gate); the vanilla #tab-bar nav
+// stays only as its host. The top-bar buttons below are wired here for the brief moment before
+// AppHeader.svelte replaces #top-bar's content (after which these listeners are on removed elements).
 
 el('bell-btn').addEventListener('click', openNotifDrawer);
 el('account-btn').addEventListener('click', (e) => {

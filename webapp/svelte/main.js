@@ -5,6 +5,7 @@
 // islands onto their host elements. State is shared via the externalized app-state.js.
 import { mount } from 'svelte';
 import AppHeader from './AppHeader.svelte';
+import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';
 import NotifList from './NotifList.svelte';
 import Router from './Router.svelte';
@@ -22,6 +23,13 @@ const topAlertHost = document.getElementById('top-alert');
 if (topAlertHost) {
   topAlertHost.replaceChildren();
   mount(TopAlert, { target: topAlertHost });
+}
+
+// Bottom tab bar buttons (into the existing #tab-bar nav, whose display is toggled by _doNavigate).
+const tabBarHost = document.getElementById('tab-bar');
+if (tabBarHost) {
+  tabBarHost.replaceChildren();
+  mount(TabBar, { target: tabBarHost });
 }
 
 // Notifications list island (the drawer open/close stays vanilla for now).

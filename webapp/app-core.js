@@ -425,9 +425,6 @@ function _doNavigate(route, params) {
   const topBar = el('top-bar');
   if (topBar) topBar.style.display = route === 'login' ? 'none' : 'flex';
   updateHeaderControls();
-  el('tab-bar').querySelectorAll('button').forEach(b => {
-    b.classList.toggle('active', b.dataset.route === route);
-  });
   applyOnboardingGate();
 }
 
@@ -617,33 +614,9 @@ function isOnboardingObjective(objective = S.missionObjective) {
 }
 
 function applyOnboardingGate() {
-  const step = onboardingStep();
-  const active = !!step;
-
-  // Rankings is hidden and disabled during scripted onboarding; close it if open.
-  const rankingsBtn = el('rankings-btn');
-  if (rankingsBtn) {
-    rankingsBtn.style.display = active ? 'none' : '';
-    rankingsBtn.disabled = active;
-  }
-  if (active) el('leaderboard-drawer')?.classList.remove('open');
-
-  const bar = el('tab-bar');
-  if (!bar) return;
-  const actionKind = String(S.missionObjective?.action || '').split(':')[0];
-  const allowMap = step === '4/4' || actionKind === 'map';
-  bar.querySelectorAll('button[data-route]').forEach(btn => {
-    const route = btn.dataset.route;
-    let hide = false;
-    if (active) {
-      if (route === 'forge' || route === 'myplanets') hide = true;
-      else if (route === 'map') hide = !allowMap;
-    }
-    btn.style.display = hide ? 'none' : '';
-    // Hidden tabs (Forge / My Planets, and Map until allowed) are also disabled so
-    // they stay inert regardless of onboarding focus state.
-    btn.disabled = hide;
-  });
+  // Tab visibility and the rankings button are now reactive (TabBar.svelte / AppHeader.svelte). The
+  // only remaining imperative bit is closing the (still-vanilla) leaderboard drawer during onboarding.
+  if (onboardingStep()) el('leaderboard-drawer')?.classList.remove('open');
 }
 
 // True when the scripted onboarding must not let the player reach `route` yet.
