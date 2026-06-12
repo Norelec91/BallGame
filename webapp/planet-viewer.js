@@ -544,8 +544,6 @@ window.initPlanetViewer = function(slotEl, {
 
   if (!_registered) { registerView('planet', { frame: planetFrame }); _registered = true; }
   setViewActive('planet', true);
-  // Hide the full-screen CRT overlays while the globe viewer is up so the 3D isn't filtered.
-  document.getElementById('app')?.classList.add('no-crt');
 };
 
 window.updatePlanetViewer = function({
@@ -635,6 +633,6 @@ window.destroyPlanetViewer = function() {
   // The renderer is shared (owned by webgl-stage); never dispose it here.
 };
 
-window.pausePlanetViewer = function() { setViewActive('planet', false); document.getElementById('app')?.classList.remove('no-crt'); };
+window.pausePlanetViewer = function() { setViewActive('planet', false); };
 
 window.resumePlanetViewer = function() { if (_viewer) setViewActive('planet', true); };

@@ -527,16 +527,14 @@ background:#000;
 #app{
 background:radial-gradient(circle at 50% -20%,rgba(51,87,94,.28),transparent 42%),linear-gradient(180deg,#070b10 0%,#030507 100%);background-blend-mode:normal;
 }
-/* CRT scanline/grid overlays sit above everything. On the planet screen (#app.no-crt, toggled by
-   planet-viewer.js while the globe viewer is active) only the cyan grid (::after) is hidden — it tinted
-   the globe blue — while the white scanlines (::before) stay. */
-#app::before{
+/* CRT scanline/grid overlays. Shown ONLY on the galaxy map (#app.crt, toggled by app-map.js); off on
+   every other screen — notably the planet, so the 3D globe isn't filtered/tinted. */
+#app.crt::before{
 content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025)0 1px,transparent 1px 3px),radial-gradient(circle at 50% 50%,transparent 55%,rgba(0,0,0,.40)100%);mix-blend-mode:screen;opacity:.5;
 }
-#app::after{
+#app.crt::after{
 content:"";position:fixed;inset:0;pointer-events:none;z-index:9998;background-image:linear-gradient(rgba(68,208,191,.035)1px,transparent 1px),linear-gradient(90deg,rgba(68,208,191,.028)1px,transparent 1px);background-size:24px 24px;opacity:.45;
 }
-#app.no-crt::after{display:none;}
 .rts-sprite{
 position:absolute;width:0;height:0;overflow:hidden;
 }
