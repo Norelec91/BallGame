@@ -6,7 +6,7 @@
 import { mount } from 'svelte';
 import { register } from '../app-core.js';
 import { mountScreen } from './mount.js';
-import Topbar from './Topbar.svelte';
+import AppHeader from './AppHeader.svelte';
 import TopAlert from './TopAlert.svelte';
 import NotifList from './NotifList.svelte';
 import Forge from './Forge.svelte';
@@ -18,10 +18,12 @@ import Ship from './Ship.svelte';
 import Planet from './Planet.svelte';
 import AttackShip from './AttackShip.svelte';
 
-const topbarHost = document.getElementById('topbar-ship-status');
-if (topbarHost) {
-  topbarHost.replaceChildren();        // drop the static placeholder spans
-  mount(Topbar, { target: topbarHost });
+// Full top bar (ship status + rankings/bell/account menu). Mounts into #top-bar, replacing the static
+// buttons; app-boot's listeners and app-core's updateBell/updateAccountMenu land on removed elements.
+const topBarHost = document.getElementById('top-bar');
+if (topBarHost) {
+  topBarHost.replaceChildren();
+  mount(AppHeader, { target: topBarHost });
 }
 
 // Top alert host: render S.topAlert (set by app-core's showTopAlert) as a Svelte island.

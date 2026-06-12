@@ -244,3 +244,6 @@ onSSEEvent('npc_relationships', (data) => {
   const val = el('npc-rel-val');
   if (val) val.textContent = `${v > 0 ? '+' : ''}${fmtNumber(v)}`;
 });
+
+// Exported so the Svelte TopBar's rankings button can open the (still-vanilla) leaderboard drawer.
+export { openLeaderboardDrawer };
