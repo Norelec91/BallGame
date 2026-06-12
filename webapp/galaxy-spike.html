@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<!--
+  Galaxy perf spike (Step 1, throwaway-or-keep). Standalone page — NOT wired into the SPA and
+  NOT precached by the service worker. Renders the real galaxy graph (or a synthetic one of N
+  nodes) as instanced-style three.js geometry to measure FPS against the current Leaflet map
+  before committing to the engine migration.
+
+  Open it on the same origin as the API while logged in (it reads auth_token from localStorage);
+  if no real data is reachable it falls back to a synthetic galaxy so you can stress arbitrary
+  node counts. Use the "stress" toggle to oscillate the camera and read the worst-case FPS.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Galaxy perf spike</title>
+<style>
+  :root {
+    --bg: #0d1f2d; --accent: #00b4d8; --text-bright: #d0eaf8; --text-muted: #7aaabb;
+    --border: #1e4a68; --panel: #142436;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
+    font: 12px/1.4 Consolas, 'Lucida Console', Monaco, monospace; color: var(--text-bright); }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #hud { position: fixed; top: 8px; left: 8px; padding: 8px 10px; background: rgba(20,36,54,.85);
+    border: 1px solid var(--border); border-radius: 6px; pointer-events: none; white-space: pre; }
+  #hud b { color: var(--accent); }
+  #panel { position: fixed; top: 8px; right: 8px; padding: 8px 10px; background: rgba(20,36,54,.85);
+    border: 1px solid var(--border); border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+  #panel label { color: var(--text-muted); }
+  #panel input { width: 90px; background: #0d1f2d; color: var(--text-bright);
+    border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; font: inherit; }
+  #panel button { background: var(--accent); color: #022; border: 0; border-radius: 4px;
+    padding: 5px 8px; font: inherit; font-weight: bold; cursor: pointer; }
+  #panel .row { display: flex; gap: 6px; align-items: center; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">loading…</div>
+<div id="panel">
+  <div class="row"><label>synthetic nodes</label></div>
+  <div class="row"><input id="count" type="number" value="2000" min="10" step="500" /></div>
+  <button id="gen">Reload synthetic</button>
+  <button id="stress">Stress: off</button>
+  <button id="fit">Fit galaxy</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { computeGraphLayout, computeLayoutBounds, hash01 } from './galaxy-layout.js';
+import { createGalaxyControls } from './galaxy-controls.js';
+
+// Surface any error on-screen — a module that throws during evaluation otherwise leaves the page
+// stuck on "loading…" with the reason only in the console, so mirror it into the HUD.
+function showErr(msg) {
+  const h = document.getElementById('hud');
+  if (h) { h.style.color = '#ff8080'; h.style.maxWidth = '92vw'; h.style.whiteSpace = 'pre-wrap'; h.textContent = 'ERROR\n' + msg; }
+  console.error('[spike]', msg);
+}
+window.addEventListener('error', e => showErr((e.message || e.error) + '\n' + (e.error && e.error.stack || '')));
+window.addEventListener('unhandledrejection', e => showErr('promise rejected: ' + (e.reason && e.reason.message || e.reason)));
+console.log('[spike] module start');
+
+// 12-colour player palette (mirrors PLAYER_COLORS in app-core.js) + neutral white.
+const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6',
+                       '#9b9b9b','#e88a2a','#8b4513','#ff6ea9','#7d4fff','#9acd32'];
+const GAIA = '#ffffff';
+const ownerHex = o => (o > 0 ? PLAYER_COLORS[(o - 1) % 12] : GAIA);
+
+const canvas = document.getElementById('c');
+const hud = document.getElementById('hud');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+renderer.setPixelRatio(DPR);
+renderer.setClearColor(0x0d1f2d, 1);
+
+const scene = new THREE.Scene();
+let W = window.innerWidth, H = window.innerHeight;
+const camera = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -1000, 1000);
+camera.position.z = 10;
+
+// Round dot sprite so Points look like the current map's planet dots.
+const dotTex = (() => {
+  const s = 64, cv = document.createElement('canvas'); cv.width = cv.height = s;
+  const g = cv.getContext('2d'); g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 2, 0, 7); g.fillStyle = '#fff'; g.fill();
+  const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+})();
+
+let nodePoints = null, edgeLines = null;
+let nodes = [];                 // [{id, name, owner, x, y}]
+let fitZoom = 1;
+
+function buildScene(data) {
+  if (nodePoints) { scene.remove(nodePoints); nodePoints.geometry.dispose(); nodePoints.material.dispose(); }
+  if (edgeLines) { scene.remove(edgeLines); edgeLines.geometry.dispose(); edgeLines.material.dispose(); }
+  nodes = data.nodes;
+  const layout = data.layout;
+
+  // Nodes as a single Points cloud (pixel-constant dots, one draw call).
+  const pos = new Float32Array(nodes.length * 3);
+  const col = new Float32Array(nodes.length * 3);
+  const c = new THREE.Color();
+  nodes.forEach((n, i) => {
+    pos[i * 3] = n.x; pos[i * 3 + 1] = n.y; pos[i * 3 + 2] = 0;
+    c.set(ownerHex(n.owner)); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  });
+  const ng = new THREE.BufferGeometry();
+  ng.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  nodePoints = new THREE.Points(ng, new THREE.PointsMaterial({
+    size: 7 * DPR, sizeAttenuation: false, map: dotTex, vertexColors: true,
+    transparent: true, alphaTest: 0.5, depthTest: false,
+  }));
+  scene.add(nodePoints);
+
+  // Edges as one LineSegments (two verts per edge), faint.
+  const ep = new Float32Array(data.edges.length * 6);
+  data.edges.forEach((e, i) => {
+    const a = layout[e.a], b = layout[e.b];
+    if (!a || !b) return;
+    ep[i * 6] = a.x; ep[i * 6 + 1] = a.y; ep[i * 6 + 2] = 0;
+    ep[i * 6 + 3] = b.x; ep[i * 6 + 4] = b.y; ep[i * 6 + 5] = 0;
+  });
+  const eg = new THREE.BufferGeometry();
+  eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+  edgeLines = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.08, depthTest: false,
+  }));
+  scene.add(edgeLines);
+
+  const b = data.bounds || computeLayoutBounds(layout) || { minX: -1, rangeX: 2, minY: -1, rangeY: 2 };
+  fitGalaxy(b);
+  hud.dataset.counts = `${nodes.length} nodes · ${data.edges.length} edges · ${data.source}`;
+}
+
+function fitGalaxy(b) {
+  const cx = b.minX + b.rangeX / 2, cy = b.minY + b.rangeY / 2;
+  fitZoom = Math.min(W / b.rangeX, H / b.rangeY) * 0.9;
+  camera.zoom = fitZoom;
+  camera.position.x = cx; camera.position.y = cy;
+  camera.updateProjectionMatrix();
+}
+
+const controls = createGalaxyControls(camera, canvas, {
+  minZoom: 1e-3, maxZoom: 1e4,
+  onChange: () => {},
+  onTap: (sx, sy) => {
+    // Screen-space pick: nearest node within ~22 CSS px.
+    let best = null, bestD = 22 * 22;
+    for (const n of nodes) {
+      const px = (n.x - camera.position.x) * camera.zoom + W / 2;
+      const py = (camera.position.y - n.y) * camera.zoom + H / 2;
+      const d = (px - sx) ** 2 + (py - sy) ** 2;
+      if (d < bestD) { bestD = d; best = n; }
+    }
+    console.log(best ? `picked #${best.id} "${best.name}" owner=${best.owner}` : 'picked: (none)');
+  },
+});
+
+// ── Data: real galaxy if reachable, else synthetic ───────────────────────────
+async function loadReal() {
+  const token = localStorage.getItem('auth_token');
+  if (!token) throw new Error('no token');
+  const base = window.location.origin + '/api';
+  const h = { Authorization: `Bearer ${token}` };
+  const [planets, conns, nodesR] = await Promise.all([
+    fetch(`${base}/planets/map`, { headers: h }).then(r => r.json()),
+    fetch(`${base}/planets/connections`, { headers: h }).then(r => r.json()),
+    fetch(`${base}/nodes/`, { headers: h }).then(r => r.json()),
+  ]);
+  const allNodes = nodesR.nodes || [];
+  const ids = allNodes.length ? allNodes.map(n => n.id) : (planets.planets || []).map(p => p.node_id);
+  const layout = computeGraphLayout(ids);
+  const ownerByNode = {}, nameByNode = {};
+  for (const p of (planets.planets || [])) { ownerByNode[p.node_id] = p.owner_id || 0; nameByNode[p.node_id] = p.name; }
+  const ns = ids.map(id => ({ id, name: nameByNode[id] || `node ${id}`, owner: ownerByNode[id] || 0,
+    x: layout[id].x, y: layout[id].y }));
+  const edges = (conns.edges || []).map(e => ({ a: e.a_id ?? e.a, b: e.b_id ?? e.b }));
+  return { nodes: ns, edges, layout, bounds: computeLayoutBounds(layout), source: 'real galaxy' };
+}
+
+function makeSynthetic(n) {
+  const ids = Array.from({ length: n }, (_, i) => i + 1);
+  const layout = computeGraphLayout(ids);
+  const ns = ids.map(id => ({ id, name: `node ${id}`,
+    owner: hash01(id) < 0.5 ? 0 : 1 + (id % 12), x: layout[id].x, y: layout[id].y }));
+  const edges = [];
+  for (let i = 2; i <= n; i++) {            // ~2 edges/node: previous id + a random earlier id
+    edges.push({ a: i, b: i - 1 });
+    edges.push({ a: i, b: 1 + Math.floor(hash01(i * 7) * (i - 1)) });
+  }
+  return { nodes: ns, edges, layout, bounds: computeLayoutBounds(layout), source: `synthetic ×${n}` };
+}
+
+document.getElementById('gen').onclick = () => buildScene(makeSynthetic(Math.max(10, +document.getElementById('count').value || 2000)));
+document.getElementById('fit').onclick = () => { const b = computeLayoutBounds(Object.fromEntries(nodes.map(n => [n.id, n]))); if (b) fitGalaxy(b); };
+
+let stress = false;
+document.getElementById('stress').onclick = e => { stress = !stress; e.target.textContent = `Stress: ${stress ? 'on' : 'off'}`; };
+
+// ── Loop + FPS ───────────────────────────────────────────────────────────────
+let last = performance.now(), acc = 0, frames = 0, fps = 0, minFps = 999, t0 = performance.now();
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  camera.left = -W / 2; camera.right = W / 2; camera.top = H / 2; camera.bottom = -H / 2;
+  camera.updateProjectionMatrix();
+  renderer.setSize(W, H, false);
+}
+window.addEventListener('resize', resize);
+
+function tick(now) {
+  const dt = (now - last) / 1000; last = now;
+  controls.update(dt);
+  if (stress) {
+    const t = (now - t0) / 1000;
+    camera.zoom = fitZoom * (1.6 + 1.4 * Math.sin(t * 0.8));
+    camera.position.x += Math.cos(t * 1.3) * 8 / camera.zoom;
+    camera.updateProjectionMatrix();
+  }
+  renderer.render(scene, camera);
+
+  acc += dt; frames++;
+  if (acc >= 0.5) {
+    fps = Math.round(frames / acc); frames = 0; acc = 0;
+    if (now - t0 > 1500) minFps = Math.min(minFps, fps);
+    hud.textContent = `FPS <b>${fps}</b>  (min ${minFps === 999 ? '—' : minFps})\n`
+      + `${hud.dataset.counts || ''}\nzoom ${camera.zoom.toFixed(3)}  scale ${(camera.zoom / fitZoom).toFixed(2)}`;
+    hud.innerHTML = hud.textContent.replace(/FPS (\d+)/, 'FPS <b>$1</b>');
+  }
+  requestAnimationFrame(tick);
+}
+
+resize();
+loadReal().then(buildScene).catch(err => {
+  console.warn('real galaxy unavailable, using synthetic:', err.message);
+  buildScene(makeSynthetic(+document.getElementById('count').value || 2000));
+});
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

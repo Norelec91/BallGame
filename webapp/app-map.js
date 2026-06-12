@@ -10,6 +10,8 @@ import {
   fmtNumber,
   onboardingIsComplete,
 } from './app-core.js';
+// Deterministic galaxy layout — shared leaf module (also used by the three.js scene/spike).
+import { hash01 as _hash01, computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
 
 // Neutral (unclaimed) planets render in white — the neutral "Gaia" color.
 const GAIA_COLOR = '#ffffff';
@@ -726,49 +728,9 @@ function initDmModal() {
   if (modal) modal.onclick = e => { if (e.target === modal) closeDmModal(); };
 }
 
-// The galaxy is a pure graph with no coordinates. The map geometry is a deterministic
-// 2D layout derived only from each node's id (exposed by /nodes): the id maps to a point on a
-// spiral-arm disk (id assigned to one of _GALAXY_ARMS arms winding outward), an evenly-filled
-// round spiral galaxy with no overlaps and the lowest ids (Doronzo) at the center (no clusters).
-// Pure function of id — stable across sessions, mirrors game/galaxy_layout.node_positions exactly.
-
-// Spiral-arm disk layout. MUST match game/galaxy_layout.py + game/constants.py: the server wires
-// each node to its nearest neighbors in space and weighs the edges by the drawn distance on THIS
-// layout, so if these drift the map stops matching the travel graph. This layout mirrors the
-// server's node_positions exactly, with no divergence.
-const _GALAXY_ARMS = 2;            // must equal GALAXY_ARMS
-const _GALAXY_SWIRL = 0.2;         // must equal GALAXY_SWIRL
-const _GALAXY_DISK_SPACING = 60;   // radius coefficient: r = SPACING * sqrt(id)
-const _GALAXY_JITTER = 0.25;       // arm thickness as a fraction of the RADIUS (must equal GALAXY_JITTER)
-
-// Deterministic hash -> [0,1), so jittered positions are stable across sessions without being
-// stored. Pure function of an integer (node id).
-function _hash01(n) {
-  let h = Math.imul((n >>> 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-// Each node id maps to its point on the phyllotaxis disk (+ jitter). A pure function of the id
-// alone, so it never depends on which ids are present. Mirrors game/galaxy_layout.node_positions
-// exactly so drawn distances match the wired edges.
-function computeGraphLayout(nodeIds) {
-  const out = {};
-  if (!nodeIds.length) return out;
-  const armBase = 2 * Math.PI / _GALAXY_ARMS;
-  for (const id of nodeIds) {
-    const a = (id % _GALAXY_ARMS) * armBase + _GALAXY_SWIRL * Math.sqrt(id);
-    const r = _GALAXY_DISK_SPACING * Math.sqrt(id + 0.5);
-    const jx = (_hash01(id * 2 + 1) - 0.5) * _GALAXY_JITTER * r;
-    const jy = (_hash01(id * 2 + 5) - 0.5) * _GALAXY_JITTER * r;
-    const x = Math.cos(a) * r + jx;
-    const y = Math.sin(a) * r + jy;
-    // Identical to game/galaxy_layout.node_positions, so the drawn distances match the
-    // server's wired edges/weights exactly.
-    out[id] = { x, y, z: 0 };
-  }
-  return out;
-}
+// The galaxy layout (computeGraphLayout / _hash01) lives in galaxy-layout.js — a shared leaf
+// module so the Leaflet map, the three.js scene, the perf spike, and a future Vue port all use
+// one copy that mirrors game/galaxy_layout.node_positions exactly.
 
 async function reloadMapData() {
   const [planetsData, edgesData, nodesData] = await Promise.all([
@@ -800,19 +762,8 @@ async function reloadMapData() {
     const layout = computeGraphLayout(nodeIds);
     _map.nodeCoords = layout;
     S.nodeCoords = layout;
-    // Bounds via a single pass — Math.min(...) spreads the whole layout onto the call stack, which
-    // is slow and overflows for a galaxy of thousands of nodes.
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const id in layout) {
-      const v = layout[id];
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
-    }
-    if (minX !== Infinity) {
-      _map.bounds = { minX, rangeX: maxX - minX || 1, minY, rangeY: maxY - minY || 1, minZ: 0, rangeZ: 1 };
-    }
+    const bounds = computeLayoutBounds(layout);
+    if (bounds) _map.bounds = bounds;
     _map.layoutSig = layoutSig;
   }
   const layout = _map.nodeCoords;
