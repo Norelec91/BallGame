@@ -1726,7 +1726,7 @@ display:inline-flex !important;align-items:center !important;justify-content:cen
 display:inline-block !important;width:10px !important;height:10px !important;flex:0 0 10px !important;margin-left:1px !important;vertical-align:middle !important;transform:translateY(0)!important;position:relative;top:0 !important;
 }
 .planet-viewer{
-border:3px solid transparent !important;background:conic-gradient(var(--accent)0 var(--planet-completion-angle,0deg),rgba(68,208,191,.16)0 1turn)border-box !important;box-shadow:0 0 0 6px #101820 !important;
+border:3px solid transparent !important;background:transparent !important;box-shadow:0 0 0 6px #101820 !important;
 }
 .vitals-steps{
 display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px;
