@@ -297,64 +297,20 @@ function alert_(type, msg) {
 }
 
 let _alertTimer = null;
+let _alertKey = 0;
 
+// The top alert is rendered by TopAlert.svelte from S.topAlert (swipe-to-dismiss and the fade live in
+// the component now); showTopAlert just pushes the alert, plays the sound, and schedules auto-dismiss.
 function clearTopAlert() {
-  const box = el('top-alert');
-  if (!box) return;
   if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
-  box.innerHTML = '';
-  box.classList.remove('active', 'fading');
-}
-
-function _fadeOutAlert() {
-  const box = el('top-alert');
-  if (!box || !box.classList.contains('active')) return;
-  if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
-  box.classList.add('fading');
-  setTimeout(() => { if (box.classList.contains('fading')) clearTopAlert(); }, 360);
+  S.topAlert = null;
 }
 
 function showTopAlert(type, msg, opts = {}) {
-  const box = el('top-alert');
-  if (!box) return;
   if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
-  box.classList.remove('fading');
-  box.innerHTML = alert_(type, msg);
-  box.classList.add('active');
+  S.topAlert = { type, msg, key: ++_alertKey };
   if (!opts.silent) playUiSound(type === 'err' ? 'deny' : type === 'ok' ? 'confirm' : 'notification');
-
-  _alertTimer = setTimeout(_fadeOutAlert, TOP_ALERT_DURATION_MS);
-
-  const alertEl = box.querySelector('.alert');
-  if (!alertEl) return;
-  let startX = null, startY = null;
-  alertEl.addEventListener('touchstart', e => {
-    startX = e.touches[0].clientX;
-    startY = e.touches[0].clientY;
-    alertEl.style.transition = 'none';
-  }, { passive: true });
-  alertEl.addEventListener('touchmove', e => {
-    if (startX === null) return;
-    const dx = e.touches[0].clientX - startX;
-    const dy = e.touches[0].clientY - startY;
-    if (Math.abs(dy) > Math.abs(dx)) return;
-    alertEl.style.transform = `translateX(${dx}px)`;
-    alertEl.style.opacity = String(Math.max(0, 1 - Math.abs(dx) / 160));
-  }, { passive: true });
-  alertEl.addEventListener('touchend', e => {
-    if (startX === null) return;
-    const dx = e.changedTouches[0].clientX - startX;
-    alertEl.style.transition = 'transform 0.2s, opacity 0.2s';
-    if (Math.abs(dx) > 72) {
-      alertEl.style.transform = `translateX(${dx > 0 ? 300 : -300}px)`;
-      alertEl.style.opacity = '0';
-      setTimeout(clearTopAlert, 210);
-    } else {
-      alertEl.style.transform = '';
-      alertEl.style.opacity = '';
-    }
-    startX = null;
-  }, { passive: true });
+  _alertTimer = setTimeout(clearTopAlert, TOP_ALERT_DURATION_MS);
 }
 
 function saveAuth(player, token) {

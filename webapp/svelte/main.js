@@ -7,6 +7,7 @@ import { mount } from 'svelte';
 import { register } from '../app-core.js';
 import { mountScreen } from './mount.js';
 import Topbar from './Topbar.svelte';
+import TopAlert from './TopAlert.svelte';
 import Forge from './Forge.svelte';
 import Profile from './Profile.svelte';
 import PlayerProfile from './PlayerProfile.svelte';
@@ -20,6 +21,13 @@ const topbarHost = document.getElementById('topbar-ship-status');
 if (topbarHost) {
   topbarHost.replaceChildren();        // drop the static placeholder spans
   mount(Topbar, { target: topbarHost });
+}
+
+// Top alert host: render S.topAlert (set by app-core's showTopAlert) as a Svelte island.
+const topAlertHost = document.getElementById('top-alert');
+if (topAlertHost) {
+  topAlertHost.replaceChildren();
+  mount(TopAlert, { target: topAlertHost });
 }
 
 // Screens ported to Svelte. _doNavigate() calls the registered fn; mountScreen renders the component
