@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'ballgame-v28';
+const CACHE = 'ballgame-v29';
 
 const STATIC = [
   '/',
@@ -19,8 +19,6 @@ const STATIC = [
   '/app-leaderboard.js',
   '/app-boot.js',
   '/planet-viewer.js',
-  '/vendor/leaflet/leaflet.js',
-  '/vendor/leaflet/leaflet.css',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',
   '/vendor/cloud.png',

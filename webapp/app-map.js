@@ -333,7 +333,7 @@ function updateMapEtaOverlay() {
 // Off by default; the live Leaflet map is unchanged. Turn it on with ?three=1 in the URL (or
 // localStorage three_map=1) and reopen the map; ?three=0 turns it back off.
 function useThreeMap() {
-  try { return localStorage.getItem('three_map') === '1'; } catch (_) { return false; }
+  return true;   // three.js is now the only map; Leaflet is removed (its dead code is pruned separately)
 }
 (function () {
   try {
@@ -1393,7 +1393,9 @@ function mapAnimating() {
 // tracks the drag with NO redraw; it reprojects and repaints only on zoom/move-end (and on explicit
 // redraw() for selection/path/owner/data changes). This is the core performance win over the old
 // full-canvas per-frame redraw.
-const GraphLayer = L.Layer.extend({
+// Dead since the three.js cutover (Leaflet is no longer loaded); guarded so module import doesn't
+// throw without the L global. Pruned with the rest of the Leaflet path.
+const GraphLayer = (typeof L !== 'undefined' && L.Layer) ? L.Layer.extend({
   onAdd(map) {
     this._map = map;
     const canvas = this._canvas = L.DomUtil.create('canvas', '');
@@ -1431,7 +1433,7 @@ const GraphLayer = L.Layer.extend({
     ctx.clearRect(0, 0, size.x, size.y);
     drawStatic(ctx, _map.palette || mapPalette());
   },
-});
+}) : null;
 
 // Public redraw entry: repaints the (screen-space) starfield if the viewport changed, the static
 // graph layer, and the ship overlay. Discrete callers (selection, path load, SSE, reload) use this;
