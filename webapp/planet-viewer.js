@@ -21,6 +21,7 @@ function planetFrame() {
   const asp = rect.height > 0 ? rect.width / rect.height : 1;
   if (Math.abs(v.camera.aspect - asp) > 0.001) { v.camera.aspect = asp; v.camera.updateProjectionMatrix(); }
   if (!setViewportRect(rect)) return;
+  v.renderer.clear(true, true, true);   // clear just this slot box (scissor is on) — only on drawn frames
   v.renderer.render(v.scene, v.camera);
 }
 

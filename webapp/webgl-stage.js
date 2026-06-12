@@ -31,10 +31,7 @@ function _mount() {
   // Fixed, full-viewport, behind the UI, click-through. Stays the FIRST child of #app so the DOM UI
   // (and each screen's own background) paints on top; the canvas itself is transparent where no view
   // draws, so #app's background/scanline shows through unchanged on opaque screens.
-  // will-change/translateZ promotes the canvas to its own GPU compositor layer so the per-frame WebGL
-  // updates don't force the blend-mode CRT overlays (#app::before/::after) above it to re-rasterize
-  // (which flickered over the animated 3D).
-  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;transform:translateZ(0);will-change:transform;';
+  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;';
   const app = document.getElementById('app') || document.body;
   app.insertBefore(_canvas, app.firstChild);
 
@@ -57,11 +54,9 @@ function _resize() {
 
 function _loop() {
   _raf = requestAnimationFrame(_loop);
-  // One transparent clear over the whole framebuffer (scissor disabled), then each active view renders
-  // into its own viewport/scissor box.
-  _renderer.setScissorTest(false);
-  _renderer.clear(true, true, true);
-  _renderer.setScissorTest(true);
+  // No global clear here: each view clears its OWN viewport/scissor box right before it renders, and
+  // only on frames it actually draws. A global per-frame clear would erase a throttled view (e.g. the
+  // half-rate planet) on its skipped frames, making it flicker. clearStage() handles teardown instead.
   let any = false;
   for (const v of _views.values()) {
     if (!v.active) continue;
