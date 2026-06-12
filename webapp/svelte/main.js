@@ -10,6 +10,7 @@ import Topbar from './Topbar.svelte';
 import Forge from './Forge.svelte';
 import Profile from './Profile.svelte';
 import PlayerProfile from './PlayerProfile.svelte';
+import MyPlanets from './MyPlanets.svelte';
 
 const topbarHost = document.getElementById('topbar-ship-status');
 if (topbarHost) {
@@ -22,3 +23,4 @@ if (topbarHost) {
 register('forge', (params) => mountScreen(Forge, params || {}, 'forge'));
 register('profile', (params) => mountScreen(Profile, params || {}, 'profile'));
 register('player-profile', (params) => mountScreen(PlayerProfile, params || {}, 'player-profile'));
+register('myplanets', (params) => mountScreen(MyPlanets, params || {}, 'myplanets'));
