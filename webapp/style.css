@@ -242,7 +242,7 @@ font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:var(--text-mu
 margin-bottom:12px;
 }
 #map-screen{
-position:relative;height:100%;overflow:hidden;background:var(--bg);
+position:relative;height:100%;overflow:hidden;background:transparent;
 }
 /* Two stacked layers: a screen-space starfield backdrop and the transparent WebGL galaxy canvas
    (three.js) on top, which owns gestures and draws nodes/edges/ships; node/ship labels are an HTML

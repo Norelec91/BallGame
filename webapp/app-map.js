@@ -284,8 +284,7 @@ function handleSceneDive(planet, progress) {
 async function renderThreeMap() {
   main().innerHTML = `
     <div id="map-screen">
-      <canvas id="map-starfield" class="map-starfield"></canvas>
-      <canvas id="map-canvas"></canvas>
+      <div id="map-canvas"></div>
       <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
       <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
       <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
@@ -324,8 +323,10 @@ async function renderThreeMap() {
   if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
   if (_sceneRaf) { cancelAnimationFrame(_sceneRaf); _sceneRaf = null; }
 
-  const scene = _scene = createGalaxyScene(el('map-canvas'), {
-    transparent: true,
+  const scene = _scene = createGalaxyScene({
+    inputEl: el('map-canvas'),
+    getRect: () => el('map-screen').getBoundingClientRect(),
+    starColor: cssVar('--text-muted'),
     getState: () => ({
       planets: S.planets, otherNodes: S.otherNodes, edges: S.edges,
       nodeCoords: _map.nodeCoords, bounds: _map.bounds, ownerMap: _map.nodeOwnerMap,
