@@ -35,7 +35,8 @@ function _mount() {
   const app = document.getElementById('app') || document.body;
   app.insertBefore(_canvas, app.firstChild);
 
-  _renderer = new THREE.WebGLRenderer({ canvas: _canvas, antialias: true, alpha: true });
+  // stencil: true is required for the planet's circular clip (planet-viewer.js); r163+ defaults it off.
+  _renderer = new THREE.WebGLRenderer({ canvas: _canvas, antialias: true, alpha: true, stencil: true });
   _renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   _renderer.setClearColor(0x000000, 0);
   _renderer.autoClear = false;          // we clear once per frame across all viewports
