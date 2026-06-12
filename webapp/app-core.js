@@ -25,6 +25,10 @@ import {
   playUiSound, playMusic, stopMusic, startGameMusic,
   updateSoundButton, updateMusicButton, toggleSound, toggleMusic, setAudioHooks,
 } from './audio.js';
+// Static game enums (biosphere types, ship module slots) — leaf module.
+import {
+  BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS, SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
+} from './game-enums.js';
 
 // Wire the leaf modules' app couplings (injected so api.js/sse.js/audio.js stay DOM-free leaves).
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
@@ -55,9 +59,7 @@ function safeSetItem(key, value) {
 }
 
 // ── Game constants ────────────────────────────────────────────────────────────
-const BIO_TYPES = ['grass', 'plant', 'tree', 'herbivore', 'carnivore'];
-const BIO_TYPE_LABELS = { grass: 'Grass', plant: 'Plant', tree: 'Tree', herbivore: 'Herbivore', carnivore: 'Carnivore' };
-const BIO_TYPE_OPTIONS = BIO_TYPES.map(v => ({ value: v, label: BIO_TYPE_LABELS[v] }));
+// BIO_TYPES/LABELS/OPTIONS and SHIP_SLOTS/LABELS/OPTIONS moved to game-enums.js (imported above).
 const FIRST_OBJECTIVE_LOAD_TARGET = 3600;  // matches CLAIM_RED_BALL_COST: load the harvest needed to claim the colony
 const FIRST_OBJECTIVE_CLIMATE_TARGET_LEVEL = 1;
 const FIRST_OBJECTIVE_BIO_TARGET_LEVEL = 1;
@@ -75,11 +77,6 @@ const FIRST_OBJECTIVE_BIO_CHAIN = [
   { type: 'herbivore', attr: 'herbivores', label: 'Herbivore' },
   { type: 'carnivore', attr: 'carnivores', label: 'Carnivore' },
 ];
-const SHIP_SLOTS = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
-const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform: 'Terraform', weapon: 'Weapon', shields: 'Shields', engine: 'Engine', sensors: 'Sensors', cloaking: 'Cloaking' };
-const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
-// The twelve player colors, in fixed player order
-// (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange, 9 Brown, 10 Pink, 11 Violet, 12 Lime).
 // PLAYER_COLORS, noteOwnerColors, playerColor moved to palette.js (imported above).
 
 // Cost/balance constants. The backend (game/constants.py) is the source of truth
