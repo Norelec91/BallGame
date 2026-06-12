@@ -419,13 +419,12 @@ function _doNavigate(route, params) {
   S.navSeq = (S.navSeq || 0) + 1;   // bumps every navigation so the Svelte Router remounts the screen
   S.route = route;
   closeOnboardingViewModalsOutsideRoute(route);
-  const fn = routes[route];
-  if (!fn) { main().innerHTML = `<div class="section">Screen not found: ${route}</div>`; return; }
+  // The Svelte Router (mounted into #main) renders the active screen reactively from S.route/S.navSeq;
+  // _doNavigate no longer calls a registered render fn. The vanilla tab-bar chrome below stays for now.
   el('tab-bar').style.display = route === 'login' ? 'none' : 'flex';
   const topBar = el('top-bar');
   if (topBar) topBar.style.display = route === 'login' ? 'none' : 'flex';
   updateHeaderControls();
-  fn(params ?? undefined);
   el('tab-bar').querySelectorAll('button').forEach(b => {
     b.classList.toggle('active', b.dataset.route === route);
   });

@@ -15,6 +15,6 @@
 
 <header id="top-bar" style:display={chromeHidden ? 'none' : 'flex'}><AppHeader /></header>
 <div id="mission-objective-bar" aria-live="polite"></div>
-<Router />
+<div id="main"><Router /></div>
 <TabBar />
 <div id="top-alert"><TopAlert /></div>

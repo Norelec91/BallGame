@@ -25,12 +25,10 @@
   $: Comp = SCREENS[$route] || null;
 </script>
 
-<div id="main">
-  {#key $navSeq}
-    {#if Comp}
-      <svelte:component this={Comp} {...($navParams || {})} />
-    {:else if $route && $route !== 'login'}
-      <div class="section">Screen not found: {$route}</div>
-    {/if}
-  {/key}
-</div>
+{#key $navSeq}
+  {#if Comp}
+    <svelte:component this={Comp} {...($navParams || {})} />
+  {:else if $route && $route !== 'login'}
+    <div class="section">Screen not found: {$route}</div>
+  {/if}
+{/key}
