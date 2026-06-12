@@ -1049,4 +1049,4 @@ onSSEEvent('chat', (msg) => {
   hist.scrollTop = hist.scrollHeight;
 });
 
-export { moveShipTo, reloadMapData, _map };
+export { moveShipTo, reloadMapData, _map, renderThreeMap };
