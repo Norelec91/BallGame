@@ -33,6 +33,10 @@ tools/build_game_review_pdf.py
 # Archives
 *.zip
 
+# Node / Vite frontend build tooling (the built bundle webapp/svelte-dist/ IS committed)
+node_modules/
+.vite/
+
 # IDE
 .idea/
 .vscode/

@@ -18,8 +18,7 @@
   {
     "imports": {
       "three": "./vendor/three.module.min.js",
-      "three/addons/": "./vendor/",
-      "vue": "./vendor/vue.esm-browser.js"
+      "three/addons/": "./vendor/"
     }
   }
   </script>
@@ -322,8 +321,8 @@
 <script type="module" src="app-forge.js"></script>
 <script type="module" src="app-boot.js"></script>
 <script type="module" src="planet-viewer.js"></script>
-<!-- Incremental Vue port: the topbar ship stats are the first Vue-mounted component. -->
-<script type="module" src="vue-topbar.js"></script>
+<!-- Incremental Svelte port: built islands bundle (Vite). Topbar ship stats is the first island. -->
+<script type="module" src="svelte-dist/ballgame-svelte.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

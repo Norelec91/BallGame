@@ -1,0 +1,15 @@
+{
+  "name": "ballgame-frontend",
+  "private": true,
+  "type": "module",
+  "description": "Vite + Svelte build for the Ball Game webapp (incremental port). Source in webapp/svelte/, built bundle committed to webapp/svelte-dist/ and served statically by FastAPI.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.1.2",
+    "svelte": "^5.56.3",
+    "vite": "^8.0.16"
+  }
+}
