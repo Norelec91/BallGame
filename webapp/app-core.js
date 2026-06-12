@@ -29,6 +29,8 @@ import {
 import {
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS, SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
 } from './game-enums.js';
+// Pure ball-resource helpers — leaf module.
+import { ballColorName, ballQty, ballItemId, ballEtaToAfford } from './ball-utils.js';
 
 // Wire the leaf modules' app couplings (injected so api.js/sse.js/audio.js stay DOM-free leaves).
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
@@ -1215,27 +1217,7 @@ if (document.readyState === 'loading') {
 }
 document.addEventListener('map:rendered', scheduleMissionObjectiveRender);
 
-function ballColorName(color) {
-  const c = color || 'red';
-  return `${c.charAt(0).toUpperCase()}${c.slice(1)}`;
-}
-
-function ballQty(items, color = 'red') {
-  const type = `balls_${color}`;
-  const label = `${color} ball`;
-  return (items || [])
-    .filter(item => item.type === type || String(item.name || '').toLowerCase().includes(label))
-    .reduce((sum, item) => sum + (item.quantity || 0), 0);
-}
-
-function ballItemId(items, color = 'red') {
-  const type = `balls_${color}`;
-  const label = `${color} ball`;
-  const item = (items || []).find(row =>
-    row.type === type || String(row.name || '').toLowerCase().includes(label)
-  );
-  return item?.item_id ?? null;
-}
+// ballColorName, ballQty, ballItemId moved to ball-utils.js (imported above).
 
 function distanceBetweenNodes(a, b) {
   const dx = Number(a?.x || 0) - Number(b?.x || 0);
@@ -1275,14 +1257,7 @@ function firstVoyageDestination(home, planets = S.planets) {
   return target;
 }
 
-function ballEtaToAfford(cost, have, ratePerSec) {
-  if (have >= cost || ratePerSec <= 0) return null;
-  const secs = Math.ceil((cost - have) / ratePerSec);
-  if (secs < 60) return '<1m';
-  if (secs < 3600) return `~${Math.ceil(secs / 60)}m`;
-  if (secs < 86400) return `~${Math.ceil(secs / 3600)}h`;
-  return `~${Math.ceil(secs / 86400)}d`;
-}
+// ballEtaToAfford moved to ball-utils.js (imported above).
 
 // Scripted onboarding: one clear win across four beats — (1) make Homeworld produce
 // more, (2) load balls, (3) reach the private colony target, (4) claim it.
