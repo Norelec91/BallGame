@@ -12,7 +12,12 @@ let _registered = false;
 // slot's live rect via scissor on the shared renderer (no per-screen canvas).
 function planetFrame() {
   const v = _viewer; if (!v) return;
-  const rect = v.slotEl.getBoundingClientRect();
+  // Use the slot's CONTENT box (inside the border ring), not the border-box, so NDC radius 1 lands
+  // exactly on the ring's inner edge — the globe/clouds clip up to the ring regardless of slot size.
+  const br = v.slotEl.getBoundingClientRect();
+  const left = br.left + v.slotEl.clientLeft, top = br.top + v.slotEl.clientTop;
+  const width = v.slotEl.clientWidth, height = v.slotEl.clientHeight;
+  const rect = { left, top, width, height, right: left + width, bottom: top + height };
   v._fc++; if (v._fc % 2 !== 0) return;
   v.controls.update();
   const t = v.clock.getElapsedTime();
@@ -459,9 +464,9 @@ window.initPlanetViewer = function(slotEl, {
   const discScene = new THREE.Scene();
   // Visible dark backdrop, fills out to the slot's progress ring (radius 1).
   discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x05080c, depthWrite: false })));
-  // Invisible stencil mask sized to the ring's inner edge (≈0.96 in NDC for the 4px border on a ~250px
-  // slot), so the globe + clouds clip right up to the ring — touching it, without overlapping it.
-  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(0.96, 64), new THREE.MeshBasicMaterial({
+  // Invisible stencil mask at radius 1: with the content-box viewport (see planetFrame) NDC 1 is the
+  // ring's inner edge, so the globe + clouds clip right up to the ring — touching it, not overlapping.
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({
     depthWrite: false, colorWrite: false,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
   })));
