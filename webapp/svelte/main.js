@@ -7,7 +7,7 @@ import { mount } from 'svelte';
 import AppHeader from './AppHeader.svelte';
 import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';
-import NotifList from './NotifList.svelte';
+import NotificationsDrawer from './NotificationsDrawer.svelte';
 import Router from './Router.svelte';
 
 // Full top bar (ship status + rankings/bell/account menu). Mounts into #top-bar, replacing the static
@@ -32,11 +32,12 @@ if (tabBarHost) {
   mount(TabBar, { target: tabBarHost });
 }
 
-// Notifications list island (the drawer open/close stays vanilla for now).
-const notifListHost = document.getElementById('notif-list');
-if (notifListHost) {
-  notifListHost.replaceChildren();
-  mount(NotifList, { target: notifListHost });
+// Notifications drawer (full): renders backdrop + panel + list, and toggles #notif-drawer's .open
+// class from S.notifOpen (the host is passed in so the component can drive that class).
+const notifDrawerHost = document.getElementById('notif-drawer');
+if (notifDrawerHost) {
+  notifDrawerHost.replaceChildren();
+  mount(NotificationsDrawer, { target: notifDrawerHost, props: { host: notifDrawerHost } });
 }
 
 // Screen Router: renders the active screen into #main from S.route (replaces the register()/_doNavigate

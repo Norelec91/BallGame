@@ -576,9 +576,8 @@ async function loadNotifications() {
 function renderNotifList() {}
 
 function openNotifDrawer() {
+  // NotificationsDrawer.svelte reacts to S.notifOpen (toggles the .open class + renders the list).
   S.notifOpen = true;
-  el('notif-drawer').classList.add('open');
-  renderNotifList();
 }
 
 // Re-apply onboarding gating and objective focus after relevant state changes.
@@ -1130,7 +1129,6 @@ async function refreshMissionObjective() {
 
 function closeNotifDrawer() {
   S.notifOpen = false;
-  el('notif-drawer').classList.remove('open');
 }
 
 async function markAllRead() {
