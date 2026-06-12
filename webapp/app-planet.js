@@ -12,6 +12,7 @@ import {
   ballQty, BALL_COLORS, playUiSound, GAME,
   fmtNumber,
 } from './app-core.js';
+import { projectPlanetNativeBalls } from './projection.js';
 import { moveShipTo } from './app-map.js';
 
 const _planetCanvas = document.createElement('canvas');
@@ -92,8 +93,7 @@ function startPlanetBallTimer(p, balls) {
   const t0 = Date.now();
 
   _planetBallTimer = setInterval(() => {
-    const elapsed = (Date.now() - t0) / 1000;
-    const currentNative = Math.min(capacity, Math.floor(nativeBalls0 + production * elapsed));
+    const currentNative = projectPlanetNativeBalls(nativeBalls0, production, t0, capacity, Date.now());
     _nativePlanetBalls = currentNative;
     const current = currentNative + (S.planetNonNativeBalls || 0);
     _planetBalls = current;

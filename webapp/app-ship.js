@@ -12,6 +12,7 @@ import {
   fmtNumber,
   onboardingIsComplete,
 } from './app-core.js';
+import { shipEnergyRatePerSec, projectShipEnergy } from './projection.js';
 
 
 function _fmt(n) { return fmtNumber(n); }
@@ -53,8 +54,7 @@ function startVitalsTimer(s) {
   if (!s) return;
 
   const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
-  const consumption = moving ? (s.energy_consumption_moving ?? 0) : (s.energy_consumption_idle ?? 0);
-  const netEnergyPerSec = (s.generator_production ?? 0) - consumption;
+  const netEnergyPerSec = shipEnergyRatePerSec(s, moving);
   const energyMax = Math.max(0, s.battery_capacity ?? 0);
 
   const t0 = Date.now();
@@ -64,10 +64,8 @@ function startVitalsTimer(s) {
     const hullCountEl = el('vitals-hull-count');
     if (!hullCountEl) { _stopVitalsTimer(); return; }
 
-    const elapsed = (Date.now() - t0) / 1000;
-
     if (energyMax > 0) {
-      const energy = Math.max(0, Math.min(energyMax, e0 + netEnergyPerSec * elapsed));
+      const energy = projectShipEnergy(e0, netEnergyPerSec, t0, energyMax, Date.now());
       const energyPct = Math.round((energy / energyMax) * 100);
       const energyCountEl  = el('vitals-energy-count');
       const energyMeterEl  = el('vitals-energy-meter');
