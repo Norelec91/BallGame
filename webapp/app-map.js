@@ -345,7 +345,6 @@ async function renderThreeMap() {
 
   drawStarfield();
   scene.redraw();
-  document.getElementById('app')?.classList.add('crt');   // CRT scanline/grid overlay: map only
 
   // Camera: restore the saved scene view, else frame the ship at a readable zoom (fallback: whole galaxy).
   const onboardingPlanet = mapOnboardingPlanet();
@@ -386,7 +385,6 @@ async function renderThreeMap() {
   (function loop() {
     if (!el('map-canvas')) {
       _sceneRaf = null;
-      document.getElementById('app')?.classList.remove('crt');   // left the map → CRT off
       if (onboardingIsComplete() && _scene) S.mapCamera3 = _scene.getCamera();
       if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
       return;
