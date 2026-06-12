@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'ballgame-v41';
+const CACHE = 'ballgame-v42';
 
 const STATIC = [
   '/',
@@ -30,6 +30,9 @@ const STATIC = [
   '/app-leaderboard.js',
   '/app-boot.js',
   '/planet-viewer.js',
+  '/vue-state.js',
+  '/vue-topbar.js',
+  '/vendor/vue.esm-browser.js',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',
   '/vendor/cloud.png',

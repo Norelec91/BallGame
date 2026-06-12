@@ -322,6 +322,8 @@
 <script type="module" src="app-forge.js"></script>
 <script type="module" src="app-boot.js"></script>
 <script type="module" src="planet-viewer.js"></script>
+<!-- Incremental Vue port: the topbar ship stats are the first Vue-mounted component. -->
+<script type="module" src="vue-topbar.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
