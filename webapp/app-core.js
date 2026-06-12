@@ -13,6 +13,10 @@ const API = (() => {
 // Vue.js port). `S` is the reactive state, `RT` holds non-reactive runtime
 // handles (streams, timers, abort, animation), and `subscribe` is the pub/sub shim.
 import { S, RT, subscribe } from './app-state.js';
+// Pure, DOM-free projections of time-accrued state (energy/ball production).
+import { shipEnergyRatePerSec, projectShipEnergy } from './projection.js';
+// Pure formatting/util helpers (leaf module).
+import { fmtNumber, formatLoot, ts, eta, clamp01, sleep, esc, spinner } from './format.js';
 
 // ── Safe storage ────────────────────────────────────────────────────────────────
 // localStorage writes can throw QuotaExceededError when storage is full or blocked
@@ -441,37 +445,7 @@ function shipEtaSecs(ship) {
   return ship.arrival_epoch_seconds - serverNowEpoch();
 }
 
-function fmtNumber(value) {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) ? n.toLocaleString() : String(value ?? '');
-}
-
-function formatLoot(loot) {
-  return loot.length ? loot.map(l => `${l.item_name} ×${fmtNumber(l.quantity)}`).join(', ') : 'nothing';
-}
-
-function ts(epoch) {
-  if (!epoch) return '';
-  const d = new Date(epoch * 1000);
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-function eta(seconds) {
-  if (seconds <= 0) return 'Arrived';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (h > 0) return `${h}h ${m}m ${s}s`;
-  return m > 0 ? `${m}m ${s}s` : `${s}s`;
-}
-
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
-}
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+// fmtNumber, formatLoot, ts, eta, clamp01, sleep moved to format.js (imported above).
 
 async function refreshShipArrival() {
   return refreshShipUntil(ship => !ship || shipVisuallyArrived(ship));
@@ -751,18 +725,7 @@ const GARRISON_HP_PER_LEVEL     = 1000;
 const GARRISON_HP_PER_STABILITY = 0;
 const GARRISON_ATK_DEF_BONUS    = 1;
 
-function esc(str) {
-  if (str == null) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function spinner() {
-  return '<div class="spinner"></div>';
-}
+// esc, spinner moved to format.js (imported above).
 
 function alert_(type, msg) {
   const icons = { err: 'warn', ok: 'ok', info: 'info' };
@@ -966,6 +929,14 @@ function updateTopbarShipStats() {
   }
 }
 
+// Exercise the app-state pub/sub shim ahead of the Vue port: re-render the topbar
+// whenever the ship object is *reassigned* (loadShip, SSE 'ship', logout). Note the
+// Proxy only notifies on top-level assignment, so in-place mutations — `S.ship.energy`
+// (projection timers), `S.ship.stance`, the `S.ship.<travel field>` writes when a
+// voyage launches — do NOT fire this and still call updateTopbarShipStats() directly.
+// Vue's deep reactive() will cover those nested writes; until then they stay manual.
+subscribe('ship', updateTopbarShipStats);
+
 // Live energy projection. Ship energy regenerates/drains continuously server-side, but off the
 // ship screen the topbar only learns the new value from the 30s tick SSE or an explicit reload —
 // so it looks frozen between ticks. We project it client-side from the last authoritative snapshot
@@ -977,8 +948,7 @@ let _energyProjectionTimer = null;
 
 function _shipEnergyRatePerSec(s) {
   const moving = shipVisuallyTraveling(s) && !s.paused_epoch_seconds;
-  const consumption = moving ? (s.energy_consumption_moving ?? 0) : (s.energy_consumption_idle ?? 0);
-  return (s.generator_production ?? 0) - consumption;
+  return shipEnergyRatePerSec(s, moving);
 }
 
 function anchorShipEnergy() {
@@ -999,8 +969,7 @@ function _projectShipEnergy() {
   const s = S.ship;
   const a = _energyAnchor;
   if (!s || !a || s.id !== a.shipId || a.ratePerSec === 0) return;
-  const elapsed = (Date.now() - a.atMs) / 1000;
-  s.energy = Math.round(Math.max(0, Math.min(a.cap, a.base + a.ratePerSec * elapsed)));
+  s.energy = Math.round(projectShipEnergy(a.base, a.ratePerSec, a.atMs, a.cap, Date.now()));
   updateTopbarShipStats();
 }
 
