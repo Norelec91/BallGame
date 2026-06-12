@@ -1,7 +1,7 @@
 'use strict';
 
 /* Pure formatting / util helpers — no DOM, no app state, no imports (a leaf module). Shared by
- * app-core and the rest of the app, and ready to be imported directly by a future Vue port.
+ * app-core and the rest of the app, and imported directly by the Svelte components.
  */
 
 function fmtNumber(value) {

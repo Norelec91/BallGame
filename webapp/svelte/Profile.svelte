@@ -2,7 +2,7 @@
   // Manage Profile screen — ported from app-profile.js. Username (read-only), password change, and
   // the player color picker. Color/password are committed together by Save (nothing saves on a swatch
   // click). Reuses the auth helpers from app-core (external).
-  import { S, api, errorMessage, showTopAlert, saveAuth, PLAYER_COLORS } from '../app-core.js';
+  import { S, api, errorMessage, showTopAlert, saveAuth, PLAYER_COLORS } from './lib/app-core.js';
 
   const username = S.player?.username || 'Player';
   let newPw = '';

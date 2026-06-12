@@ -1,11 +1,12 @@
 <script>
-  // My Planets screen — ported from the myplanets route in app-myplanets.js. Owned-worlds list with a
-  // summary, search, an accordion row (one open at a time), and Move Here / Open actions. The map
-  // overlay panel and the account-menu drawer stay vanilla in app-myplanets.js (this only overrides
-  // the full-screen route).
+  // My Planets screen — owns the full `myplanets` route. Owned-worlds list with a summary, search, an
+  // accordion row (one open at a time), and Move Here / Open actions. (The old imperative app-myplanets.js
+  // — a dead drawer/map-overlay that this component superseded — has been deleted.)
   import { onMount } from 'svelte';
-  import { S, api, errorMessage, navigate, sortPlanets, esc, rtsIcon, ballColorSwatch, fmtNumber } from '../app-core.js';
-  import { moveShipTo } from '../app-map.js';
+  import { S, api, errorMessage, navigate, sortPlanets, fmtNumber } from './lib/app-core.js';
+  import { moveShipTo } from './lib/map-logic.js';
+  import Icon from './ui/Icon.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
 
   let planets = [];
   let loading = true;
@@ -73,7 +74,7 @@
     {#if loading}
       <div class="myplanets-drawer-state">LOADING PLANETS...</div>
     {:else if error}
-      {@html error}
+      <div class="alert alert-err">{error}</div>
     {:else}
       {#if planets.length}
         <div class="myplanets-summary-grid">
@@ -102,15 +103,15 @@
               on:click={(e) => { if (!e.target.closest('button')) toggle(p); }} on:keydown={(e) => onRowKey(e, p)}>
               <div class="myplanets-card-main">
                 <div class="myplanets-planet-name" aria-label={p.name}>
-                  {@html ballColorSwatch(p.ball_color || 'red', 'myplanets-production-ball')}
+                  <BallSwatch color={p.ball_color || 'red'} cls="myplanets-production-ball" />
                   <span class="myplanets-planet-name-text">{p.name}</span>
-                  {#if p.is_capital}<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip">{@html rtsIcon('capital')} Capital</span>{/if}
+                  {#if p.is_capital}<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip"><Icon name="capital" /> Capital</span>{/if}
                   <span class="chip chip-accent myplanets-name-tag">Level {fmtNumber(Number(p.level || 0))}</span>
                 </div>
                 <div class="myplanets-card-badges">
                   {#if canMove(p)}
                     <button class="btn btn-sm myplanets-move-btn" type="button" aria-label="Move ship to {p.name}" title="Move ship here"
-                      on:click={() => move(p)}>{@html rtsIcon('ship')}<span>Move Here</span></button>
+                      on:click={() => move(p)}><Icon name="ship" /><span>Move Here</span></button>
                   {:else}
                     <span class="btn btn-sm myplanets-location-chip {isHere(p) ? 'is-here' : ''}" role="status">{isHere(p) ? 'YOU ARE HERE' : 'No route'}</span>
                   {/if}
@@ -129,11 +130,11 @@
                     <em class="myplanets-positive-meter"><i style="width:{progress(bio, 25)}%"></i></em>
                   </div>
                   <div class="myplanets-stat myplanets-climate-stat">
-                    <span>{@html rtsIcon('atmo')} Atmosphere</span><strong>{fmtNumber(atmo)}</strong>
+                    <span><Icon name="atmo" /> Atmosphere</span><strong>{fmtNumber(atmo)}</strong>
                     <em class="myplanets-climate-meter"><i style="width:{progress(atmo, 100)}%;background:{climateColor(atmo)}"></i></em>
                   </div>
                   <div class="myplanets-stat myplanets-climate-stat">
-                    <span>{@html rtsIcon('temp')} Temperature</span><strong>{fmtNumber(temp)}</strong>
+                    <span><Icon name="temp" /> Temperature</span><strong>{fmtNumber(temp)}</strong>
                     <em class="myplanets-climate-meter"><i style="width:{progress(temp, 100)}%;background:{climateColor(temp)}"></i></em>
                   </div>
                 </div>

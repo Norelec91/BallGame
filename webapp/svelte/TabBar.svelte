@@ -2,9 +2,10 @@
   // Bottom tab bar (replaces the vanilla #tab-bar + its app-boot click listener and the
   // applyOnboardingGate tab visibility). Hidden on login; during scripted onboarding Forge/My Planets
   // are hidden and Space Map is hidden until the map beat / 4/4, mirroring applyOnboardingGate.
-  import { S, navigate, onboardingStep } from '../app-core.js';
+  import { S, navigate, onboardingStep } from './lib/app-core.js';
   import { route } from './stores/route.js';
   import { missionObjective } from './stores/onboarding.js';
+  import { onbFocus } from './actions/onboarding.js';
 
   const TABS = [
     { route: 'ship', label: 'Ship', icon: 'rts-ship' },
@@ -32,7 +33,7 @@
      longer touch them. -->
 {#each TABS as t (t.route)}
   <button data-route={t.route} class:active={$route === t.route} style:display={hidden(t.route) ? 'none' : ''}
-    disabled={hidden(t.route)} on:click={() => navigate(t.route)}>
+    disabled={hidden(t.route)} use:onbFocus={`tab:${t.route}`} on:click={() => navigate(t.route)}>
     <svg class="rts-icon" aria-hidden="true"><use href="#{t.icon}"></use></svg>{t.label}
   </button>
 {/each}

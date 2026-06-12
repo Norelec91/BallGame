@@ -3,7 +3,10 @@
   // player's worlds; for an NPC (negative id: Doronzo, TheConquister, Kio) it shows the current
   // player's standing instead, on a red->green meter that updates live from the npc_relationships SSE.
   import { onMount, onDestroy } from 'svelte';
-  import { S, api, sortPlanets, capitalBadge, row, rtsIcon, esc, fmtNumber, onSSEEvent } from '../app-core.js';
+  import { S, api, sortPlanets, fmtNumber, onSSEEvent } from './lib/app-core.js';
+  import Row from './ui/Row.svelte';
+  import Icon from './ui/Icon.svelte';
+  import CapitalBadge from './ui/CapitalBadge.svelte';
 
   export let player_id = undefined;
   export let username = undefined;
@@ -59,10 +62,10 @@
     <div class="card-title" style="margin-bottom:12px">
       {displayName}{#if isMe} <span class="text-self-sm">(you)</span>{/if}
     </div>
-    {@html row('Planets', fmtNumber(planets.length))}
-    {#if capital}{@html row('Capital', esc(capital.name))}{/if}
-    {#if ascension !== null && ascension !== undefined}{@html row('Ascension', `${rtsIcon('asc')} ${fmtNumber(ascension)}`)}{/if}
-    {#if doronzoCount !== null && doronzoCount !== undefined}{@html row('Doronzo planets', fmtNumber(doronzoCount))}{/if}
+    <Row label="Planets">{fmtNumber(planets.length)}</Row>
+    {#if capital}<Row label="Capital">{capital.name}</Row>{/if}
+    {#if ascension !== null && ascension !== undefined}<Row label="Ascension"><Icon name="asc" /> {fmtNumber(ascension)}</Row>{/if}
+    {#if doronzoCount !== null && doronzoCount !== undefined}<Row label="Doronzo planets">{fmtNumber(doronzoCount)}</Row>{/if}
     {#if rel !== null}
       <div class="row"><span class="label">Relationship</span><span class="value">{relText(rel)}</span></div>
       <div class="bio-health-meter" style="margin-top:6px">
@@ -76,7 +79,7 @@
       <div class="card-title">Planets</div>
       {#each sortedPlanets as p}
         <div class="row">
-          <span class="label">{p.name}{#if p.is_capital} {@html capitalBadge(false)}{/if}</span>
+          <span class="label">{p.name}{#if p.is_capital} <CapitalBadge full={false} />{/if}</span>
           <span class="value text-muted">Level {fmtNumber(p.level || 0)}</span>
         </div>
       {/each}

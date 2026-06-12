@@ -53,4 +53,16 @@ function renderInventoryItemName(name) {
   return `<span>${esc(cleaned || 'Item')}</span>`;
 }
 
-export { ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, renderInventoryItemName };
+// Structured (HTML-free) form of renderInventoryItemName: { label, ballColor } so Svelte components can
+// render the name + swatch declaratively.
+function inventoryItemDisplay(name) {
+  const raw = String(name || '');
+  const color = inventoryItemBallColor(raw);
+  if (color) return { label: INVENTORY_BALL_LABELS[color], ballColor: color };
+  let cleaned = raw;
+  INVENTORY_BALL_EMOJI_COLORS.forEach(([emoji]) => { cleaned = cleaned.split(emoji).join(''); });
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  return { label: cleaned || 'Item', ballColor: null };
+}
+
+export { ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, renderInventoryItemName, inventoryItemDisplay };

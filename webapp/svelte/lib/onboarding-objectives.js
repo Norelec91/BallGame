@@ -251,9 +251,53 @@ function firstObjectiveState(p, shipHere, planetItems = [], shipItems = []) {
   };
 }
 
+// ── Onboarding predicates (pure: read S.missionObjective / S.route + string parsing) ──────────────
+// The scripted onboarding tags its objectives with a `step` like '1/4'..'4/4'; these helpers classify
+// the current objective and map its `action` to a route. Shared by app-core's routing guards and
+// onboarding-flow's beat-modal state machine, so they live in this leaf to keep the graph acyclic.
+function onboardingStep() {
+  const o = S.missionObjective;
+  return (o && typeof o.step === 'string' && o.step.endsWith('/4')) ? o.step : null;
+}
+
+function isOnboardingObjective(objective = S.missionObjective) {
+  return !!(objective && typeof objective.step === 'string' && objective.step.endsWith('/4'));
+}
+
+function onboardingRouteForAction(action) {
+  const kind = String(action || '').split(':')[0];
+  if (kind === 'map') return 'map';
+  if (kind === 'ship') return 'ship';
+  return 'planet';
+}
+
+function onboardingModalRouteForObjective(objective = S.missionObjective) {
+  if (!objective || !isOnboardingObjective(objective)) return null;
+  const [kind] = String(objective.action || '').split(':');
+  if (kind === 'terraform' || kind === 'bio' || kind === 'wait-harvest' || kind === 'claim') {
+    return onboardingRouteForAction(objective.action);
+  }
+  return null;
+}
+
+function onboardingObjectivesMatch(a, b) {
+  return !!(
+    a && b &&
+    a.step === b.step &&
+    a.action === b.action
+  );
+}
+
+function onboardingModalCanOpen(objective = S.missionObjective) {
+  const route = onboardingModalRouteForObjective(objective);
+  return !route || S.route === route;
+}
+
 export {
   firstObjectiveState, setObjectiveHooks,
   FIRST_OBJECTIVE_LOAD_TARGET, FIRST_OBJECTIVE_CLIMATE_TARGET_LEVEL, FIRST_OBJECTIVE_BIO_TARGET_LEVEL,
   FIRST_OBJECTIVE_CLIMATE_RANGES, FIRST_OBJECTIVE_BIO_CHAIN,
   climateAttributeLabel, firstObjectiveClimateAdjustment, firstObjectiveBioBody, firstObjectiveMissingBioStep,
+  onboardingStep, isOnboardingObjective, onboardingRouteForAction,
+  onboardingModalRouteForObjective, onboardingObjectivesMatch, onboardingModalCanOpen,
 };

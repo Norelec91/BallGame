@@ -8,8 +8,8 @@
  *
  * Shape: `createGalaxyScene(canvas, deps)` returns a handle with `redraw()`, `frame(dt)`, `fit()`,
  * `setCamera/getCamera`, `screenToWorld/projectWorld`, `getScale()` and `destroy()`. It owns the
- * renderer/scene/camera/controls; the host (test harness now, app-map.js at cutover) feeds data and
- * receives picks via deps — no app imports here, so it stays portable and Vue-ready.
+ * renderer/scene/camera/controls; the host (Map.svelte) feeds data and receives picks via deps —
+ * no app imports here, so it stays a portable, framework-agnostic island.
  *
  * deps = {
  *   getState():   { planets, otherNodes, edges, nodeCoords, bounds, ownerMap, selected, path }
@@ -24,8 +24,8 @@ import * as THREE from 'three';
 import { createGalaxyControls } from './galaxy-controls.js';
 import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage } from './webgl-stage.js';
 
-// Scale tiers ported from app-map.js (S.mapScale gating). getScale() returns zoom / fitZoom, the
-// same "1.0 == whole-galaxy fit" mirror the old code used, so these thresholds carry over unchanged.
+// Scale tiers for zoom-gating. getScale() returns zoom / fitZoom, where "1.0 == whole-galaxy fit",
+// so these thresholds are independent of pixel size.
 const NODE_PX = 7;               // dot diameter in CSS px — uniform, soft-edged (the spike's look)
 const EDGE_FAINT = 0.08;         // unowned / cross-owner edges (faint base)
 const EDGE_OWNED = 0.45;         // both endpoints same owner — owner-coloured "territory" arcs
@@ -80,7 +80,7 @@ function createGalaxyScene(deps) {
     const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   })();
 
-  // HTML overlay label layer (the Vue-ready text layer): pooled absolutely-positioned divs over the
+  // HTML overlay label layer: pooled absolutely-positioned divs over the
   // canvas, repositioned each frame via projectWorld for culled + zoom-gated nodes/ships/clusters.
   const labelLayer = deps.labelContainer || document.createElement('div');
   if (!deps.labelContainer) {

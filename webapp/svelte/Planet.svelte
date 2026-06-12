@@ -7,14 +7,22 @@
   // planet-canvas.js; the inventory inline menus / combat modals are reused from app-core.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
-    S, api, errorMessage, esc, ownerLabel, ownerName, row, navigate, alert_,
+    S, api, errorMessage, ownerName, navigate,
     loadShip, shipAtPlanet, shipVisuallyTraveling, getShipOrbitPlanet, getShipInventory, getPlanetInventory,
-    renderItemList, wireInventoryItemMenus, syncShipTravelAnimation,
-    openConquerPreviewModal, openConquerResultModal, stanceButtonHtml, wireStanceButton,
-    showTopAlert, BIO_TYPE_LABELS, onSSEEvent, ballColorSwatch, rtsIcon,
+    syncShipTravelAnimation,
+    openConquerPreviewModal, openConquerResultModal,
+    showTopAlert, BIO_TYPE_LABELS, onSSEEvent,
     refreshMissionObjective, refreshCurrentPlayer, ballQty, BALL_COLORS, playUiSound, GAME, fmtNumber,
-  } from '../app-core.js';
-  import { projectPlanetNativeBalls } from '../projection.js';
+  } from './lib/app-core.js';
+  import { projectPlanetNativeBalls } from './lib/projection.js';
+  import { inventoryItemBallColor } from './lib/inventory-format.js';
+  import { onbFocus } from './actions/onboarding.js';
+  import InventoryList from './InventoryList.svelte';
+  import Icon from './ui/Icon.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
+  import Alert from './ui/Alert.svelte';
+  import Row from './ui/Row.svelte';
+  import StanceButton from './ui/StanceButton.svelte';
   // The 3D globe renders on the shared WebGL stage (webgl-stage.js, via planet-viewer.js's window API)
   // into the .planet-viewer slot's rect — no per-screen canvas. The slot is a transparent "hole" in the
   // header card so the stage shows through.
@@ -153,9 +161,14 @@
   let renaming = false;
   let renameValue = '';
   let depositOpen = false;
-  let depositItemsEl;
   let viewerSlot;
   let gateTick = 0;         // per-second tick to re-evaluate energy/presence gates
+
+  // The deposit list can transfer into the ship only while it's in orbit and the hold state is known.
+  // Recompute whenever the deposit refreshes (planetItems) or a tick/transfer fires (gateTick).
+  const depositTransferTarget = () => (shipAtPlanet(S.ship, S.currentPlanet) && S.shipHoldTransferReady !== false && S.currentPlanet)
+    ? S.currentPlanet.id : null;
+  $: depositPlanetId = (planetItems, gateTick, depositTransferTarget());
 
   $: diag = p ? biosphereDiagnostics(p) : null;
   $: claimed = !!p?.owner_id;
@@ -192,16 +205,22 @@
     const capacity = pl.ball_capacity ?? 0;
     const native0 = totalBalls - (S.planetNonNativeBalls || 0);
     const t0 = Date.now();
+    const ballColor = pl.ball_color || 'red';
     _ballTimer = setInterval(() => {
       const currentNative = projectPlanetNativeBalls(native0, production, t0, capacity, Date.now());
-      const ballColor = pl.ball_color || 'red';
-      const invRow = depositItemsEl?.querySelector?.(`[data-ball-color="${ballColor}"]`);
-      if (invRow) {
-        const qtySpan = invRow.querySelector('.item-qty');
-        if (qtySpan) qtySpan.textContent = f(currentNative);
-        invRow.dataset.stackQty = String(currentNative);
-        const cargoSpace = S.shipHoldTransferReady === false ? 0 : Math.max(0, Number(S.ship?.hold ?? 0) - Number(S.shipHoldUsed ?? 0));
-        invRow.dataset.max = String(Math.floor(Math.max(0, Math.min(currentNative, cargoSpace))));
+      // Bump the native ball stack in place so the deposit list (InventoryList) and summary tick up
+      // live while the modal is open; the component recomputes its transfer max from the new quantity.
+      let changed = false;
+      planetItems = planetItems.map(it => {
+        if (inventoryItemBallColor(it.name) === ballColor && Number(it.quantity || 0) !== currentNative) {
+          changed = true;
+          return { ...it, quantity: currentNative };
+        }
+        return it;
+      });
+      if (changed) {
+        S.planetInventoryItems = planetItems;
+        S.planetInventorySummary = { total: planetItems.reduce((s, i) => s + Number(i.quantity || 0), 0) };
       }
     }, 2000);
   }
@@ -246,7 +265,6 @@
   async function afterRender() {
     await tick();
     if (viewerSlot && p) window.initPlanetViewer?.(viewerSlot, viewerParams(p));
-    if (mode === 'enemy' && canAct) { await tick(); wireStanceButton('planet-stance-btn', 'planet-stance-label'); }
     if (isOwner) seedBallTimer(p, planetItems);
     // After an inline deposit/ship transfer, refresh the deposit + ship + mission objective.
     S.onTransferComplete = async () => {
@@ -274,45 +292,38 @@
     const [items] = await Promise.all([getPlanetInventory(S.currentPlanet.id), here ? refreshShipHoldForTransfer() : Promise.resolve()]);
     planetItems = items;
     S.planetInventoryItems = items;
-    if (depositOpen) renderDeposit();
     return items;
   }
+  let depositError = '';
+  let depositLoading = false;
   async function openDeposit() {
     if (!S.currentPlanet?.id) return;
     depositOpen = true;
-    await tick();
-    if (depositItemsEl) depositItemsEl.innerHTML = '<div class="text-muted">Loading deposit...</div>';
-    try { await refreshDeposit(); renderDeposit(); }
-    catch (e) { if (depositItemsEl) depositItemsEl.innerHTML = `<div class="alert alert-err">${esc(errorMessage(e, 'Unable to load deposit'))}</div>`; }
+    depositError = '';
+    depositLoading = true;
+    try { await refreshDeposit(); }
+    catch (e) { depositError = errorMessage(e, 'Unable to load deposit'); }
+    finally { depositLoading = false; }
   }
-  function renderDeposit() {
-    if (!depositItemsEl) return;
-    const canTransfer = shipAtPlanet(S.ship, S.currentPlanet) && S.shipHoldTransferReady !== false;
-    depositItemsEl.innerHTML = renderItemList(planetItems, 'planet', canTransfer ? S.currentPlanet.id : null);
-    wireInventoryItemMenus(depositItemsEl, {
-      destroy: async (instanceId, quantity) => {
-        if (!S.currentPlanet?.id) return;
-        try { await api('POST', `/planets/${S.currentPlanet.id}/destroy-item`, { instance_id: instanceId, quantity }); await refreshDeposit(); }
-        catch (e) { showTopAlert('err', errorMessage(e)); }
-      },
-    });
+  // Destroy handler passed to <InventoryList>; refreshes the deposit after a successful destroy.
+  async function destroyDepositItem(instanceId, quantity) {
+    if (!S.currentPlanet?.id) return;
+    try { await api('POST', `/planets/${S.currentPlanet.id}/destroy-item`, { instance_id: instanceId, quantity }); await refreshDeposit(); }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   function closeDeposit() {
     depositOpen = false;
     if (S.missionObjective) refreshMissionObjective().catch(() => {});
   }
 
-  // ── sensory feedback (level/stability burst) ──
+  // ── sensory feedback (level/stability burst) — declarative: an {#if burst} block in #planet-command.
+  let burst = null;       // { kind, label, key }
+  let _burstTimer = null;
   function sensory(kind, amount = 1) {
     const labelText = kind === 'level' ? 'LEVEL UP' : amount > 1 ? `STABILITY +${f(amount)}` : 'STABILITY UP';
-    const host = document.getElementById('planet-command') || document.getElementById('main');
-    if (host) {
-      const burst = document.createElement('div');
-      burst.className = `planet-sensory-burst planet-sensory-burst-${kind}`;
-      burst.innerHTML = `<span>${esc(labelText)}</span>`;
-      host.appendChild(burst);
-      setTimeout(() => burst.remove(), 1300);
-    }
+    burst = { kind, label: labelText, key: (burst?.key || 0) + 1 };
+    clearTimeout(_burstTimer);
+    _burstTimer = setTimeout(() => { burst = null; }, 1300);
     playUiSound(kind === 'level' ? 'mission' : 'confirm');
     if (navigator?.vibrate) navigator.vibrate(kind === 'level' ? [18, 34, 18] : [14, 22, 14]);
   }
@@ -422,6 +433,7 @@
 
   onDestroy(() => {
     stopBallTimer();
+    clearTimeout(_burstTimer);
     clearInterval(_gateInterval);
     offPlanet && offPlanet();
     offShip && offShip();
@@ -433,11 +445,16 @@
 {#if loading}
   <div class="section text-muted">LOADING PLANET…</div>
 {:else if error}
-  <div class="section">{@html alert_('err', error)}</div>
+  <div class="section"><Alert type="err" msg={error} /></div>
 {:else if mode === 'none' || !p}
   <div class="section text-muted">NO PLANET SELECTED</div>
 {:else}
   <div class="section" id="planet-command">
+    {#if burst}
+      {#key burst.key}
+        <div class="planet-sensory-burst planet-sensory-burst-{burst.kind}"><span>{burst.label}</span></div>
+      {/key}
+    {/if}
     <div style="display:flex;justify-content:center;padding:8px 0 14px">
       <div class="planet-viewer" bind:this={viewerSlot} style={completionStyle(p)} role="img"
         aria-label="Planet completion {completionSteps(p).done} of {completionSteps(p).total} steps"
@@ -450,16 +467,16 @@
             <span class="rename-inline-editor">
               <input class="rename-input" type="text" maxlength="32" bind:value={renameValue} use:focusSelect
                 on:keydown={(e) => { if (e.key === 'Enter') saveRename(); else if (e.key === 'Escape') renaming = false; }}>
-              <button class="btn btn-primary btn-icon rename-control rename-ok" on:click={saveRename}>{@html rtsIcon('ok')}</button>
-              <button class="btn btn-ghost btn-icon rename-control rename-cancel" on:click={() => (renaming = false)}>{@html rtsIcon('close')}</button>
+              <button class="btn btn-primary btn-icon rename-control rename-ok" on:click={saveRename}><Icon name="ok" /></button>
+              <button class="btn btn-ghost btn-icon rename-control rename-cancel" on:click={() => (renaming = false)}><Icon name="close" /></button>
             </span>
           {:else}
             <span id="planet-name-label">{p.name}</span>
-            {#if isOwner}<button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}>{@html rtsIcon('edit')}</button>{/if}
+            {#if isOwner}<button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}><Icon name="edit" /></button>{/if}
           {/if}
         </span>
-        {#if p.is_capital}<span class="chip chip-warn planet-capital-inline">{@html rtsIcon('capital')} Capital</span>{/if}
-        {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered">{@html rtsIcon('shield')} Novice</span>{/if}
+        {#if p.is_capital}<span class="chip chip-warn planet-capital-inline"><Icon name="capital" /> Capital</span>{/if}
+        {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
       </span>
       <span class="chip chip-accent" id="planet-level-chip">Level {f(p.level)}</span>
     </div>
@@ -472,12 +489,12 @@
         </span>
       </div>
     {:else}
-      {@html row('Owner', ownerLabel(p))}
+      <Row label="Owner"><Icon name="planet" cls="icon-muted" /> Unclaimed</Row>
     {/if}
 
     <div class="row"><span class="label">Stability</span><span class="value" id="planet-stability-val">{f(diag.stability)}/5</span></div>
     <div class="row"><span class="label">Ball</span><span class="value planet-header-ball-value" id="planet-output-val">
-      <span class="bio-output-item"><span>{ballOutputName(p.ball_color)}</span>{@html ballColorSwatch(p.ball_color, 'bio-output-ball')}</span>
+      <span class="bio-output-item"><span>{ballOutputName(p.ball_color)}</span><BallSwatch color={p.ball_color} cls="bio-output-ball" /></span>
     </span></div>
     {#if claimed}
       <div class="row"><span class="label">Production</span><span class="value" id="planet-production-val">{f(diag.production)} {diag.production === 1 ? 'ball' : 'balls'}/second</span></div>
@@ -485,9 +502,9 @@
 
     {#if isOwner}
       <div class="planet-owner-stockpile">
-        <button type="button" class="vitals-step vitals-hold-card planet-hold-card is-{depositTone}" id="planet-hold-card" aria-haspopup="dialog" aria-label="Manage deposit" on:click={openDeposit}>
+        <button type="button" class="vitals-step vitals-hold-card planet-hold-card is-{depositTone}" id="planet-hold-card" aria-haspopup="dialog" aria-label="Manage deposit" use:onbFocus={'deposit'} on:click={openDeposit}>
           <div class="hold-card-shell"><div class="hold-card-main">
-            <div class="bio-health-top"><span>{@html rtsIcon('unload')} Deposit</span></div>
+            <div class="bio-health-top"><span><Icon name="unload" /> Deposit</span></div>
             <div class="bio-health-count{depositSummary.total > depositCapacity ? ' hold-over' : ''}">{f(depositSummary.total)} / {f(depositCapacity)} units</div>
             <div class="bio-health-meter"><span style="width:{depositPct}%"></span></div>
           </div></div>
@@ -503,12 +520,12 @@
         <label for="claim-name">Planet name</label>
         <input type="text" id="claim-name" maxlength="32" bind:value={claimName}>
       </div>
-      <button class="btn btn-primary btn-full" id="claim-btn" on:click={doClaim}>
+      <button class="btn btn-primary btn-full" id="claim-btn" use:onbFocus={'claim'} on:click={doClaim}>
         Claim
         {#if claimHaveRed >= claimCost}
-          <span class="action-cost">({f(claimCost)} {@html ballColorSwatch('red', 'cost-ball')})</span>
+          <span class="action-cost">({f(claimCost)} <BallSwatch color="red" cls="cost-ball" />)</span>
         {:else}
-          <span class="action-cost cost-load">(LOAD {f(claimCost - claimHaveRed)} {@html ballColorSwatch('red', 'cost-ball')})</span>
+          <span class="action-cost cost-load">(LOAD {f(claimCost - claimHaveRed)} <BallSwatch color="red" cls="cost-ball" />)</span>
         {/if}
       </button>
     </div>
@@ -518,8 +535,8 @@
     <div class="section">
       <div class="card-title secondary-title">CONQUER</div>
       <div class="text-muted" style="margin-bottom:8px">{p.is_capital ? 'Enemy capitals cannot be conquered' : ''}</div>
-      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" disabled={p.is_capital} on:click={doConquer}>{@html rtsIcon('attack')} Conquer</button>
-      <div>{@html stanceButtonHtml('planet-stance-btn', 'planet-stance-label')}</div>
+      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" disabled={p.is_capital} on:click={doConquer}><Icon name="attack" /> Conquer</button>
+      <div><StanceButton /></div>
     </div>
   {/if}
 
@@ -540,9 +557,10 @@
                   <div class="terraform-preview-row" data-terraform-row={attr}>
                     {#each terraformRows[attr] as tp}
                       <button class="btn btn-ghost btn-sm terraform-btn terraform-preview-btn terraform-preview-{tp.tone}"
-                        title={tp.title} aria-label={tp.title} disabled={tp.disabled} on:click={() => doTerraform(tp.attribute, tp.increase)}>
+                        title={tp.title} aria-label={tp.title} disabled={tp.disabled}
+                        use:onbFocus={`terraform:${tp.attribute}:${tp.increase ? '1' : '0'}`} on:click={() => doTerraform(tp.attribute, tp.increase)}>
                         <span class="terraform-btn-sign">{tp.sign}</span>
-                        <span class="terraform-btn-energy">({f(GAME.TERRAFORM_ENERGY_COST)} {@html rtsIcon('battery')})</span>
+                        <span class="terraform-btn-energy">({f(GAME.TERRAFORM_ENERGY_COST)} <Icon name="battery" />)</span>
                       </button>
                     {/each}
                   </div>
@@ -553,15 +571,16 @@
             {#each bioSteps as bs (bs.step.type)}
               <div class="bio-health-step is-{bs.tone}{bs.recommended ? ' is-recommended' : ''}">
                 <div class="bio-health-top"><span>
-                  <span class="planet-stat-label">{@html rtsIcon(bs.step.icon, 'planet-stat-icon')}<span class="planet-stat-label-text">{bs.step.label}</span></span>
+                  <span class="planet-stat-label"><Icon name={bs.step.icon} cls="planet-stat-icon" /><span class="planet-stat-label-text">{bs.step.label}</span></span>
                 </span></div>
                 <div class="bio-health-count">{bs.count}/{_BIO_SPECIES_MAX}</div>
                 <div class="bio-health-meter"><span style="width:{bs.fill}%"></span></div>
                 {#if !bs.action.hidden}
                   <button type="button" class="btn btn-ghost btn-sm bio-add-btn{bs.action.recommended ? ' is-recommended' : ''}"
-                    title={bs.action.title} aria-label={bs.action.title} disabled={bs.action.disabled} on:click={() => doBuyBio(bs.step.type)}>
+                    title={bs.action.title} aria-label={bs.action.title} disabled={bs.action.disabled}
+                    use:onbFocus={`bio:${bs.step.type}`} on:click={() => doBuyBio(bs.step.type)}>
                     <span>{bs.action.label}</span>
-                    <strong>({f(GAME.BIO_ENERGY_COST)} {@html rtsIcon('battery')})</strong>
+                    <strong>({f(GAME.BIO_ENERGY_COST)} <Icon name="battery" />)</strong>
                   </button>
                 {/if}
               </div>
@@ -579,9 +598,17 @@
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
           <div class="rts-modal-title"><span class="rts-modal-title-text">DEPOSIT</span></div>
-          <button type="button" class="btn btn-ghost btn-icon rts-modal-close planet-hold-close-control" aria-label="Close" on:click={closeDeposit}>{@html rtsIcon('close')}</button>
+          <button type="button" class="btn btn-ghost btn-icon rts-modal-close planet-hold-close-control" aria-label="Close" on:click={closeDeposit}><Icon name="close" /></button>
         </div>
-        <div class="rts-modal-body planet-hold-modal-body" bind:this={depositItemsEl}></div>
+        <div class="rts-modal-body planet-hold-modal-body">
+          {#if depositLoading}
+            <div class="text-muted">Loading deposit...</div>
+          {:else if depositError}
+            <div class="alert alert-err">{depositError}</div>
+          {:else}
+            <InventoryList items={planetItems} source="planet" planetId={depositPlanetId} handlers={{ destroy: destroyDepositItem }} />
+          {/if}
+        </div>
         <div class="rts-modal-compose">
           <div class="rts-modal-status" aria-live="polite">{f(depositSummary.total)} units</div>
         </div>

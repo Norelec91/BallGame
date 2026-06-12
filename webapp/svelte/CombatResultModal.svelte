@@ -1,7 +1,8 @@
 <script>
   // Combat result modal, rendered from S.combatResult (set by app-core's openCombatResultModal).
   import { sStore } from './store.js';
-  import { S, rtsIcon, fmtNumber } from '../app-core.js';
+  import { S, fmtNumber } from './lib/app-core.js';
+  import Icon from './ui/Icon.svelte';
 
   const cr = sStore('combatResult');
   function close() { S.combatResult = null; }
@@ -16,7 +17,7 @@
     <div class="rts-modal-box">
       <div class="rts-modal-header">
         <div class="rts-modal-title"><span class="rts-modal-title-text">{$cr.title}</span></div>
-        <button class="btn btn-ghost btn-icon rts-modal-close combat-result-close" type="button" aria-label="Close" on:click={close}>{@html rtsIcon('close')}</button>
+        <button class="btn btn-ghost btn-icon rts-modal-close combat-result-close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
       </div>
       <div class="rts-modal-body">
         <div class="attack-preview-panel">

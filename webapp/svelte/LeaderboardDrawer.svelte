@@ -4,9 +4,9 @@
   // live from SSE. Replaces app-leaderboard.js's drawer (loadLeaderboard/renderLeaderboardList/…).
   import { onDestroy } from 'svelte';
   import { sStore } from './store.js';
-  import { S, api, navigate, onSSEEvent, rtsIcon, fmtNumber, errorMessage } from '../app-core.js';
+  import { S, api, navigate, onSSEEvent, fmtNumber, errorMessage } from './lib/app-core.js';
+  import Icon from './ui/Icon.svelte';
 
-  export let host = null;
   const leaderboardOpen = sStore('leaderboardOpen');
   const player = sStore('player');
 
@@ -18,7 +18,6 @@
   let loaded = false, loading = false, error = '';
   let query = '';
 
-  $: if (host) host.classList.toggle('open', !!$leaderboardOpen);
   // Fetch when the drawer opens (once); re-fetch each open so it stays fresh.
   $: if ($leaderboardOpen && !loading) load();
 
@@ -53,12 +52,13 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+<div id="leaderboard-drawer" class:open={$leaderboardOpen}>
 <div id="leaderboard-backdrop" on:click={close}></div>
 <div id="leaderboard-panel">
   <div id="leaderboard-header" class="drawer-header">
     <h3>Rankings</h3>
     <div class="drawer-header-actions">
-      <button class="btn btn-ghost btn-icon drawer-close" aria-label="Close" on:click={close}>{@html rtsIcon('close')}</button>
+      <button class="btn btn-ghost btn-icon drawer-close" aria-label="Close" on:click={close}><Icon name="close" /></button>
     </div>
   </div>
   <div id="leaderboard-body">
@@ -74,7 +74,7 @@
           <div class="leaderboard-doronzo-label">Last Doronzo conquest</div>
           <button class="leaderboard-doronzo-last" type="button"
             on:click={() => openProfile({ player_id: doronzo.last_conqueror_id, username: doronzo.last_conqueror_username || 'Unknown' })}>
-            {@html rtsIcon('flag')} {doronzo.last_conqueror_username || 'Unknown'}
+            <Icon name="flag" /> {doronzo.last_conqueror_username || 'Unknown'}
           </button>
         {/if}
       </div>
@@ -88,17 +88,18 @@
           <div class="leaderboard-head inventory-head"><span>Rank</span><span>Player</span><span>Asc</span><span>Doronzo</span></div>
           {#each visible as e, i (e.player_id)}
             <div class="leaderboard-row">
-              <span class="leaderboard-rank">{#if i < 3}{@html rtsIcon('medal')} {fmtNumber(i + 1)}{:else}#{fmtNumber(i + 1)}{/if}</span>
+              <span class="leaderboard-rank">{#if i < 3}<Icon name="medal" /> {fmtNumber(i + 1)}{:else}#{fmtNumber(i + 1)}{/if}</span>
               <span class="leaderboard-player">
                 <button class="leaderboard-player-name {$player && e.player_id === $player.id ? 'text-self' : ''}" type="button"
                   aria-label="Open {e.username} profile" on:click={() => openProfile(e)}>{e.username}</button>
               </span>
-              <span class="leaderboard-ascension">{@html rtsIcon('asc')} {fmtNumber(e.ascension ?? 0)}</span>
-              <span class="leaderboard-doronzo">{@html rtsIcon('planet')} {fmtNumber(e.doronzo_planets_conquered ?? 0)}</span>
+              <span class="leaderboard-ascension"><Icon name="asc" /> {fmtNumber(e.ascension ?? 0)}</span>
+              <span class="leaderboard-doronzo"><Icon name="planet" /> {fmtNumber(e.doronzo_planets_conquered ?? 0)}</span>
             </div>
           {/each}
         </div>
       {/if}
     {/if}
   </div>
+</div>
 </div>

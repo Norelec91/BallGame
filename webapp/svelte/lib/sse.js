@@ -22,8 +22,6 @@ function onSSEEvent(event, fn) {
 
 // Injected by app-core (setSseHooks): the imperative app reactions the handlers trigger.
 const _hooks = {
-  updateBell: () => {},
-  renderNotifList: () => {},
   playUiSound: () => {},
   showTopAlert: () => {},
   refreshMissionObjective: () => Promise.resolve(),
@@ -42,16 +40,14 @@ function startSSE() {
   // Unnamed events: initial unread_count on connect
   src.onmessage = (e) => {
     const data = JSON.parse(e.data);
-    if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; _hooks.updateBell(); }
+    if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; }  // AppHeader bell reacts to S.unreadCount
   };
   // Named event: notification
   src.addEventListener('notification', (e) => {
     const data = JSON.parse(e.data);
     if (Array.isArray(data)) {
       S.notifications = [...data, ...S.notifications];   // reassign so the store/NotifList re-renders
-      S.unreadCount += data.filter(n => !n.read).length;
-      _hooks.updateBell();
-      if (S.notifOpen) _hooks.renderNotifList();
+      S.unreadCount += data.filter(n => !n.read).length;  // AppHeader bell reacts to S.unreadCount
       if (data.some(n => !n.silent)) _hooks.playUiSound('notification');
       data.filter(n => !n.silent).forEach(n => _hooks.showTopAlert('info', n.text, { silent: true }));
     }

@@ -1,31 +1,16 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v85';
+const CACHE = 'ballgame-v99';
 
 const STATIC = [
   '/',
   '/style.css',
-  '/app-state.js',
-  '/projection.js',
-  '/format.js',
-  '/game-time.js',
-  '/api.js',
-  '/sse.js',
-  '/palette.js',
-  '/audio.js',
-  '/game-enums.js',
-  '/ball-utils.js',
-  '/inventory-format.js',
-  '/stance.js',
-  '/onboarding-objectives.js',
+  // The whole non-3D app is bundled into ballgame-svelte.js now; only the loose three.js/map cluster
+  // is precached as separate modules.
   '/galaxy-layout.js',
   '/galaxy-controls.js',
   '/galaxy-scene.js',
   '/webgl-stage.js',
-  '/app-core.js',
-  '/app-map.js',
-  '/app-myplanets.js',
-  '/app-boot.js',
   '/planet-viewer.js',
   '/svelte-dist/ballgame-svelte.js',
   '/vendor/three.module.min.js',

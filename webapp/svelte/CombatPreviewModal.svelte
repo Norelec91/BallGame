@@ -3,7 +3,8 @@
   // openCombatPreviewModal, which keeps the Monte-Carlo math). Confirm runs the caller's onConfirm
   // (passed the confirm button for withBtn) then closes; errors surface as a top alert.
   import { sStore } from './store.js';
-  import { S, rtsIcon, showTopAlert, errorMessage } from '../app-core.js';
+  import { S, showTopAlert, errorMessage } from './lib/app-core.js';
+  import Icon from './ui/Icon.svelte';
 
   const cp = sStore('combatPreview');
   let confirmBtnEl;
@@ -25,7 +26,7 @@
     <div class="rts-modal-box">
       <div class="rts-modal-header">
         <div class="rts-modal-title">{$cp.title}</div>
-        <button class="btn btn-ghost btn-icon rts-modal-close attack-preview-cancel" type="button" aria-label="Close" on:click={close}>{@html rtsIcon('close')}</button>
+        <button class="btn btn-ghost btn-icon rts-modal-close attack-preview-cancel" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
       </div>
       <div class="rts-modal-body">
         <div class="attack-preview-panel">

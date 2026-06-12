@@ -6,15 +6,22 @@
   // energy projection runs on a per-component timer (projection.js), as the vanilla vitals timer did.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
-    S, api, errorMessage, el, withBtn, showTopAlert, alert_,
-    loadShip, getShipInventory, getReconShip, renderItemList,
-    shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, esc, row, etaRow,
-    startEtaTimer, GAME, wireInventoryItemMenus, getShipOrbitPlanet, navigate, onSSEEvent,
-    rtsIcon, ballColorSwatch, ballQty,
-    openAttackPreviewModal, openAttackResultModal, stanceButtonHtml, wireStanceButton,
+    S, api, errorMessage, withBtn, showTopAlert,
+    loadShip, getShipInventory, getReconShip,
+    shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta,
+    GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
+    openAttackPreviewModal, openAttackResultModal,
     refreshMissionObjective, fmtNumber, onboardingIsComplete,
-  } from '../app-core.js';
-  import { shipEnergyRatePerSec, projectShipEnergy } from '../projection.js';
+  } from './lib/app-core.js';
+  import { shipEnergyRatePerSec, projectShipEnergy } from './lib/projection.js';
+  import { onbFocus } from './actions/onboarding.js';
+  import InventoryList from './InventoryList.svelte';
+  import Icon from './ui/Icon.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
+  import Alert from './ui/Alert.svelte';
+  import Row from './ui/Row.svelte';
+  import StanceButton from './ui/StanceButton.svelte';
+  import CostLabel from './ui/CostLabel.svelte';
 
   export let inspect = null;   // { shipId, myShipId, ownerName, shipName } when inspecting a foreign ship
 
@@ -72,12 +79,12 @@
     const bluePct = Math.round(blue * (GAME.MODULE_BLUE_OVERCLOCK_PER_BONUS || 0) * 100);
     const rows = [
       { ...modulePrimaryEffect(slot, stats), tone: 'primary' },
-      { labelHtml: `${ballColorSwatch('red', 'cost-ball')} Base`, value: `+${f(item.bonus || 0)}` },
+      { color: 'red', label: 'Base', value: `+${f(item.bonus || 0)}` },
     ];
-    if (yellow > 0) rows.push({ labelHtml: `${ballColorSwatch('yellow', 'cost-ball')} Efficiency`, value: `-${f(yellow)} energy` });
-    if (green > 0) rows.push({ labelHtml: `${ballColorSwatch('green', 'cost-ball')} Amplifier`, value: `+${f(greenPct)}% output` });
-    if (orange > 0) rows.push({ labelHtml: `${ballColorSwatch('orange', 'cost-ball')} Speed`, value: `+${f(orange)} movement` });
-    if (blue > 0) rows.push({ labelHtml: `${ballColorSwatch('blue', 'cost-ball')} Overclock`, value: `+${f(bluePct)}% output, +${f(blue)} strain` });
+    if (yellow > 0) rows.push({ color: 'yellow', label: 'Efficiency', value: `-${f(yellow)} energy` });
+    if (green > 0) rows.push({ color: 'green', label: 'Amplifier', value: `+${f(greenPct)}% output` });
+    if (orange > 0) rows.push({ color: 'orange', label: 'Speed', value: `+${f(orange)} movement` });
+    if (blue > 0) rows.push({ color: 'blue', label: 'Overclock', value: `+${f(bluePct)}% output, +${f(blue)} strain` });
     if (item.exceptional) rows.push({ label: 'Quality', value: 'Exceptional' });
     return rows;
   }
@@ -97,7 +104,6 @@
   let renameValue = '';
   let moduleModal = null;     // { slot, item, stats }
   let holdModalOpen = false;
-  let holdItemsEl;            // bound container for the cargo manifest
 
   $: traveling = s ? shipVisuallyTraveling(s) : false;
   $: vit = s ? vitalsDiag(s, holdUsed) : null;
@@ -156,8 +162,6 @@
     loading = false;
     await tick();
     startVitalsTimer();
-    rewireStance();
-    if (traveling) startEtaTimer(s.final_arrival_epoch_seconds || s.arrival_epoch_seconds);
   }
 
   async function loadInspect() {
@@ -171,14 +175,7 @@
     ownerName = s.owner?.username || inspect.ownerName || inspect.shipName || 'Unknown';
     loading = false;
     await tick();
-    rewireStance();
   }
-
-  function rewireStance() {
-    if (readOnly) wireStanceButton('ship-stance-btn', 'ship-stance-label');
-    else wireStanceButton('own-ship-stance-btn', 'own-ship-stance-label');
-  }
-  $: if (s) rewireStance();   // refresh stance label on every ship snapshot change
 
   // ── actions ──
   async function refreshAfterAction() {
@@ -188,7 +185,7 @@
     computeAux();
     await tick();
     startVitalsTimer();
-    if (holdModalOpen) renderHold();
+    // The hold modal's <InventoryList> reacts to holdItems; no imperative re-render needed.
   }
   async function shipAction(method, path, body) {
     try {
@@ -240,38 +237,32 @@
   function closeModuleModal() { moduleModal = null; }
 
   // ── cargo hold modal ──
+  let holdLoading = false;
+  let holdError = '';
+  // Transfer target for the hold's <InventoryList> (unload into the orbited planet). Recomputes when
+  // the hold refreshes (holdItems) so it tracks orbit changes.
+  $: holdPlanetId = (holdItems, orbitPlanet?.id ?? null);
+  const holdHandlers = {
+    equip: (itemId) => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: itemId }),
+    use: async (itemId) => {
+      try { await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId }); await loadShip(); await refreshAfterAction(); }
+      catch (e) { showTopAlert('err', errorMessage(e)); }
+    },
+    destroy: async (instanceId, quantity) => {
+      try { await api('POST', `/ships/${S.ship.id}/destroy-item`, { instance_id: instanceId, quantity }); await loadShip(); await refreshAfterAction(); }
+      catch (e) { showTopAlert('err', errorMessage(e)); }
+    },
+  };
   async function openHold() {
     if (!S.ship?.id) return;
     holdModalOpen = true;
-    await tick();
-    renderHold(true);
+    holdError = '';
+    holdLoading = true;
+    try { holdItems = await getShipInventory(S.ship.id); computeAux(); }
+    catch (e) { holdError = errorMessage(e, 'Unable to load cargo manifest'); }
+    finally { holdLoading = false; }
   }
   function closeHold() { holdModalOpen = false; }
-  async function renderHold(reload = false) {
-    if (!holdItemsEl) return;
-    if (reload) {
-      holdItemsEl.innerHTML = '<div class="text-muted">Loading cargo manifest...</div>';
-      try {
-        holdItems = await getShipInventory(S.ship.id);
-        computeAux();
-      } catch (e) {
-        holdItemsEl.innerHTML = `<div class="alert alert-err">${esc(errorMessage(e, 'Unable to load cargo manifest'))}</div>`;
-        return;
-      }
-    }
-    holdItemsEl.innerHTML = renderItemList(holdItems, 'ship', S.shipOrbitPlanetId);
-    wireInventoryItemMenus(holdItemsEl, {
-      equip: (itemId) => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: itemId }),
-      use: async (itemId) => {
-        try { await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId }); await loadShip(); await refreshAfterAction(); }
-        catch (e) { showTopAlert('err', errorMessage(e)); }
-      },
-      destroy: async (instanceId, quantity) => {
-        try { await api('POST', `/ships/${S.ship.id}/destroy-item`, { instance_id: instanceId, quantity }); await loadShip(); await refreshAfterAction(); }
-        catch (e) { showTopAlert('err', errorMessage(e)); }
-      },
-    });
-  }
 
   // ── inspect attack ──
   function doInspectAttack() {
@@ -308,7 +299,7 @@
 {#if loading}
   <div class="section text-muted">LOADING SHIP…</div>
 {:else if error}
-  <div class="section">{@html alert_('err', error)}</div>
+  <div class="section"><Alert type="err" msg={error} /></div>
 {:else if !s}
   <div class="section text-muted">NO SHIP FOUND</div>
 {:else}
@@ -322,44 +313,44 @@
           <span class="rename-inline-editor">
             <input class="rename-input" type="text" maxlength="32" bind:value={renameValue} use:focusSelect
               on:keydown={(e) => { if (e.key === 'Enter') saveRename(); else if (e.key === 'Escape') renaming = false; }}>
-            <button class="btn btn-primary btn-icon rename-control rename-ok" on:click={saveRename}>{@html rtsIcon('ok')}</button>
-            <button class="btn btn-ghost btn-icon rename-control rename-cancel" on:click={() => (renaming = false)}>{@html rtsIcon('close')}</button>
+            <button class="btn btn-primary btn-icon rename-control rename-ok" on:click={saveRename}><Icon name="ok" /></button>
+            <button class="btn btn-ghost btn-icon rename-control rename-cancel" on:click={() => (renaming = false)}><Icon name="close" /></button>
           </span>
         {:else}
           <span class="ship-title-name">
             <span id="ship-name-label">{s.name}</span>
-            <button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}>{@html rtsIcon('edit')}</button>
+            <button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}><Icon name="edit" /></button>
           </span>
         {/if}
       </span>
       <span class="chip chip-accent">Level {f(s.level)}</span>
     </div>
-    {@html row('Owner', readOnly ? esc(ownerName || 'Unknown') : S.player.username)}
+    <Row label="Owner">{readOnly ? (ownerName || 'Unknown') : S.player.username}</Row>
     {#if readOnly}
-      {@html row('Status', traveling ? 'In transit' : 'Docked')}
+      <Row label="Status">{traveling ? 'In transit' : 'Docked'}</Row>
     {:else if traveling}
-      {@html row('Destination', destLabel)}{@html etaRow(shipEtaSecs(s))}
+      <Row label="Destination">{destLabel}</Row><Row label="ETA">{(energyNow, eta(shipEtaSecs(s)))}</Row>
     {/if}
 
     <!-- vitals -->
     <div class="vitals-steps">
       <div class="vitals-step is-{vit.hullTone}">
-        <div class="bio-health-top"><span>{@html rtsIcon('ship')} Hull</span></div>
+        <div class="bio-health-top"><span><Icon name="ship" /> Hull</span></div>
         <div class="bio-health-count" id="vitals-hull-count">{f(s.hp)} / {f(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:{vit.hpPct}%"></span></div>
         {#if !readOnly && repairCost > 0}
-          <button class="btn btn-ghost btn-sm repair-action-btn" style="margin-top:6px" on:click={doRepair}>{@html rtsIcon('repair')} {@html costOrLoad(repairCost, shipBalls)}</button>
+          <button class="btn btn-ghost btn-sm repair-action-btn" style="margin-top:6px" on:click={doRepair}><Icon name="repair" /> <CostLabel n={repairCost} have={shipBalls} /></button>
         {/if}
       </div>
       {#if !readOnly}
-        <div class="vitals-step is-{vit.energyTone}" id="ship-energy-card">
-          <div class="bio-health-top"><span>{@html rtsIcon('battery')} Energy</span></div>
+        <div class="vitals-step is-{vit.energyTone}" id="ship-energy-card" use:onbFocus={'ship-energy'}>
+          <div class="bio-health-top"><span><Icon name="battery" /> Energy</span></div>
           <div class="bio-health-count" id="vitals-energy-count">{f(Math.round(energyNow))} / {f(energyMax)}</div>
           <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:{energyPctLive}%"></span></div>
         </div>
         <button type="button" class="vitals-step vitals-hold-card is-{vit.holdTone}" aria-haspopup="dialog" aria-label="Manage cargo hold" on:click={openHold}>
           <div class="hold-card-shell"><div class="hold-card-main">
-            <div class="bio-health-top"><span>{@html rtsIcon('load')} Cargo Hold</span></div>
+            <div class="bio-health-top"><span><Icon name="load" /> Cargo Hold</span></div>
             <div class="bio-health-count{holdUsed > s.hold ? ' hold-over' : ''}">{f(holdUsed)} / {f(s.hold)} units</div>
             <div class="bio-health-meter"><span style="width:{vit.holdPct}%"></span></div>
           </div></div>
@@ -368,18 +359,18 @@
     </div>
 
     {#if !readOnly && s.upgrade_cost != null}
-      <button class="btn btn-ghost btn-full" id="ship-upgrade" on:click={doUpgrade}>{@html rtsIcon('upgrade')} Upgrade {@html costOrLoad(s.upgrade_cost, shipBalls)}</button>
+      <button class="btn btn-ghost btn-full" id="ship-upgrade" on:click={doUpgrade}><Icon name="upgrade" /> Upgrade <CostLabel n={s.upgrade_cost} have={shipBalls} /></button>
     {/if}
     {#if !readOnly}
-      <div>{@html stanceButtonHtml('own-ship-stance-btn', 'own-ship-stance-label', 'margin-top:8px')}</div>
+      <div><StanceButton style="margin-top:8px" /></div>
     {/if}
   </div>
 
   {#if readOnly}
     <div class="section">
       <div class="card-title secondary-title">ATTACK</div>
-      <button class="btn btn-danger btn-full" type="button" on:click={doInspectAttack}>{@html rtsIcon('attack')} Attack</button>
-      <div>{@html stanceButtonHtml('ship-stance-btn', 'ship-stance-label')}</div>
+      <button class="btn btn-danger btn-full" type="button" on:click={doInspectAttack}><Icon name="attack" /> Attack</button>
+      <div><StanceButton /></div>
     </div>
   {/if}
 
@@ -389,7 +380,7 @@
       {#each modules as m (m.slot)}
         {#if !m.item}
           <div class="module-card module-empty">
-            <div class="module-head"><span class="module-title">{@html rtsIcon(moduleIcon(m.slot))} <span class="module-slot">{m.label}</span></span></div>
+            <div class="module-head"><span class="module-title"><Icon name={moduleIcon(m.slot)} /> <span class="module-slot">{m.label}</span></span></div>
             <div class="module-name"><span>Not installed</span></div>
           </div>
         {:else}
@@ -401,7 +392,7 @@
             on:click={(e) => { if (!e.target.closest('button')) openModuleModal(m.slot); }}
             on:keydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openModuleModal(m.slot); } }}>
             <div class="module-head">
-              <span class="module-title">{@html rtsIcon(moduleIcon(m.slot))} <span class="module-slot">{m.label}</span></span>
+              <span class="module-title"><Icon name={moduleIcon(m.slot)} /> <span class="module-slot">{m.label}</span></span>
               {#if (!readOnly && OVERVOLTABLE_SLOTS.has(m.slot)) || !readOnly}
                 <span class="module-badge-actions">
                   {#if !readOnly && OVERVOLTABLE_SLOTS.has(m.slot)}
@@ -409,7 +400,7 @@
                       title="Overvolt: +{ovPct}% output for +{f(ovStrain)}/s energy" on:click|stopPropagation={() => overvolt(m.slot)}>OV</button>
                   {/if}
                   {#if !readOnly}
-                    <button class="btn btn-danger btn-sm btn-icon module-unequip" title="Unequip" on:click|stopPropagation={() => unequip(m.slot)}>{@html rtsIcon('close')}</button>
+                    <button class="btn btn-danger btn-sm btn-icon module-unequip" title="Unequip" on:click|stopPropagation={() => unequip(m.slot)}><Icon name="close" /></button>
                   {/if}
                 </span>
               {/if}
@@ -433,13 +424,13 @@
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
           <div class="rts-modal-title"><span class="rts-modal-title-text">{moduleModal.label}</span></div>
-          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closeModuleModal}>{@html rtsIcon('close')}</button>
+          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closeModuleModal}><Icon name="close" /></button>
         </div>
         <div class="rts-modal-body">
           <div class="attack-preview-panel">
             <div class="attack-preview-target"><div class="module-name"><span>{moduleDisplayName(moduleModal.item)}</span></div></div>
             {#each moduleModal.rows as r}
-              <div class="attack-preview-stat"><span>{@html r.labelHtml || esc(r.label)}</span><strong>{r.value}</strong></div>
+              <div class="attack-preview-stat"><span>{#if r.color}<BallSwatch color={r.color} cls="cost-ball" /> {/if}{r.label}</span><strong>{r.value}</strong></div>
             {/each}
           </div>
         </div>
@@ -454,9 +445,17 @@
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
           <div class="rts-modal-title"><span class="rts-modal-title-text">CARGO HOLD</span></div>
-          <button type="button" class="btn btn-ghost btn-icon rts-modal-close ship-hold-close-control" aria-label="Close" on:click={closeHold}>{@html rtsIcon('close')}</button>
+          <button type="button" class="btn btn-ghost btn-icon rts-modal-close ship-hold-close-control" aria-label="Close" on:click={closeHold}><Icon name="close" /></button>
         </div>
-        <div class="rts-modal-body ship-hold-modal-body" bind:this={holdItemsEl}></div>
+        <div class="rts-modal-body ship-hold-modal-body">
+          {#if holdLoading}
+            <div class="text-muted">Loading cargo manifest...</div>
+          {:else if holdError}
+            <div class="alert alert-err">{holdError}</div>
+          {:else}
+            <InventoryList items={holdItems} source="ship" planetId={holdPlanetId} handlers={holdHandlers} />
+          {/if}
+        </div>
         <div class="rts-modal-compose">
           <div class="rts-modal-status" aria-live="polite">Capacity {f(holdUsed)} / {f(s.hold || 0)} units</div>
         </div>

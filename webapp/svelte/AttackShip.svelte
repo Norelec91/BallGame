@@ -3,9 +3,10 @@
   // enemy ships detected in the current node and runs the shared attack preview/result modals.
   import { onMount } from 'svelte';
   import {
-    S, api, esc, loadShip, withBtn, getDetectedShips, ownerName, rtsIcon, fmtNumber,
+    S, api, esc, loadShip, withBtn, getDetectedShips, ownerName, fmtNumber,
     openAttackPreviewModal, openAttackResultModal,
-  } from '../app-core.js';
+  } from './lib/app-core.js';
+  import Icon from './ui/Icon.svelte';
 
   export let planet = null;
 
@@ -36,12 +37,12 @@
 {:else if !targets.length}
   <div class="section text-muted">No enemy ships in orbit.</div>
 {:else}
-  <div class="section"><div class="card-title">{@html rtsIcon('attack')} Attack ship</div></div>
+  <div class="section"><div class="card-title"><Icon name="attack" /> Attack ship</div></div>
   {#each targets as s (s.id)}
     <div class="card combat-target-card" style="margin:8px 14px">
       <div class="card-title">{s.name}</div>
       <div class="card-sub">HP: {fmtNumber(s.hp)}/{fmtNumber(s.hull)} · Owner: {ownerName(s) || '?'}</div>
-      <button class="btn btn-danger btn-full" on:click={() => attack(s)}>{@html rtsIcon('attack')} Attack</button>
+      <button class="btn btn-danger btn-full" on:click={() => attack(s)}><Icon name="attack" /> Attack</button>
     </div>
   {/each}
 {/if}

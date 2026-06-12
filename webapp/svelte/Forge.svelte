@@ -4,8 +4,10 @@
   import { onMount } from 'svelte';
   import {
     S, api, loadShip, getShipInventory, showTopAlert, withBtn,
-    SHIP_SLOT_OPTIONS, esc, rtsIcon, ballColorSwatch, ballQty, GAME, fmtNumber,
-  } from '../app-core.js';
+    SHIP_SLOT_OPTIONS, ballQty, GAME, fmtNumber,
+  } from './lib/app-core.js';
+  import Icon from './ui/Icon.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
 
   const SLOT_META = {
     generator: { icon: 'generator', hint: 'Energy output' },
@@ -67,18 +69,18 @@
     : attemptingExceptional
     ? { cls: 'forge-exceptional-active', text: `EXCEPTIONAL attempt — ${f(Math.round(GAME.EXCEPTIONAL_CHANCE * 100))}% chance · ${f(100 - Math.round(GAME.EXCEPTIONAL_CHANCE * 100))}% balls lost` }
     : null;
-  $: previewHtml = (() => {
-    if (levels.red <= 0) return { cls: '', html: `Needs at least ${f(redCost(1))} red balls to forge a module.` };
+  // Structured preview (kind drives the declarative markup: plain / strong / muted line).
+  $: preview = (() => {
+    if (levels.red <= 0) return { cls: '', lines: [{ text: `Needs at least ${f(redCost(1))} red balls to forge a module.`, kind: 'plain' }] };
     const bonus = levels.red;
-    const lines = [`Module level +${f(bonus)} · ${f(costs.red)} red${bonus >= GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
+    const texts = [`Module level +${f(bonus)} · ${f(costs.red)} red${bonus >= GAME.MAX_MODULE_BONUS ? ' (max)' : ''}`];
     const yb = levels.yellow > 0 ? colorBonus('yellow', costs.yellow) : 0;
     const gb = levels.green > 0 ? colorBonus('green', costs.green) : 0;
     const eff = effectiveBonus(bonus, gb);
-    if (eff !== bonus) lines.push(`Effective output +${f(eff)}`);
-    if (yb > 0) lines.push(`Base energy cost -${f(yb)} (yellow x${f(yb)})`);
-    if (gb > 0) lines.push(`Amplifier +${f(Math.round(gb * GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS * 100))}% output (green x${f(gb)})`);
-    const html = lines.map((l, i) => (i === 0 ? `<strong>${esc(l)}</strong>` : `<span class="text-muted">${esc(l)}</span>`)).join('<br>');
-    return { cls: 'forge-bonus-ok', html };
+    if (eff !== bonus) texts.push(`Effective output +${f(eff)}`);
+    if (yb > 0) texts.push(`Base energy cost -${f(yb)} (yellow x${f(yb)})`);
+    if (gb > 0) texts.push(`Amplifier +${f(Math.round(gb * GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS * 100))}% output (green x${f(gb)})`);
+    return { cls: 'forge-bonus-ok', lines: texts.map((text, i) => ({ text, kind: i === 0 ? 'strong' : 'muted' })) };
   })();
 
   let crafting = false;
@@ -136,7 +138,7 @@
                 {@const meta = SLOT_META[o.value] || { icon: 'gear', hint: 'Module slot' }}
                 <button type="button" class="forge-slot-choice" class:is-active={slot === o.value}
                   role="radio" aria-checked={slot === o.value} on:click={() => (slot = o.value)}>
-                  <span class="forge-slot-choice-icon">{@html rtsIcon(meta.icon)}</span>
+                  <span class="forge-slot-choice-icon"><Icon name={meta.icon} /></span>
                   <span class="forge-slot-choice-copy">
                     <span class="forge-slot-choice-name">{o.label}</span>
                     <span class="forge-slot-choice-hint">{meta.hint}</span>
@@ -164,7 +166,7 @@
           {#each COLORS as c}
             <div class="forge-ball-row forge-ball-row-{c}">
               <div class="forge-ball-main">
-                <div class="forge-ball-title">{@html ballColorSwatch(c, 'cost-ball')} <strong>{LABELS[c]}</strong> <span>{TITLES[c]}</span></div>
+                <div class="forge-ball-title"><BallSwatch color={c} cls="cost-ball" /> <strong>{LABELS[c]}</strong> <span>{TITLES[c]}</span></div>
                 <div class="forge-ball-rule">{ballRule(c)}</div>
                 <div class="forge-ball-have">Available {f(have[c])}</div>
               </div>
@@ -190,7 +192,7 @@
         </div>
         <div class="forge-total-box {totalClass}">Materials: {f(total)} / {f(GAME.MAX_MODULE_TOTAL_BALLS)} balls</div>
         {#if warn}<div class="forge-exceptional-warn {warn.cls}">{warn.text}</div>{/if}
-        <div class="forge-bonus-preview {previewHtml.cls}">{@html previewHtml.html}</div>
+        <div class="forge-bonus-preview {preview.cls}">{#each preview.lines as l, i}{#if i > 0}<br>{/if}{#if l.kind === 'strong'}<strong>{l.text}</strong>{:else if l.kind === 'muted'}<span class="text-muted">{l.text}</span>{:else}{l.text}{/if}{/each}</div>
       </div>
 
       <button class="btn btn-primary btn-full forge-primary-action" on:click={craft} disabled={crafting}>FORGE MODULE</button>

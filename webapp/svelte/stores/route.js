@@ -3,7 +3,7 @@
 // navigate/navigateBack are reused from app-core (their DOM/register side-effects become inert once the
 // vanilla shell is retired in the cutover).
 import { sStore } from '../store.js';
-import { navigate, navigateBack } from '../../app-core.js';
+import { navigate, navigateBack } from '../lib/app-core.js';
 
 export const route = sStore('route');
 export const navParams = sStore('navParams');

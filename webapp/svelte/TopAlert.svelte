@@ -4,7 +4,8 @@
   // stays pointer-events:none; the alert itself opts back in so it can be swiped.
   import { fly } from 'svelte/transition';
   import { sStore } from './store.js';
-  import { alert_, clearTopAlert } from '../app-core.js';
+  import { clearTopAlert } from './lib/app-core.js';
+  import Alert from './ui/Alert.svelte';
 
   const topAlert = sStore('topAlert');
 
@@ -29,7 +30,7 @@
     <div class="top-alert-wrap" style="pointer-events:auto;touch-action:pan-y;transform:translateX({dx}px);opacity:{Math.max(0, 1 - Math.abs(dx) / 160)};{swiping ? '' : 'transition:transform .2s,opacity .2s;'}"
       in:fly={{ y: -8, duration: 200 }} out:fly={{ y: -8, duration: 350 }}
       on:touchstart|passive={start} on:touchmove|passive={move} on:touchend|passive={end}>
-      {@html alert_($topAlert.type, $topAlert.msg)}
+      <Alert type={$topAlert.type} msg={$topAlert.msg} />
     </div>
   {/key}
 {/if}

@@ -1,9 +1,8 @@
 <script>
-  // Screen router (replaces app-core's register()/_doNavigate render + the mountScreen bridge). Renders
+  // Screen router (replaces app-core's register()/_doNavigate render + the old mount.js bridge). Renders
   // the active screen into #main from the route store; {#key $navSeq} remounts on every navigation so
-  // each screen's onMount/onDestroy fires (matching the old mountScreen always-remount behaviour).
-  // Inert until App.svelte mounts it at the flip. #main is the DOM overlay; the 3D (map galaxy / planet
-  // globe) renders on the WebGL stage behind it.
+  // each screen's onMount/onDestroy fires. Mounted into #main by main.js. #main is the DOM overlay; the
+  // 3D (map galaxy / planet globe) renders on the WebGL stage behind it.
   import { sStore } from './store.js';
   import { route, navParams } from './stores/route.js';
   import Login from './Login.svelte';
@@ -14,13 +13,13 @@
   import Ship from './Ship.svelte';
   import Planet from './Planet.svelte';
   import AttackShip from './AttackShip.svelte';
-  import MapScreen from './MapScreen.svelte';
+  import Map from './Map.svelte';
 
   const navSeq = sStore('navSeq');
 
   const SCREENS = {
     login: Login, forge: Forge, profile: Profile, 'player-profile': PlayerProfile,
-    myplanets: MyPlanets, ship: Ship, planet: Planet, 'attack-ship': AttackShip, map: MapScreen,
+    myplanets: MyPlanets, ship: Ship, planet: Planet, 'attack-ship': AttackShip, map: Map,
   };
   $: Comp = SCREENS[$route] || null;
 </script>

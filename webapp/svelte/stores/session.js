@@ -1,7 +1,7 @@
 // Session store: player/ship bridges + auth actions, reusing app-core's network/auth logic. afterLogin
 // (app-core) loads state, starts SSE, and navigates — the Svelte shell reacts via the route store.
 import { sStore } from '../store.js';
-import { api, saveAuth, afterLogin, logout, refreshCurrentPlayer } from '../../app-core.js';
+import { api, saveAuth, afterLogin, logout, refreshCurrentPlayer } from '../lib/app-core.js';
 
 export const player = sStore('player');
 export const ship = sStore('ship');

@@ -9,8 +9,8 @@
  * game/constants.py): the server wires each node to its nearest neighbors in space and weights
  * the edges by drawn distance on THIS layout, so any divergence breaks the travel graph.
  *
- * Pure functions of node ids — no DOM, no app imports (a leaf module), so the Leaflet map,
- * the three.js scene, the perf spike, and a future Vue port all share one copy.
+ * Pure functions of node ids — no DOM, no app imports (a leaf module), so the three.js scene
+ * and the map controller share one copy.
  */
 
 const GALAXY_ARMS = 2;            // must equal GALAXY_ARMS

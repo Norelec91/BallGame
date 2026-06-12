@@ -6,8 +6,8 @@
  * server-side; between the 30s tick / SSE snapshots the client projects them
  * from the last authoritative anchor so the UI stays live. These functions are
  * DOM-free and side-effect-free — they take primitives plus the current epoch
- * (`now`, ms) and return a value — so today's interval timers can keep calling
- * them and a future Vue port can bind them as `computed`. Callers round/floor
+ * (`now`, ms) and return a value — so the interval timers and Svelte derived
+ * stores can call them freely. Callers round/floor
  * for display; the raw value is returned here. This module imports nothing from
  * the app (it is a leaf), like app-state.js.
  */

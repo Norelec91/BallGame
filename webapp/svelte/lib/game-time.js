@@ -1,7 +1,7 @@
 'use strict';
 
 /* Time and ship travel-animation helpers derived from the shared state. DOM-free and app-logic-free
- * — depends only on app-state (S/RT), so it's a leaf module ready for the Vue port.
+ * — depends only on app-state (S/RT), so it's a leaf module.
  */
 
 import { S, RT } from './app-state.js';

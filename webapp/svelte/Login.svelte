@@ -2,10 +2,12 @@
   // Login / Register screen — ported from the login route in app-boot.js. Reuses the auth flow from
   // app-core (api, saveAuth, afterLogin); the rest of app-boot (boot, tab bar, account menu, sounds)
   // stays vanilla engine. afterLogin navigates away, which unmounts this via the route subscription.
-  import { S, api, errorMessage, saveAuth, afterLogin, alert_, ballColorSwatch } from '../app-core.js';
+  import { S, api, errorMessage, saveAuth, afterLogin } from './lib/app-core.js';
+  import Alert from './ui/Alert.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
 
   let tab = 'login';
-  let alertHtml = '';
+  let alertMsg = '';
   let busy = false;
 
   let username = '';
@@ -18,13 +20,13 @@
   async function doLogin() {
     if (!username.trim() || !password) return;
     busy = true;
-    alertHtml = '';
+    alertMsg = '';
     try {
       const r = await api('POST', '/auth/login', { username: username.trim(), password });
       saveAuth(r.player, r.token);
       await afterLogin();
     } catch (e) {
-      alertHtml = alert_('err', errorMessage(e));
+      alertMsg = errorMessage(e);
     } finally {
       busy = false;
     }
@@ -32,9 +34,9 @@
 
   async function doRegister() {
     if (!regUsername.trim() || !regPassword || !regConfirm || !regPlanet.trim()) return;
-    if (regPassword !== regConfirm) { alertHtml = alert_('err', 'Passwords do not match'); return; }
+    if (regPassword !== regConfirm) { alertMsg = 'Passwords do not match'; return; }
     busy = true;
-    alertHtml = '';
+    alertMsg = '';
     try {
       const r = await api('POST', '/auth/register', {
         username: regUsername.trim(), password: regPassword,
@@ -43,7 +45,7 @@
       saveAuth(r.player, r.token);
       await afterLogin({ showCapital: true });
     } catch (e) {
-      alertHtml = alert_('err', errorMessage(e));
+      alertMsg = errorMessage(e);
     } finally {
       busy = false;
     }
@@ -51,8 +53,8 @@
 </script>
 
 <div id="screen-login">
-  <h2>{@html ballColorSwatch('red', 'login-title-ball')} Ball Game</h2>
-  <div id="login-alert">{@html alertHtml}</div>
+  <h2><BallSwatch color="red" cls="login-title-ball" /> Ball Game</h2>
+  <div id="login-alert">{#if alertMsg}<Alert type="err" msg={alertMsg} />{/if}</div>
   <div id="login-tabs" style="display:flex;gap:8px;margin-bottom:20px">
     <button class="btn {tab === 'login' ? 'btn-primary' : 'btn-ghost'}" style="flex:1" on:click={() => (tab = 'login')}>Login</button>
     <button class="btn {tab === 'register' ? 'btn-primary' : 'btn-ghost'}" style="flex:1" on:click={() => (tab = 'register')}>Register</button>

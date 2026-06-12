@@ -87,7 +87,7 @@ export function setViewActive(name, on) {
 }
 
 // Clear the whole canvas to transparent (e.g. when a view leaves so its last frame doesn't linger
-// behind the next screen). Safe to call from a view driven by its own loop (the galaxy via app-map).
+// behind the next screen). Safe to call from a view driven by its own loop (the galaxy via Map.svelte).
 export function clearStage() {
   _mount();
   _renderer.setScissorTest(false);

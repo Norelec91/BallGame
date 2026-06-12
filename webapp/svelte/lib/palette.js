@@ -1,7 +1,7 @@
 'use strict';
 
 /* Player/owner colour palette: the 12 commander colours and override-aware resolution. Depends only
- * on app-state (S.player), so it's a leaf module ready for the Vue port.
+ * on app-state (S.player), so it's a leaf module.
  */
 
 import { S } from './app-state.js';

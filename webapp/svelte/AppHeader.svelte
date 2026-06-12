@@ -4,14 +4,15 @@
   // no-ops on the removed elements). Owns: ship status (<Topbar/>), rankings, bell+badge, and the
   // account menu (profile / sound / music / logout). Reads state reactively from the shared stores.
   // (Named AppHeader to avoid a case-only filename clash with Topbar.svelte on case-insensitive FS.)
-  import { onMount } from 'svelte';
   import {
     S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, onboardingStep, fmtNumber,
-  } from '../app-core.js';
+  } from './lib/app-core.js';
   import { sStore } from './store.js';
   import { route } from './stores/route.js';
   import { missionObjective } from './stores/onboarding.js';
+  import { clickOutside } from './actions/clickOutside.js';
   import Topbar from './Topbar.svelte';
+  import Icon from './ui/Icon.svelte';
 
   const player = sStore('player');
   const unreadCount = sStore('unreadCount');
@@ -27,31 +28,22 @@
   function openRankings() { accountOpen = false; S.leaderboardOpen = true; }
   function openBell() { accountOpen = false; openNotifDrawer(); }
   function goProfile() { accountOpen = false; navigate('profile'); }
-
-  // Close the account dropdown when clicking outside it.
-  function onDocPointer(e) {
-    if (accountOpen && !e.target.closest('#account-menu')) accountOpen = false;
-  }
-  onMount(() => {
-    document.addEventListener('pointerdown', onDocPointer, true);
-    return () => document.removeEventListener('pointerdown', onDocPointer, true);
-  });
 </script>
 
 <div class="topbar-brand" id="topbar-ship-status" aria-label="Ship status"><Topbar /></div>
 
 {#if rankingsShown}
   <button id="rankings-btn" title="Rankings" aria-label="Rankings" on:click={openRankings}>
-    <svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-trophy"></use></svg>
+    <Icon name="trophy" cls="icon-warn" />
   </button>
 {/if}
 
 <button id="bell-btn" title="Notifications" class:has-unread={hasUnread} style:display={bellShown ? 'inline-flex' : 'none'} on:click={openBell}>
-  <svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-bell"></use></svg>
+  <Icon name="bell" cls="icon-warn" />
   <span id="bell-count" style:display={hasUnread ? 'block' : 'none'}>{countLabel}</span>
 </button>
 
-<div class="account-menu" id="account-menu" class:open={accountOpen}>
+<div class="account-menu" id="account-menu" class:open={accountOpen} use:clickOutside={() => (accountOpen = false)}>
   <button class="title" id="account-btn" type="button" aria-haspopup="true" aria-expanded={accountOpen}
     disabled={!$player} on:click={() => (accountOpen = !accountOpen)}>{$player?.username || ''}</button>
   <div class="account-dropdown" id="account-dropdown">
