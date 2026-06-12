@@ -534,7 +534,8 @@ function createGalaxyScene(deps) {
     updateDive();
     if (!setViewportRect(r)) return;            // map area off-screen — skip this frame
     renderer.autoClear = false;
-    renderer.clear(true, true, true);           // clear just this scissor box (transparent)
+    renderer.setClearColor(0x000000, 0);        // galaxy stays transparent (the planet view sets it opaque)
+    renderer.clear(true, true, true);           // clear just this scissor box
     renderer.render(starScene, starCam);        // screen-space stars behind the graph
     renderer.render(scene, camera);
   }
