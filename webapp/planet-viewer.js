@@ -21,11 +21,9 @@ function planetFrame() {
   const asp = rect.height > 0 ? rect.width / rect.height : 1;
   if (Math.abs(v.camera.aspect - asp) > 0.001) { v.camera.aspect = asp; v.camera.updateProjectionMatrix(); }
   if (!setViewportRect(rect)) return;
-  // Opaque dark backdrop for the globe: autoClear is off (multi-view), so scene.background wouldn't be
-  // painted — set the clear colour explicitly so the transparent DOM slot doesn't reveal #app's teal
-  // glow behind/around the globe (the bluish veil).
-  v.renderer.setClearColor(0x05080c, 1);
-  v.renderer.clear(true, true, true);   // clear just this slot box (scissor is on) — only on drawn frames
+  v.renderer.setClearColor(0x000000, 0);          // transparent: corners outside the round slot stay clear
+  v.renderer.clear(true, true, true);             // clear just this slot box (scissor is on) — drawn frames only
+  v.renderer.render(v.discScene, v.discCam);      // circular dark backdrop (inscribed circle)
   v.renderer.render(v.scene, v.camera);
 }
 
@@ -452,6 +450,12 @@ window.initPlanetViewer = function(slotEl, {
 
   const scene = new THREE.Scene();
 
+  // Circular dark backdrop (screen-space disc): fills the slot's inscribed circle so the globe sits on
+  // dark without the square corners a rectangular scissor clear would leave outside the round slot.
+  const discScene = new THREE.Scene();
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x05080c, depthWrite: false })));
+  const discCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
   camera.position.set(0, 0, 42);
 
@@ -532,7 +536,7 @@ window.initPlanetViewer = function(slotEl, {
 
   const clock = new THREE.Clock(true);
 
-  _viewer = { renderer, controls, scene, camera, slotEl, pUni, pGeo, pMat, lightDir, cloudTex, clock,
+  _viewer = { renderer, controls, scene, camera, slotEl, discScene, discCam, pUni, pGeo, pMat, lightDir, cloudTex, clock,
     atmoPoints: null, atmoTimeRef: null, aUni: null, atmoParticleCount: 0, planetId, hues, _fc: 0 };
 
   if (atmosphere > 5) {
@@ -631,6 +635,7 @@ window.destroyPlanetViewer = function() {
   }
   v.pMat.dispose();
   v.pGeo.dispose();
+  v.discScene?.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
   // The renderer is shared (owned by webgl-stage); never dispose it here.
 };
 
