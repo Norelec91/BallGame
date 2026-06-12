@@ -31,6 +31,8 @@ import {
 } from './game-enums.js';
 // Pure ball-resource helpers — leaf module.
 import { ballColorName, ballQty, ballItemId, ballEtaToAfford } from './ball-utils.js';
+// Inventory / ball display (HTML string builders) — leaf module.
+import { ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, renderInventoryItemName } from './inventory-format.js';
 
 // Wire the leaf modules' app couplings (injected so api.js/sse.js/audio.js stay DOM-free leaves).
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
@@ -119,51 +121,8 @@ async function loadGameConfig() {
   }
 }
 function rtsIcon(name, cls = '') { return `<svg class="rts-icon ${cls}" aria-hidden="true"><use href="#rts-${name}"></use></svg>`; }
-function ballColorSwatch(color, cls = '') {
-  const c = color || 'red';
-  const extra = cls ? ` ${cls}` : '';
-  const label = `${String(c).charAt(0).toUpperCase()}${String(c).slice(1)} ball`;
-  return `<span class="ball-swatch ball-${esc(c)}${extra}" role="img" aria-label="${esc(label)}" title="${esc(label)}"></span>`;
-}
-function ballColorEmoji(color) {
-  return ballColorSwatch(color);
-}
-const INVENTORY_BALL_EMOJI_COLORS = [
-  ['🔴', 'red'],
-  ['🟡', 'yellow'],
-  ['🟠', 'orange'],
-  ['🔵', 'blue'],
-  ['🟢', 'green'],
-  ['🟣', 'purple'],
-];
-const INVENTORY_BALL_LABELS = {
-  red: 'Red Ball',
-  yellow: 'Yellow Ball',
-  orange: 'Orange Ball',
-  blue: 'Blue Ball',
-  green: 'Green Ball',
-  purple: 'Purple Ball',
-};
-export const BALL_COLORS = ['red', 'yellow', 'orange', 'blue', 'green', 'purple'];
-function inventoryItemBallColor(name) {
-  const raw = String(name || '');
-  const found = INVENTORY_BALL_EMOJI_COLORS.find(([emoji]) => raw.includes(emoji));
-  if (found) return found[1];
-  const normalized = raw.toLowerCase().trim();
-  const direct = Object.keys(INVENTORY_BALL_LABELS).find(color => normalized === `${color} ball` || normalized === `${color}ball`);
-  return direct || null;
-}
-function renderInventoryItemName(name) {
-  const raw = String(name || '');
-  const color = inventoryItemBallColor(raw);
-  if (color) {
-    return `<span>${esc(INVENTORY_BALL_LABELS[color])}</span>${ballColorSwatch(color, 'inventory-ball')}`;
-  }
-  let cleaned = raw;
-  INVENTORY_BALL_EMOJI_COLORS.forEach(([emoji]) => { cleaned = cleaned.split(emoji).join(''); });
-  cleaned = cleaned.replace(/\s+/g, ' ').trim();
-  return `<span>${esc(cleaned || 'Item')}</span>`;
-}
+// ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, renderInventoryItemName
+// moved to inventory-format.js (imported above).
 const SHIP_ARRIVAL_POLL_ATTEMPTS = 8;
 const TOP_ALERT_DURATION_MS = 5000;
 
@@ -2929,7 +2888,7 @@ export {
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
   GAME, loadGameConfig, PLAYER_COLORS,
-  rtsIcon, ballColorSwatch, ballColorEmoji, ballQty, ballEtaToAfford,
+  rtsIcon, ballColorSwatch, ballColorEmoji, BALL_COLORS, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
   STANCE_LABELS, stanceButtonHtml, wireStanceButton,
   onboardingIsComplete,
