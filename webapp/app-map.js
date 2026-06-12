@@ -387,6 +387,10 @@ async function renderThreeMap() {
           <span id="map-sensor-count" class="map-sensor-count">${fmtNumber(0)}</span>
         </button>
       </div>
+      <div id="map-sensor-panel" class="map-sensor-panel section is-hidden">
+        <div class="card-title secondary-title">SENSORS</div>
+        <div id="map-sensor-list" class="map-sensor-list"><div class="empty-muted">SCANNING...</div></div>
+      </div>
       <button id="map-recenter-btn" class="map-recenter-btn" type="button" title="Center on ship" aria-label="Center map on your ship">${rtsIcon('crosshair')}</button>
       <div id="map-panel" class="is-empty">
         <div id="map-panel-handle"></div>
@@ -449,6 +453,21 @@ async function renderThreeMap() {
   }
   scene.setInteractive(onboardingIsComplete());
   initMapPanelSwipe();
+  initMapSensors();
+  const recenterBtn = el('map-recenter-btn');
+  if (recenterBtn) recenterBtn.onclick = () => {
+    const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
+    if (n && _scene) _scene.setView(n.x, n.y, 8);
+    else showTopAlert('info', 'No ship to center on.');
+  };
+  if (_map.pickerOutsideHandler) document.removeEventListener('pointerdown', _map.pickerOutsideHandler, true);
+  _map.pickerOutsideHandler = e => {
+    const picker = el('map-selection-picker');
+    if (!picker || picker.classList.contains('is-hidden')) return;
+    if (picker.contains(e.target)) return;
+    closeMapSelectionPicker();
+  };
+  document.addEventListener('pointerdown', _map.pickerOutsideHandler, true);
 
   if (_map.resizeHandler) window.removeEventListener('resize', _map.resizeHandler);
   _map.resizeHandler = () => { if (!el('map-canvas') || !_scene) return; _scene.resize(); _map.starfieldKey = null; drawStarfield(); };
@@ -467,6 +486,9 @@ async function renderThreeMap() {
     if (_map.dirty) { _map.dirty = false; scene.redraw(); }
     scene.setInteractive(onboardingIsComplete());
     scene.frame(dt);
+    updateMapEtaOverlay();
+    positionMapRecenterBtn();
+    if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();
     if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
         (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
         !_map.shipArrivalRefreshing) {
