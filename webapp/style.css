@@ -531,7 +531,7 @@ background:radial-gradient(circle at 50% -20%,rgba(51,87,94,.28),transparent 42%
    globe (slot rect → --crt-hole-x/y/r, set each frame by planet-viewer.js) so the globe stays clean;
    --crt-hole-r defaults to 0 (no hole) everywhere else, e.g. the galaxy map keeps the CRT look. */
 #app::before{
-content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025)0 1px,transparent 1px 3px),radial-gradient(circle at 50% 50%,transparent 55%,rgba(0,0,0,.40)100%);mix-blend-mode:screen;opacity:.5;-webkit-mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);
+content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);opacity:.5;-webkit-mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);
 }
 #app::after{
 content:"";position:fixed;inset:0;pointer-events:none;z-index:9998;background-image:linear-gradient(rgba(68,208,191,.035)1px,transparent 1px),linear-gradient(90deg,rgba(68,208,191,.028)1px,transparent 1px);background-size:24px 24px;opacity:.45;-webkit-mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);mask:radial-gradient(circle var(--crt-hole-r,0px) at var(--crt-hole-x,50%) var(--crt-hole-y,50%),transparent 90%,#000 100%);
