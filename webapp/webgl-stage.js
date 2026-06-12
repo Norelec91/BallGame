@@ -31,7 +31,7 @@ function _mount() {
   // Fixed, full-viewport, behind the UI, click-through. Stays the FIRST child of #app so the DOM UI
   // (and each screen's own background) paints on top; the canvas itself is transparent where no view
   // draws, so #app's background/scanline shows through unchanged on opaque screens.
-  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;';
+  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;';
   const app = document.getElementById('app') || document.body;
   app.insertBefore(_canvas, app.firstChild);
 
