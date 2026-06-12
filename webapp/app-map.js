@@ -281,8 +281,10 @@ function handleSceneDive(planet, progress) {
   else if (progress < 0.5) _map.dived = false;
 }
 
-async function renderThreeMap() {
-  main().innerHTML = `
+async function renderThreeMap(opts) {
+  // container defaults to #main (the register('map') path); the Svelte Map wrapper passes its own div.
+  const container = (opts && opts.container) || main();
+  container.innerHTML = `
     <div id="map-screen">
       <div id="map-canvas"></div>
       <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>

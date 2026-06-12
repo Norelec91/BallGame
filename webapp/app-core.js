@@ -416,6 +416,7 @@ function _doNavigate(route, params) {
   if (RT.etaInterval) { clearInterval(RT.etaInterval); RT.etaInterval = null; }
   clearTopAlert();
   S.navParams = params || null;
+  S.navSeq = (S.navSeq || 0) + 1;   // bumps every navigation so the Svelte Router remounts the screen
   S.route = route;
   closeOnboardingViewModalsOutsideRoute(route);
   const fn = routes[route];
