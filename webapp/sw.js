@@ -1,6 +1,6 @@
-'use strict';
+﻿'use strict';
 
-const CACHE = 'ballgame-v58';
+const CACHE = 'ballgame-v59';
 
 const STATIC = [
   '/',
@@ -91,7 +91,7 @@ self.addEventListener('fetch', e => {
   // Never intercept cross-origin requests (API server, external assets)
   if (!e.request.url.startsWith(self.location.origin)) return;
 
-  // Never intercept API calls or SSE — always go to network. All API is under /api.
+  // Never intercept API calls or SSE â€” always go to network. All API is under /api.
   if (e.request.url.includes('/api/')) {
     return;
   }

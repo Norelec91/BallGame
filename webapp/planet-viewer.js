@@ -8,24 +8,11 @@ let _viewer = null;
 let _lastParams = null;
 let _registered = false;
 
-// Punch (or clear) the CRT-overlay hole at the slot so the globe isn't filtered (see style.css).
-function setCrtHole(rect) {
-  const s = document.documentElement.style;
-  if (rect && rect.width > 0) {
-    s.setProperty('--crt-hole-x', `${rect.left + rect.width / 2}px`);
-    s.setProperty('--crt-hole-y', `${rect.top + rect.height / 2}px`);
-    s.setProperty('--crt-hole-r', `${rect.width / 2}px`);
-  } else {
-    s.setProperty('--crt-hole-r', '0px');
-  }
-}
-
 // Per-frame render driven by the shared stage loop: throttled to half rate, renders the globe into the
 // slot's live rect via scissor on the shared renderer (no per-screen canvas).
 function planetFrame() {
   const v = _viewer; if (!v) return;
   const rect = v.slotEl.getBoundingClientRect();
-  setCrtHole(rect);   // keep the CRT hole tracking the slot every frame (follows scroll), even when throttled
   v._fc++; if (v._fc % 2 !== 0) return;
   v.controls.update();
   const t = v.clock.getElapsedTime();
@@ -554,6 +541,8 @@ window.initPlanetViewer = function(slotEl, {
 
   if (!_registered) { registerView('planet', { frame: planetFrame }); _registered = true; }
   setViewActive('planet', true);
+  // Hide the full-screen CRT overlays while the globe viewer is up so the 3D isn't filtered.
+  document.getElementById('app')?.classList.add('no-crt');
 };
 
 window.updatePlanetViewer = function({
@@ -643,6 +632,6 @@ window.destroyPlanetViewer = function() {
   // The renderer is shared (owned by webgl-stage); never dispose it here.
 };
 
-window.pausePlanetViewer = function() { setViewActive('planet', false); setCrtHole(null); };
+window.pausePlanetViewer = function() { setViewActive('planet', false); document.getElementById('app')?.classList.remove('no-crt'); };
 
 window.resumePlanetViewer = function() { if (_viewer) setViewActive('planet', true); };
