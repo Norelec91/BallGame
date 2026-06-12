@@ -2644,5 +2644,5 @@ export {
   rtsIcon, ballColorSwatch, ballColorEmoji, BALL_COLORS, ballQty, ballEtaToAfford,
   SHIP_ARRIVAL_POLL_ATTEMPTS, TOP_ALERT_DURATION_MS,
   STANCE_LABELS, stanceButtonHtml, wireStanceButton,
-  onboardingIsComplete,
+  onboardingIsComplete, onboardingStep,
 };
