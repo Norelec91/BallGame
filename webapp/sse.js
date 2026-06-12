@@ -16,6 +16,8 @@ const _sseHandlers = {};
 function onSSEEvent(event, fn) {
   if (!_sseHandlers[event]) _sseHandlers[event] = [];
   _sseHandlers[event].push(fn);
+  // Return an unsubscribe so Svelte components can clean up in onDestroy.
+  return () => { const a = _sseHandlers[event]; const i = a ? a.indexOf(fn) : -1; if (i >= 0) a.splice(i, 1); };
 }
 
 // Injected by app-core (setSseHooks): the imperative app reactions the handlers trigger.

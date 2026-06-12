@@ -1,11 +1,20 @@
-// Entry for the Svelte islands bundle (built by Vite to webapp/svelte-dist/ballgame-svelte.js and
-// loaded by index.html). Mounts each island onto its host element in the existing DOM; the vanilla
-// app keeps running, state is shared via the externalized app-state.js.
+// Entry for the Svelte bundle (built by Vite to webapp/svelte-dist/ballgame-svelte.js and loaded by
+// index.html). The vanilla app-core stays the engine (boot, auth, SSE, onboarding, routing); Svelte
+// re-registers route handlers to render screens as components, and mounts persistent-chrome islands
+// onto their host elements. State is shared via the externalized app-state.js. register() runs after
+// the vanilla app-*.js scripts, so these handlers override the vanilla ones by load order.
 import { mount } from 'svelte';
+import { register } from '../app-core.js';
+import { mountScreen } from './mount.js';
 import Topbar from './Topbar.svelte';
+import Forge from './Forge.svelte';
 
 const topbarHost = document.getElementById('topbar-ship-status');
 if (topbarHost) {
   topbarHost.replaceChildren();        // drop the static placeholder spans
   mount(Topbar, { target: topbarHost });
 }
+
+// Screens ported to Svelte. _doNavigate() calls the registered fn; mountScreen renders the component
+// into #main and tears it down on route change (mount.js).
+register('forge', (params) => mountScreen(Forge, params || {}, 'forge'));
