@@ -457,8 +457,12 @@ window.initPlanetViewer = function(slotEl, {
   // buffer over that circle, so the globe and (oversized) cloud point-sprites are clipped to the circle
   // instead of being cut square at the scissor edges.
   const discScene = new THREE.Scene();
-  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({
-    color: 0x05080c, depthWrite: false,
+  // Visible dark backdrop, fills out to the slot's progress ring (radius 1).
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x05080c, depthWrite: false })));
+  // Invisible stencil mask, a bit smaller (radius 0.9) so the globe + clouds clip INSIDE the progress
+  // ring with a dark margin, instead of touching/overlapping it.
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(0.9, 64), new THREE.MeshBasicMaterial({
+    depthWrite: false, colorWrite: false,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
   })));
   const discCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
