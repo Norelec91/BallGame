@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<!--
+  Galaxy scene test harness (Step 2 visual verification). Standalone, NOT wired into the SPA and
+  NOT precached. Mounts galaxy-scene.js with the real galaxy (auth_token from localStorage) or a
+  synthetic one, so the three.js static graph can be eyeballed against the Leaflet map before the
+  ships (2b) and the cutover (Step 5). Serve over HTTP (python main.py → /galaxy-scene-test.html);
+  opening via file:// breaks ES modules.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Galaxy scene test</title>
+<style>
+  :root { --bg:#0d1f2d; --accent:#00b4d8; --text-bright:#d0eaf8; --text-muted:#7aaabb; --border:#1e4a68; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden;
+    font:12px/1.4 Consolas,'Lucida Console',Monaco,monospace; color:var(--text-bright); }
+  #c { display:block; width:100vw; height:100vh; touch-action:none; }
+  #hud { position:fixed; top:8px; left:8px; padding:8px 10px; background:rgba(20,36,54,.85);
+    border:1px solid var(--border); border-radius:6px; pointer-events:none; white-space:pre-wrap; max-width:92vw; }
+  #hud b { color:var(--accent); }
+  #panel { position:fixed; top:8px; right:8px; display:flex; flex-direction:column; gap:6px; }
+  #panel button, #panel input { font:inherit; }
+  #panel input { width:90px; background:#0d1f2d; color:var(--text-bright); border:1px solid var(--border); border-radius:4px; padding:3px 5px; }
+  #panel button { background:var(--accent); color:#022; border:0; border-radius:4px; padding:5px 8px; font-weight:bold; cursor:pointer; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">loading…</div>
+<div id="panel">
+  <input id="count" type="number" value="2000" min="10" step="500" />
+  <button id="gen">Synthetic</button>
+  <button id="fit">Fit</button>
+</div>
+
+<script type="module">
+import { createGalaxyScene } from './galaxy-scene.js';
+import { computeGraphLayout, computeLayoutBounds, hash01 } from './galaxy-layout.js';
+
+function showErr(msg) {
+  const h = document.getElementById('hud');
+  if (h) { h.style.color = '#ff8080'; h.textContent = 'ERROR\n' + msg; }
+  console.error('[scene-test]', msg);
+}
+window.addEventListener('error', e => showErr((e.message || e.error) + '\n' + (e.error && e.error.stack || '')));
+window.addEventListener('unhandledrejection', e => showErr('promise rejected: ' + (e.reason && e.reason.message || e.reason)));
+
+// PLAYER_COLORS + playerColor mirror app-core.js (incl. NPC negative-id mapping) so colours match.
+const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6',
+                       '#9b9b9b','#e88a2a','#8b4513','#ff6ea9','#7d4fff','#9acd32'];
+function playerColor(ownerId) {
+  const id = Math.trunc(Number(ownerId)), n = PLAYER_COLORS.length;
+  const index = id < 0 ? (n - 1) - ((-id - 1) % n) : ((id - 1) % n + n) % n;
+  return PLAYER_COLORS[index];
+}
+
+const canvas = document.getElementById('c');
+const hud = document.getElementById('hud');
+let state = { planets: [], otherNodes: [], edges: [], nodeCoords: {}, bounds: null, ownerMap: {}, selected: null, path: [], ship: null, visibleShips: [] };
+
+const scene = createGalaxyScene(canvas, {
+  getState: () => state,
+  playerColor,
+  gaiaColor: '#ffffff',
+  routeColor: () => '#00b4d8',
+  now: () => Date.now() / 1000,
+  ownColor: () => playerColor(1),
+  clusterMin: 4,
+  palette: { accent: '#00b4d8' },
+  onPick: (sx, sy) => {
+    // Ships first (they sit on top), then nodes.
+    let bs = null, bsd = 26 * 26;
+    for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < bsd) { bsd = d; bs = h; } }
+    if (bs) {
+      state.selected = bs.kind === 'own' ? { __shipKind: 'own', ship: state.ship } : { __shipKind: 'visible', ship: bs.ship };
+      scene.redraw();
+      hud.dataset.sel = `selected ship (${bs.kind}) ${bs.ship && bs.ship.name || ''}`;
+      return;
+    }
+    let bn = null, bnd = 22 * 22;
+    for (const ni of scene.nodeIndex) {
+      if (!ni) continue;
+      const p = scene.projectWorld(ni.x, ni.y);
+      const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+      if (d < bnd) { bnd = d; bn = ni; }
+    }
+    state.selected = bn ? bn.ref : null;
+    scene.redraw();
+    hud.dataset.sel = bn ? `selected #${bn.id} ${bn.kind} owner=${bn.ownerId}` : 'selected: none';
+  },
+});
+
+// Demo ships so every visual state is exercised: own ship travelling 1→…→5 (dashed route), a foe
+// orbiting node 3, a runner travelling 8→9, and a 5-ship cluster at node 7.
+function injectDemoShips(s) {
+  const now = Date.now() / 1000, has = id => !!s.nodeCoords[id];
+  s.ship = (has(1) && has(2)) ? { name: 'Demo', owner_id: 1, current_node_id: 1, next_hop_node_id: 2, destination_node_id: 5,
+    departure_epoch_seconds: now, arrival_epoch_seconds: now + 2.5, serverPath: [1, 2, 3, 4, 5].filter(has) } : null;
+  const vis = [];
+  if (has(3)) vis.push({ id: 101, name: 'Foe', owner_id: 2, tier: 'intel', current_node_id: 3, arrival_epoch_seconds: 0 });
+  if (has(8) && has(9)) vis.push({ id: 200, name: 'Runner', owner_id: 3, tier: 'intel', current_node_id: 8, next_hop_node_id: 9, departure_epoch_seconds: now, arrival_epoch_seconds: now + 40 });
+  if (has(7)) for (let k = 0; k < 5; k++) vis.push({ id: 300 + k, owner_id: 4, tier: 'intel', current_node_id: 7, arrival_epoch_seconds: 0 });
+  s.visibleShips = vis;
+}
+
+function apply(data) { state = data; injectDemoShips(state); scene.fit(); scene.redraw(); hud.dataset.counts = `${data.source}: ${data.planets.length} planets · ${data.otherNodes.length} nodes · ${data.edges.length} edges`; }
+
+async function loadReal() {
+  const token = localStorage.getItem('auth_token');
+  if (!token) throw new Error('no auth_token (log into the app first, same origin)');
+  const base = window.location.origin + '/api', h = { Authorization: `Bearer ${token}` };
+  const [planets, conns, nodesR] = await Promise.all([
+    fetch(`${base}/planets/map`, { headers: h }).then(r => r.json()),
+    fetch(`${base}/planets/connections`, { headers: h }).then(r => r.json()),
+    fetch(`${base}/nodes/`, { headers: h }).then(r => r.json()),
+  ]);
+  const pls = planets.planets || [], all = nodesR.nodes || [];
+  const planetIds = new Set(pls.map(p => p.node_id));
+  const ids = all.length ? all.map(n => n.id) : pls.map(p => p.node_id);
+  const nodeCoords = computeGraphLayout(ids);
+  const ownerMap = {};
+  for (const p of pls) if (p.node_id && p.owner_id) ownerMap[p.node_id] = p.owner_id;
+  return {
+    planets: pls, otherNodes: all.filter(n => !planetIds.has(n.id) && n.type !== 'planet'),
+    edges: (conns.edges || []), nodeCoords, bounds: computeLayoutBounds(nodeCoords),
+    ownerMap, selected: null, path: [], source: 'real galaxy',
+  };
+}
+
+function makeSynthetic(nCount) {
+  const ids = Array.from({ length: nCount }, (_, i) => i + 1);
+  const nodeCoords = computeGraphLayout(ids);
+  const planets = ids.map(id => ({ node_id: id, name: `node ${id}`, owner_id: hash01(id) < 0.5 ? 0 : 1 + (id % 12) }));
+  const ownerMap = {};
+  for (const p of planets) if (p.owner_id) ownerMap[p.node_id] = p.owner_id;
+  const edges = [];
+  for (let i = 2; i <= nCount; i++) { edges.push({ a: i, b: i - 1 }); edges.push({ a: i, b: 1 + Math.floor(hash01(i * 7) * (i - 1)) }); }
+  return { planets, otherNodes: [], edges, nodeCoords, bounds: computeLayoutBounds(nodeCoords), ownerMap, selected: null, path: [], source: `synthetic ×${nCount}` };
+}
+
+document.getElementById('gen').onclick = () => apply(makeSynthetic(Math.max(10, +document.getElementById('count').value || 2000)));
+document.getElementById('fit').onclick = () => scene.fit();
+window.addEventListener('resize', () => scene.resize());
+
+// Walk the demo own ship along its path, hop by hop, so it visibly follows the dashed route
+// (the real ship advances current_node_id server-side; here we fake that).
+function stepDemoShip() {
+  const s = state.ship; if (!s || !s.serverPath || s.serverPath.length < 2) return;
+  if (Date.now() / 1000 < s.arrival_epoch_seconds) return;
+  const path = s.serverPath;
+  let idx = path.indexOf(s.current_node_id); if (idx < 0) idx = 0;
+  idx = (idx + 1) % (path.length - 1);          // advance through hops, loop back to the start
+  s.current_node_id = path[idx];
+  s.next_hop_node_id = path[idx + 1];
+  const now = Date.now() / 1000;
+  s.departure_epoch_seconds = now;
+  s.arrival_epoch_seconds = now + 2.5;
+}
+
+let last = performance.now(), acc = 0, frames = 0, fps = 0;
+function tick(now) {
+  const dt = (now - last) / 1000; last = now;
+  stepDemoShip();
+  scene.frame(dt);
+  acc += dt; frames++;
+  if (acc >= 0.5) {
+    fps = Math.round(frames / acc); frames = 0; acc = 0;
+    hud.innerHTML = `FPS <b>${fps}</b>  scale ${scene.getScale().toFixed(2)}\n${hud.dataset.counts || ''}\n${hud.dataset.sel || 'tap a node'}`;
+  }
+  requestAnimationFrame(tick);
+}
+
+loadReal().then(apply).catch(err => { console.warn('real galaxy unavailable, synthetic:', err.message); apply(makeSynthetic(+document.getElementById('count').value || 2000)); });
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
