@@ -106,24 +106,10 @@ register('login', () => {
 });
 
 // ── Chrome ────────────────────────────────────────────────────────────────────
-// The tab bar (TabBar.svelte), top bar (AppHeader.svelte) and notifications drawer
-// (NotificationsDrawer.svelte) are Svelte now and own their own clicks / menus; the old vanilla
-// listeners for them were removed. The transfer modal is still vanilla:
-el('transfer-confirm').addEventListener('click', confirmTransfer);
-el('transfer-cancel').addEventListener('click', closeTransfer);
-
-// Delegate item transfer buttons (Load / Unload)
-main().addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-direction]');
-  if (!btn) return;
-  openTransfer({
-    direction: btn.dataset.direction,
-    itemId: parseInt(btn.dataset.itemId),
-    itemName: btn.dataset.itemName,
-    max: parseInt(btn.dataset.max),
-    planetId: parseInt(btn.dataset.planetId),
-  });
-});
+// The tab bar (TabBar.svelte), top bar (AppHeader.svelte) and notifications/leaderboard drawers are
+// Svelte now and own their own clicks / menus. The old [data-direction] transfer-modal flow is dead —
+// inventory load/unload is the inline-transfer menu (renderItemList + wireInventoryItemMenus), which
+// emits no [data-direction] — so the transfer modal and its listeners were retired.
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 (async function boot() {
