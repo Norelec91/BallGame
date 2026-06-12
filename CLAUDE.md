@@ -117,36 +117,54 @@ The webapp is a browser/PWA client; push is delivered via Firebase Cloud Messagi
 same-origin hosting (URL derived from `window.location`); set it only when the API
 is served from a different origin than the webapp.
 
-## Webapp Space Map (Leaflet)
+## Webapp Space Map (three.js)
 
-The in-game galaxy map (`webapp/app-map.js`) renders on **Leaflet**
-(`webapp/vendor/leaflet/`, vendored 1.9.4, loaded as a classic script in
-`index.html` so the `L` global is ready before the deferred modules). The galaxy is a
-pure graph with no coordinates, so the map uses `L.CRS.Simple` and maps a layout point
-`(x, y)` to `L.latLng(-y, x)`; `computeGraphLayout` mirrors `game/galaxy_layout.py`
-exactly so drawn distances match the wired travel edges.
+The in-game galaxy map renders on **three.js** (vendored r166, import-mapped as `three`);
+Leaflet has been fully removed. The galaxy is a pure graph with no coordinates:
+`webapp/galaxy-layout.js` mirrors `game/galaxy_layout.node_positions` exactly (a shared leaf
+module) so drawn distances match the wired travel edges.
 
-- **Three stacked layers** inside `#map-screen`: a screen-space starfield canvas
-  (behind), the Leaflet map (`#map-leaflet`, transparent so the starfield shows), and a
-  ship overlay canvas (`#map-ships`, on top, pointer-transparent).
-- The **static graph** (edges, planets, nodes, shortest path) is a custom `L.Layer`
-  whose canvas lives in Leaflet's overlay pane: Leaflet CSS-translates it during a pan
-  (no redraw), and it reprojects/repaints — viewport-culled — only on zoom/move-end and
-  on explicit `redraw()` (selection, path, owner/SSE, reload). This is the performance
-  reason the map was moved off the old full-redraw canvas.
-- The **ship layer** (own ship orbit/travel + dashed route, foreign ships, `🚀×N`
-  clusters, selection ring) is redrawn every frame by the existing `requestAnimationFrame`
-  loop via `drawShipsFrame`, projecting through the live Leaflet transform so markers
-  track pan/zoom.
-- `S.mapScale` is kept as a **derived mirror** of the Leaflet zoom (`2^zoom / u`, where
-  `u` is px-per-game-unit at the whole-galaxy fit), so the existing zoom-gating
-  thresholds (label/dot sizes, edge batching) are unchanged. `projectCanvas` is a thin
-  wrapper over `map.latLngToContainerPoint`. Gestures (drag/pinch/wheel) are Leaflet's;
-  taps go through `map.on('click')` → `handleMapPick`. Camera framing/save-restore use
-  `setView` (`S.mapCamera` stores `{center, zoom}`); the onboarding camera lock disables
-  Leaflet's handlers.
-- Vendored Leaflet files are precached in `webapp/sw.js`; bump its `CACHE` version when
-  the bundle changes so clients pick up the new assets.
+- `webapp/galaxy-scene.js` is the **imperative rendering island** — `createGalaxyScene(canvas,
+  deps)` returning `redraw/frame/fit/setView/setInteractive/destroy`. An orthographic scene draws
+  planets + nodes (one soft-dot `Points` cloud, owner colours), edges (a faint base + owner-coloured
+  "territory" `LineSegments`), the shortest-path line, ships (one `InstancedMesh` of arrowheads + a
+  dashed `LineDashedMaterial` route + selection rings), and an **HTML-overlay label layer**.
+  `getScale()` reproduces the old `S.mapScale` so the zoom-gating thresholds carry over.
+- `webapp/galaxy-controls.js` is a small custom 2D pan/zoom/inertia controller (no rotation).
+- `webapp/app-map.js` is the **map-screen controller**: it owns the scene, feeds it from `S`/`_map`
+  via a `getState` adapter, routes taps into the existing selection panel, and keeps camera
+  save/restore (`S.mapCamera3`). The scene is deps-injected (no app imports), so it can be mounted
+  from a framework component's `onMount`/`onDestroy`.
+- **Dive:** zooming into a selected planet cross-fades to the 3D planet (`planet-viewer.js`).
+- Precached files are listed in `webapp/sw.js`; bump its `CACHE` version when any bundle changes.
+
+## Webapp Svelte islands (Vite build)
+
+The frontend is being ported incrementally to **Svelte**, mounted as islands into the existing
+vanilla app. Source lives in `webapp/svelte/` and is built by **Vite** (toolchain + `vite.config.js`
+at the repo root) into a single committed bundle `webapp/svelte-dist/ballgame-svelte.js`, loaded by
+`index.html` and served statically by FastAPI — **there is no build step at deploy**.
+
+- **After editing anything under `webapp/svelte/`, run `npm run build` and commit the regenerated
+  `webapp/svelte-dist/ballgame-svelte.js`** — the bundle is the served artifact, so a Svelte change
+  isn't live until it's rebuilt. `npm install` once; `node_modules/` is gitignored; `npm run dev`
+  rebuilds on watch.
+- `vite.config.js` keeps **`app-state.js` external** so the bundle imports the SAME shared `S`/`RT`
+  the vanilla app loads (no duplicated state); the pure leaf modules are bundled in.
+- `webapp/svelte/store.js` wraps top-level `S` keys as Svelte readables over the `subscribe` shim
+  (`sStore('ship')` → `$ship`). `Topbar.svelte` (the ship hull/energy in `#topbar-ship-status`) is
+  the first island.
+
+## Webapp module decomposition (Vue/Svelte-port prep)
+
+Much of the former `app-core.js` god module has been split into **DOM-free leaf modules** (no app
+imports): `app-state` (the reactive `S`/`RT` + `subscribe` shim — the single state swap point),
+`projection`, `format`, `game-time`, `api`, `sse`, `palette`, `audio`, `game-enums`, `ball-utils`,
+`inventory-format`, `stance`, `onboarding-objectives`. `app-core.js` **imports and re-exports** them
+so existing consumers import the same names unchanged, and the modules import straight into Svelte.
+Where a leaf needs app/DOM glue (logout, token persistence, SSE reactions, GAME config) it's
+**injected via a hooks setter** (`setApiHooks`/`setSseHooks`/`setAudioHooks`/`setObjectiveHooks`)
+wired by `app-core.js` at init — keeping the module a leaf and the import graph acyclic.
 
 ## Telegram Announcer (Public Feed)
 
