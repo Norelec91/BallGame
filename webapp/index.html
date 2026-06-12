@@ -314,12 +314,12 @@
 <script src="firebase-sw-config.js"></script>
 <script type="module" src="app-map.js"></script>
 <script type="module" src="app-myplanets.js"></script>
-<script type="module" src="app-profile.js"></script>
 <script type="module" src="app-leaderboard.js"></script>
-<script type="module" src="app-forge.js"></script>
 <script type="module" src="app-boot.js"></script>
 <script type="module" src="planet-viewer.js"></script>
-<!-- Incremental Svelte port: built islands bundle (Vite). Topbar ship stats is the first island. -->
+<!-- Svelte UI bundle (Vite). Owns all screens (login, forge, profile, player-profile, my planets,
+     ship, planet, attack-ship) + the topbar; the remaining app-*.js are the shared engine (boot,
+     auth, SSE, onboarding, routing), the three.js map island, and the leaderboard/my-planets chrome. -->
 <script type="module" src="svelte-dist/ballgame-svelte.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
