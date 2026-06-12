@@ -6,7 +6,7 @@ from models import Ship, SpaceNode
 from api.schemas.ship import MapShipMarker
 from api.services import crud
 from api.services.tick_service import update_ship_travel
-from repositories.ships import ship_for_user, visible_ships_for_player
+from repositories.ships import detectable_ship_tier, ship_for_user, visible_ships_for_player
 
 
 def _refresh_ship(db: Session, ship: Optional[Ship]) -> Optional[Ship]:
@@ -100,10 +100,14 @@ def get_visible_ship_markers(db: Session, player) -> List[MapShipMarker]:
 
 def get_recon_ship(db: Session, observer_ship: Ship, target_ship_id: int) -> Optional[Ship]:
     """Full detail for another player's ship, but only when the observer can identify it
-    ('intel' tier) on its sensors. Returns None when the target is out of range or only a
+    ('intel' tier) on its sensors. Returns None when the target is undetectable or only a
     'contact'-tier blip. The returned ship is eager-loaded/refreshed like get_ship_by_id so
-    its modules and owner serialize for the read-only inspection view."""
-    for ship, tier in visible_ships_for_player(db, observer_ship):
-        if ship.id == target_ship_id and tier == "intel":
-            return get_ship_by_id(db, target_ship_id)
-    return None
+    its modules and owner serialize for the read-only inspection view.
+
+    Gated directly on detectability (sensors vs cloaking) rather than membership in
+    visible_ships_for_player, so it does not inherit that function's map-only exclusion of
+    parked NPC garrisons — those are intel-tier detectable and must stay inspectable."""
+    target = db.query(Ship).filter(Ship.id == target_ship_id).first()
+    if detectable_ship_tier(db, observer_ship, target) != "intel":
+        return None
+    return get_ship_by_id(db, target_ship_id)
