@@ -417,6 +417,8 @@ function buildAtmo(bp, scene, lightDir, cloudTex) {
     depthWrite:     false,
     transparent:    true,
   });
+  // Clip the cloud sprites to the disc's stencil circle so they aren't cut square at the scissor edges.
+  aMat.stencilWrite = true; aMat.stencilFunc = THREE.EqualStencilFunc; aMat.stencilRef = 1;
 
   const atmoPoints = new THREE.Points(aGeo, aMat);
   scene.add(atmoPoints);
@@ -451,9 +453,14 @@ window.initPlanetViewer = function(slotEl, {
   const scene = new THREE.Scene();
 
   // Circular dark backdrop (screen-space disc): fills the slot's inscribed circle so the globe sits on
-  // dark without the square corners a rectangular scissor clear would leave outside the round slot.
+  // dark without the square corners a rectangular scissor would leave. The disc also writes the stencil
+  // buffer over that circle, so the globe and (oversized) cloud point-sprites are clipped to the circle
+  // instead of being cut square at the scissor edges.
   const discScene = new THREE.Scene();
-  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x05080c, depthWrite: false })));
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({
+    color: 0x05080c, depthWrite: false,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+  })));
   const discCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
@@ -532,6 +539,8 @@ window.initPlanetViewer = function(slotEl, {
     fragmentShader: PLANET_FRAG,
     uniforms: pUni,
   });
+  // Clip to the disc's stencil circle (drawn only where the backdrop disc wrote stencil = 1).
+  pMat.stencilWrite = true; pMat.stencilFunc = THREE.EqualStencilFunc; pMat.stencilRef = 1;
   scene.add(new THREE.Mesh(pGeo, pMat));
 
   const clock = new THREE.Clock(true);
