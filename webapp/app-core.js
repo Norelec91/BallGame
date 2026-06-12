@@ -574,19 +574,9 @@ async function loadNotifications() {
   } catch (e) { console.warn('loadNotifications:', e); }
 }
 
-function renderNotifList() {
-  const list = el('notif-list');
-  if (!S.notifications.length) {
-    list.innerHTML = '<div class="notif-empty">NO NOTIFICATIONS</div>';
-    return;
-  }
-  list.innerHTML = S.notifications.map(n => `
-    <div class="notif-item ${n.read ? '' : 'unread'}">
-      <div>${esc(n.text)}</div>
-      <div class="notif-time">${ts(n.created_at)}</div>
-    </div>
-  `).join('');
-}
+// The notifications list is now rendered reactively by NotifList.svelte (mounted into #notif-list)
+// from S.notifications; this is kept as a no-op for the existing call sites.
+function renderNotifList() {}
 
 function openNotifDrawer() {
   S.notifOpen = true;

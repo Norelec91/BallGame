@@ -8,6 +8,7 @@ import { register } from '../app-core.js';
 import { mountScreen } from './mount.js';
 import Topbar from './Topbar.svelte';
 import TopAlert from './TopAlert.svelte';
+import NotifList from './NotifList.svelte';
 import Forge from './Forge.svelte';
 import Profile from './Profile.svelte';
 import PlayerProfile from './PlayerProfile.svelte';
@@ -28,6 +29,13 @@ const topAlertHost = document.getElementById('top-alert');
 if (topAlertHost) {
   topAlertHost.replaceChildren();
   mount(TopAlert, { target: topAlertHost });
+}
+
+// Notifications list island (the drawer open/close stays vanilla for now).
+const notifListHost = document.getElementById('notif-list');
+if (notifListHost) {
+  notifListHost.replaceChildren();
+  mount(NotifList, { target: notifListHost });
 }
 
 // Screens ported to Svelte. _doNavigate() calls the registered fn; mountScreen renders the component

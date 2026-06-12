@@ -48,7 +48,7 @@ function startSSE() {
   src.addEventListener('notification', (e) => {
     const data = JSON.parse(e.data);
     if (Array.isArray(data)) {
-      S.notifications.unshift(...data);
+      S.notifications = [...data, ...S.notifications];   // reassign so the store/NotifList re-renders
       S.unreadCount += data.filter(n => !n.read).length;
       _hooks.updateBell();
       if (S.notifOpen) _hooks.renderNotifList();
