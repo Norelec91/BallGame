@@ -1,14 +1,6 @@
 /* Ball Game Mobile SPA */
 
-// ── Config ────────────────────────────────────────────────────────────────────
-const API = (() => {
-  const base = window.BALL_SERVER_URL
-    ? window.BALL_SERVER_URL.replace(/\/$/, '')
-    : window.location.origin;
-  return base + '/api';
-})();
-
-// ── State ─────────────────────────────────────────────────────────────────────
+// ── State / leaf modules ──────────────────────────────────────────────────────
 // Shared global state lives in app-state.js (the single swap point for a future
 // Vue.js port). `S` is the reactive state, `RT` holds non-reactive runtime
 // handles (streams, timers, abort, animation), and `subscribe` is the pub/sub shim.
@@ -17,6 +9,22 @@ import { S, RT, subscribe } from './app-state.js';
 import { shipEnergyRatePerSec, projectShipEnergy } from './projection.js';
 // Pure formatting/util helpers (leaf module).
 import { fmtNumber, formatLoot, ts, eta, clamp01, sleep, esc, spinner } from './format.js';
+// Time + ship travel-animation helpers (leaf module; depends only on app-state).
+import {
+  serverNowEpoch, shipEtaSecs, shipAtDestination, shipVisuallyArrived, shipVisuallyTraveling,
+  shipAtNode, shipAtPlanet, createTravelAnim, activeTravelAnim, travelAnimComplete,
+} from './game-time.js';
+// API client (fetch wrapper, token renewal, clock sync, mutation dedup) — leaf module.
+import { API, api, errorMessage, isNetworkError, setApiHooks } from './api.js';
+// SSE lifecycle + onSSEEvent registry (leaf module; app reactions injected below).
+import { onSSEEvent, startSSE, setSseHooks } from './sse.js';
+
+// Wire the leaf modules' app couplings (injected so api.js/sse.js stay DOM-free leaves).
+setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
+setSseHooks({
+  updateBell, renderNotifList, playUiSound, showTopAlert, refreshMissionObjective,
+  syncShipTravelAnimation, updateTopbarShipStats, anchorShipEnergy, updateStoredPlayer, onboardingIsComplete,
+});
 
 // ── Safe storage ────────────────────────────────────────────────────────────────
 // localStorage writes can throw QuotaExceededError when storage is full or blocked
@@ -347,104 +355,10 @@ function toggleMusic() {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-function isNetworkError(err) {
-  const msg = String(err?.message || err || '').toLowerCase();
-  return err instanceof TypeError ||
-    msg.includes('failed to fetch') ||
-    msg.includes('networkerror') ||
-    msg.includes('load failed') ||
-    msg.includes('network request failed');
-}
+// isNetworkError, errorMessage, _rawApi, api and the mutation dedup/serialization moved to
+// api.js (imported above); its 401/token couplings are wired via setApiHooks at init.
 
-function errorMessage(err, fallback = 'Something went wrong.') {
-  if (isNetworkError(err)) {
-    return 'Connection error. Check the server or your network, then try again.';
-  }
-  const msg = String(err?.message || err || '').trim();
-  return msg || fallback;
-}
-
-// Mutating requests are smoothed client-side so a user mashing a button cannot
-// spam the server: identical in-flight mutations share one request (dedup), and
-// distinct mutations are serialized in order so they never overlap. There is no
-// fixed delay between them by default (MIN_MUTATION_INTERVAL_MS = 0) — the server's
-// token bucket is the authoritative rate limit; raise the constant to reintroduce a
-// minimum spacing. Reads (GET) are never delayed and may still run in parallel.
-const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const MIN_MUTATION_INTERVAL_MS = 0;
-const _inFlightMutations = new Map();    // key -> Promise, collapses duplicate clicks
-let _mutationChain = Promise.resolve();  // serializes mutations in order (no overlap)
-let _lastMutationAt = 0;
-
-async function _rawApi(method, path, body) {
-  const opts = {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-  };
-  if (S.token) opts.headers['Authorization'] = `Bearer ${S.token}`;
-  if (body !== undefined) opts.body = JSON.stringify(body);
-
-  let res;
-  try {
-    res = await fetch(API + path, opts);
-  } catch (err) {
-    throw new Error(errorMessage(err));
-  }
-
-  const serverDate = res.headers.get('Date');
-  const serverTime = serverDate ? Date.parse(serverDate) : NaN;
-  if (!Number.isNaN(serverTime)) S.serverClockOffsetMs = serverTime - Date.now();
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    // A 401 on an authenticated call means our token expired or was revoked: drop the
-    // dead session and bounce to login instead of looping on failing requests.
-    if (res.status === 401 && S.token) logout();
-    throw new Error(err.detail || res.statusText);
-  }
-  // Sliding session renewal: the server returns a fresh token before the old one lapses
-  // (X-Auth-Token); adopt it so an active session never expires mid-play.
-  const renewedToken = res.headers.get('X-Auth-Token');
-  if (renewedToken && renewedToken !== S.token) {
-    S.token = renewedToken;
-    safeSetItem('auth_token', renewedToken);
-  }
-  return res.json();
-}
-
-function api(method, path, body) {
-  if (!MUTATING_METHODS.has(method.toUpperCase())) {
-    return _rawApi(method, path, body);
-  }
-
-  const key = `${method.toUpperCase()} ${path} ${body === undefined ? '' : JSON.stringify(body)}`;
-  const existing = _inFlightMutations.get(key);
-  if (existing) return existing;  // identical mutation already in flight — reuse it
-
-  const send = _mutationChain.then(async () => {
-    const wait = MIN_MUTATION_INTERVAL_MS - (Date.now() - _lastMutationAt);
-    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-    _lastMutationAt = Date.now();
-    return _rawApi(method, path, body);
-  });
-  // Keep the chain advancing whether the request succeeds or fails, but do not let
-  // the chain swallow the caller's error.
-  _mutationChain = send.then(() => {}, () => {});
-  const tracked = send.finally(() => { _inFlightMutations.delete(key); });
-  _inFlightMutations.set(key, tracked);
-  return tracked;
-}
-
-function serverNowEpoch() {
-  return Math.floor((Date.now() + S.serverClockOffsetMs) / 1000);
-}
-
-function shipEtaSecs(ship) {
-  if (!ship) return 0;
-  const final = ship.final_arrival_epoch_seconds;
-  if (final && final > 0) return final - serverNowEpoch();
-  return ship.arrival_epoch_seconds - serverNowEpoch();
-}
-
+// serverNowEpoch, shipEtaSecs moved to game-time.js (imported above).
 // fmtNumber, formatLoot, ts, eta, clamp01, sleep moved to format.js (imported above).
 
 async function refreshShipArrival() {
@@ -472,78 +386,8 @@ async function refreshShipUntil(done) {
   return null;
 }
 
-function shipAtDestination(ship) {
-  return ship &&
-    ship.x === ship.dest_x &&
-    ship.y === ship.dest_y &&
-    ship.z === ship.dest_z;
-}
-
-function shipVisuallyArrived(ship) {
-  return ship &&
-    (ship.arrival_epoch_seconds === 0 ||
-      (shipAtDestination(ship) && serverNowEpoch() >= ship.arrival_epoch_seconds));
-}
-
-function shipVisuallyTraveling(ship) {
-  return ship &&
-    ship.arrival_epoch_seconds > 0 &&
-    !shipVisuallyArrived(ship) &&
-    ship.dest_x != null &&
-    ship.dest_y != null;
-}
-
-function shipAtNode(ship, nodeId) {
-  return ship && nodeId != null && ship.current_node_id === nodeId && shipVisuallyArrived(ship);
-}
-
-function shipAtPlanet(ship, planet) {
-  return shipAtNode(ship, planet?.node_id);
-}
-
-function createTravelAnim(ship, etaSeconds) {
-  if (!ship || etaSeconds <= 0) return null;
-  const dep = ship.departure_epoch_seconds;
-  const arr = ship.arrival_epoch_seconds;
-  let startMs, durationMs;
-  if (dep && arr && arr > dep) {
-    durationMs = (arr - dep) * 1000;
-    const elapsedMs = Math.max(0, serverNowEpoch() - dep) * 1000;
-    startMs = Date.now() - elapsedMs;
-  } else {
-    durationMs = etaSeconds * 1000;
-    startMs = Date.now();
-  }
-  return {
-    shipId: ship.id,
-    fromX: ship.x,
-    fromY: ship.y,
-    fromZ: ship.z,
-    destX: ship.dest_x,
-    destY: ship.dest_y,
-    destZ: ship.dest_z,
-    departure: ship.departure_epoch_seconds,
-    startMs,
-    durationMs,
-  };
-}
-
-function activeTravelAnim(ship) {
-  if (!ship || !RT.travelAnim) return null;
-  if (RT.travelAnim.shipId !== ship.id) return null;
-  if (RT.travelAnim.fromX !== ship.x || RT.travelAnim.fromY !== ship.y) return null;
-  if (RT.travelAnim.destX !== ship.dest_x || RT.travelAnim.destY !== ship.dest_y || RT.travelAnim.destZ !== ship.dest_z) return null;
-  // Invalidate when the arc schedule shifted (e.g. resuming after a power outage)
-  // so the animation is rebuilt from the fresh departure/arrival timestamps.
-  if (RT.travelAnim.departure !== ship.departure_epoch_seconds) return null;
-  if (!shipVisuallyTraveling(ship)) return null;
-  return RT.travelAnim;
-}
-
-function travelAnimComplete(ship) {
-  const anim = activeTravelAnim(ship);
-  return !!anim && Date.now() - anim.startMs >= anim.durationMs;
-}
+// shipAtDestination, shipVisuallyArrived, shipVisuallyTraveling, shipAtNode, shipAtPlanet,
+// createTravelAnim, activeTravelAnim, travelAnimComplete moved to game-time.js (imported above).
 
 function startEtaTimer(arrivalEpoch) {
   if (RT.etaInterval) clearInterval(RT.etaInterval);
@@ -1022,90 +866,8 @@ function updateBell() {
   }
 }
 
-let _sseRetryMs = 2000;
-
-const _sseHandlers = {};
-function onSSEEvent(event, fn) {
-  if (!_sseHandlers[event]) _sseHandlers[event] = [];
-  _sseHandlers[event].push(fn);
-}
-
-function startSSE() {
-  if (!S.player || RT.sseSource) return;
-  const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
-  RT.sseSource = src;
-  src.onopen = () => { _sseRetryMs = 2000; };
-  // Unnamed events: initial unread_count on connect
-  src.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; updateBell(); }
-  };
-  // Named event: notification
-  src.addEventListener('notification', (e) => {
-    const data = JSON.parse(e.data);
-    if (Array.isArray(data)) {
-      S.notifications.unshift(...data);
-      S.unreadCount += data.filter(n => !n.read).length;
-      updateBell();
-      if (S.notifOpen) renderNotifList();
-      if (data.some(n => !n.silent)) playUiSound('notification');
-      data.filter(n => !n.silent).forEach(n => showTopAlert('info', n.text, { silent: true }));
-    }
-  });
-  // Named event: planet state change from tick / claim
-  src.addEventListener('planet', (e) => {
-    const data = JSON.parse(e.data);
-    const idx = S.planets.findIndex(p => p.id === data.id);
-    if (idx !== -1) Object.assign(S.planets[idx], data);
-    if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
-    (_sseHandlers['planet'] || []).forEach(fn => fn(data));
-    if (S.missionObjective) refreshMissionObjective().catch(() => {});
-  });
-  // Named event: ship state change from tick
-  src.addEventListener('ship', (e) => {
-    const data = JSON.parse(e.data);
-    if (S.ship?.id === data.id) {
-      S.ship = syncShipTravelAnimation({ ...S.ship, ...data });
-      updateTopbarShipStats();
-      anchorShipEnergy();
-      (_sseHandlers['ship'] || []).forEach(fn => fn(data));
-      if (S.missionObjective) refreshMissionObjective().catch(() => {});
-    } else {
-      (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
-    }
-  });
-  // Named event: player profile / onboarding state updated.
-  src.addEventListener('player', (e) => {
-    const data = JSON.parse(e.data);
-    const wasOnboardingComplete = onboardingIsComplete();
-    if (S.player?.id === data.id) updateStoredPlayer(data);
-    (_sseHandlers['player'] || []).forEach(fn => fn(data));
-    const onboardingChanged = Object.keys(data || {}).some(k => k.startsWith('onboarding_'));
-    if ((!wasOnboardingComplete && onboardingIsComplete()) || (onboardingChanged && S.missionObjective)) {
-      refreshMissionObjective().catch(() => {});
-    }
-  });
-  // Named event: new planets added to galaxy
-  src.addEventListener('galaxy_updated', () => {
-    (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
-  });
-  // Named event: global Doronzo campaign state changed.
-  src.addEventListener('doronzo_status', (e) => {
-    const data = JSON.parse(e.data);
-    S.doronzoStatus = data;
-    (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
-  });
-  // Named event: incoming direct message
-  src.addEventListener('chat', (e) => {
-    const data = JSON.parse(e.data);
-    (_sseHandlers['chat'] || []).forEach(fn => fn(data));
-  });
-  src.onerror = () => {
-    src.close();
-    RT.sseSource = null;
-    setTimeout(() => { _sseRetryMs = Math.min(_sseRetryMs * 2, 60000); startSSE(); }, _sseRetryMs);
-  };
-}
+// The SSE EventSource lifecycle + onSSEEvent registry moved to sse.js (imported above); its app
+// reactions are wired via setSseHooks at init.
 
 function _loadScript(src) {
   return new Promise((resolve, reject) => {

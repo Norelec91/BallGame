@@ -1,0 +1,113 @@
+'use strict';
+
+/* Server-sent events: the EventSource lifecycle (connect + auto-reconnect) and the onSSEEvent
+ * handler registry. Depends only on app-state (S/RT) and the API base. The app-side reactions the
+ * event handlers trigger (DOM updates, mission refresh, ship-anim sync) are injected via setSseHooks
+ * so this stays a leaf and avoids a circular import with app-core. The generic S/RT mutations stay
+ * here; modules subscribe to events via onSSEEvent as before.
+ */
+
+import { S, RT } from './app-state.js';
+import { API } from './api.js';
+
+let _sseRetryMs = 2000;
+
+const _sseHandlers = {};
+function onSSEEvent(event, fn) {
+  if (!_sseHandlers[event]) _sseHandlers[event] = [];
+  _sseHandlers[event].push(fn);
+}
+
+// Injected by app-core (setSseHooks): the imperative app reactions the handlers trigger.
+const _hooks = {
+  updateBell: () => {},
+  renderNotifList: () => {},
+  playUiSound: () => {},
+  showTopAlert: () => {},
+  refreshMissionObjective: () => Promise.resolve(),
+  syncShipTravelAnimation: (ship) => ship,
+  updateTopbarShipStats: () => {},
+  anchorShipEnergy: () => {},
+  updateStoredPlayer: () => {},
+  onboardingIsComplete: () => true,
+};
+function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
+
+function startSSE() {
+  if (!S.player || RT.sseSource) return;
+  const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
+  RT.sseSource = src;
+  src.onopen = () => { _sseRetryMs = 2000; };
+  // Unnamed events: initial unread_count on connect
+  src.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; _hooks.updateBell(); }
+  };
+  // Named event: notification
+  src.addEventListener('notification', (e) => {
+    const data = JSON.parse(e.data);
+    if (Array.isArray(data)) {
+      S.notifications.unshift(...data);
+      S.unreadCount += data.filter(n => !n.read).length;
+      _hooks.updateBell();
+      if (S.notifOpen) _hooks.renderNotifList();
+      if (data.some(n => !n.silent)) _hooks.playUiSound('notification');
+      data.filter(n => !n.silent).forEach(n => _hooks.showTopAlert('info', n.text, { silent: true }));
+    }
+  });
+  // Named event: planet state change from tick / claim
+  src.addEventListener('planet', (e) => {
+    const data = JSON.parse(e.data);
+    const idx = S.planets.findIndex(p => p.id === data.id);
+    if (idx !== -1) Object.assign(S.planets[idx], data);
+    if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
+    (_sseHandlers['planet'] || []).forEach(fn => fn(data));
+    if (S.missionObjective) _hooks.refreshMissionObjective().catch(() => {});
+  });
+  // Named event: ship state change from tick
+  src.addEventListener('ship', (e) => {
+    const data = JSON.parse(e.data);
+    if (S.ship?.id === data.id) {
+      S.ship = _hooks.syncShipTravelAnimation({ ...S.ship, ...data });
+      _hooks.updateTopbarShipStats();
+      _hooks.anchorShipEnergy();
+      (_sseHandlers['ship'] || []).forEach(fn => fn(data));
+      if (S.missionObjective) _hooks.refreshMissionObjective().catch(() => {});
+    } else {
+      (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
+    }
+  });
+  // Named event: player profile / onboarding state updated.
+  src.addEventListener('player', (e) => {
+    const data = JSON.parse(e.data);
+    const wasOnboardingComplete = _hooks.onboardingIsComplete();
+    if (S.player?.id === data.id) _hooks.updateStoredPlayer(data);
+    (_sseHandlers['player'] || []).forEach(fn => fn(data));
+    const onboardingChanged = Object.keys(data || {}).some(k => k.startsWith('onboarding_'));
+    if ((!wasOnboardingComplete && _hooks.onboardingIsComplete()) || (onboardingChanged && S.missionObjective)) {
+      _hooks.refreshMissionObjective().catch(() => {});
+    }
+  });
+  // Named event: new planets added to galaxy
+  src.addEventListener('galaxy_updated', () => {
+    (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
+  });
+  // Named event: global Doronzo campaign state changed.
+  src.addEventListener('doronzo_status', (e) => {
+    const data = JSON.parse(e.data);
+    S.doronzoStatus = data;
+    (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
+  });
+  // Named event: incoming direct message
+  src.addEventListener('chat', (e) => {
+    const data = JSON.parse(e.data);
+    (_sseHandlers['chat'] || []).forEach(fn => fn(data));
+  });
+  src.onerror = () => {
+    src.close();
+    RT.sseSource = null;
+    setTimeout(() => { _sseRetryMs = Math.min(_sseRetryMs * 2, 60000); startSSE(); }, _sseRetryMs);
+  };
+}
+
+export { onSSEEvent, startSSE, setSseHooks };
