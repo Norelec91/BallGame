@@ -239,32 +239,7 @@
   </div>
 </div>
 
-<!-- Attack preview modal -->
-<div id="attack-preview-modal" class="rts-modal attack-preview-modal">
-  <div id="attack-preview-box" class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div id="attack-preview-title" class="rts-modal-title">ATTACK PREVIEW</div>
-      <button class="btn btn-ghost btn-icon rts-modal-close attack-preview-cancel" id="attack-preview-cancel" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div id="attack-preview-body" class="rts-modal-body"></div>
-    <div id="attack-preview-actions" class="rts-modal-compose attack-preview-actions">
-      <button class="btn btn-danger attack-preview-confirm" id="attack-preview-confirm" type="button">ATTACK</button>
-    </div>
-  </div>
-</div>
-
-<!-- Combat result modal -->
-<div id="combat-result-modal" class="rts-modal attack-preview-modal">
-  <div id="combat-result-box" class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div id="combat-result-title" class="rts-modal-title">
-        <span class="rts-modal-title-text">BATTLE RESULT</span>
-      </div>
-      <button class="btn btn-ghost btn-icon rts-modal-close combat-result-close" id="combat-result-close" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div id="combat-result-body" class="rts-modal-body"></div>
-  </div>
-</div>
+<!-- Combat preview/result modals are now Svelte (CombatPreviewModal/CombatResultModal in #svelte-modals). -->
 
 <!-- First-voyage finale: one-time onboarding payoff -->
 <div id="onboarding-complete-modal" class="rts-modal attack-preview-modal">

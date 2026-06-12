@@ -1879,79 +1879,25 @@ function openCombatPreviewModal({
   warnings = [],
   errorLabel = 'Action failed',
 }, onConfirm) {
-  const modal = el('attack-preview-modal');
-  const titleEl = el('attack-preview-title');
-  const body = el('attack-preview-body');
-  const confirmBtn = el('attack-preview-confirm');
-  const cancelBtn = el('attack-preview-cancel');
-  if (!modal || !body || !confirmBtn || !cancelBtn) {
-    onConfirm?.(null, () => {});
-    return;
-  }
-
-  if (titleEl) titleEl.textContent = title;
-  confirmBtn.textContent = confirmLabel;
-  confirmBtn.className = `btn ${confirmClass} attack-preview-confirm`;
-
+  // Build the render config (the Monte-Carlo math + attacker stats stay here) and hand it to
+  // CombatPreviewModal.svelte via S.combatPreview; the component renders it and runs onConfirm.
   const attacker = shipCombatPreviewStats(S.ship);
   const stance = S.ship?.stance || DEFAULT_STANCE;
   const stanceLabel = STANCE_LABELS[stance] || STANCE_LABELS[DEFAULT_STANCE];
   const attackerHp = attacker.hull > 0 ? `${fmtNumber(attacker.hp)}/${fmtNumber(attacker.hull)}` : (attacker.hp || '?');
   const targetHp = targetStats?.hull > 0 ? `${fmtNumber(targetStats.hp)}/${fmtNumber(targetStats.hull)}` : (targetStats?.hp || '?');
   const resolvedSuccess = success || attackSuccessPreview(attacker, targetStats || {}, stance, { defenderTiesWin });
-  const warningHtml = warnings.map(w => `<div class="attack-preview-warning">${esc(w)}</div>`).join('');
   const renderedTargetRows = targetRows.length ? targetRows : [
     ['Hull', targetHp],
     ['Attack', targetStats?.attack ?? 0],
     ['Defense', targetStats?.defense ?? 0],
     ['Power', targetStats?.powered ? 'ON' : 'UNKNOWN/OFF'],
   ];
-
-  body.innerHTML = `
-    <div class="attack-preview-panel">
-      <div class="attack-preview-target">
-        <div class="attack-preview-name">${esc(targetName)}</div>
-        <div class="attack-preview-owner">Owner: ${esc(targetOwner)}</div>
-      </div>
-      <div class="attack-preview-grid">
-        <div class="attack-preview-side">
-          <div class="attack-preview-side-title">Your ship</div>
-          <div class="attack-preview-stat"><span>Hull</span><strong>${attackerHp}</strong></div>
-          <div class="attack-preview-stat"><span>Attack</span><strong>${attacker.attack}</strong></div>
-          <div class="attack-preview-stat"><span>Defense</span><strong>${attacker.defense}</strong></div>
-          <div class="attack-preview-stat"><span>Stance</span><strong>${esc(stanceLabel)}</strong></div>
-        </div>
-        <div class="attack-preview-vs">VS</div>
-        <div class="attack-preview-side">
-          <div class="attack-preview-side-title">${esc(targetSideTitle)}</div>
-          ${renderedTargetRows.map(([label, value]) => `<div class="attack-preview-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}
-        </div>
-      </div>
-      <div class="attack-preview-success attack-preview-success-${resolvedSuccess.tone}">
-        <span>Success chance</span>
-        <strong>${resolvedSuccess.label}</strong>
-      </div>
-      ${warningHtml}
-    </div>
-  `;
-
-  const close = () => {
-    modal.classList.remove('open');
-    confirmBtn.onclick = null;
-    cancelBtn.onclick = null;
+  S.combatPreview = {
+    title, confirmLabel, confirmClass, targetName, targetOwner, targetSideTitle,
+    attacker: { hp: attackerHp, attack: attacker.attack, defense: attacker.defense, stanceLabel },
+    targetRows: renderedTargetRows, success: resolvedSuccess, warnings, errorLabel, onConfirm,
   };
-
-  cancelBtn.onclick = close;
-  confirmBtn.onclick = async e => {
-    e.preventDefault();
-    try {
-      await onConfirm?.(confirmBtn, close);
-      close();
-    } catch (err) {
-      showTopAlert('err', errorMessage(err, errorLabel));
-    }
-  };
-  modal.classList.add('open');
 }
 
 function openAttackPreviewModal(targetShip, onConfirm) {
@@ -1991,45 +1937,8 @@ function openConquerPreviewModal(planet, onConfirm) {
 }
 
 function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcomeLabel = '', rows = [], loot = null } = {}) {
-  const modal = el('combat-result-modal');
-  const titleEl = el('combat-result-title')?.querySelector('.rts-modal-title-text') || el('combat-result-title');
-  const body = el('combat-result-body');
-  const closeBtn = el('combat-result-close');
-  if (!modal || !body || !closeBtn) return;
-
-  if (titleEl) titleEl.textContent = title;
-
-  const rowsHtml = rows.map(([label, value]) =>
-    `<div class="attack-preview-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
-  let lootHtml = '';
-  if (loot) {
-    const lootText = loot.length
-      ? loot.map(it => `${fmtNumber(it.quantity)}x ${it.item_name}`).join(', ')
-      : 'nothing';
-    lootHtml = `<div class="attack-preview-stat"><span>Loot</span><strong>${esc(lootText)}</strong></div>`;
-  }
-
-  body.innerHTML = `
-    <div class="attack-preview-panel">
-      <div class="attack-preview-success attack-preview-success-${tone}">
-        <strong>${esc(outcomeLabel)}</strong>
-      </div>
-      ${rowsHtml}
-      ${lootHtml}
-    </div>
-  `;
-
-  const close = () => {
-    modal.classList.remove('open');
-    closeBtn.onclick = null;
-    modal.onclick = null;
-  };
-
-  closeBtn.onclick = close;
-  modal.onclick = e => {
-    if (e.target === modal) close();
-  };
-  modal.classList.add('open');
+  // Rendered by CombatResultModal.svelte from S.combatResult.
+  S.combatResult = { title, tone, outcomeLabel, rows, loot };
 }
 
 function ensureOnboardingClimateModal() {

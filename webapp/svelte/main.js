@@ -9,6 +9,7 @@ import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';
 import NotificationsDrawer from './NotificationsDrawer.svelte';
 import LeaderboardDrawer from './LeaderboardDrawer.svelte';
+import ModalsHost from './ModalsHost.svelte';
 import Router from './Router.svelte';
 
 // Full top bar (ship status + rankings/bell/account menu). Mounts into #top-bar, replacing the static
@@ -47,6 +48,12 @@ if (leaderboardHost) {
   leaderboardHost.replaceChildren();
   mount(LeaderboardDrawer, { target: leaderboardHost, props: { host: leaderboardHost } });
 }
+
+// Global store-driven modals (combat preview/result) in their own body-level host.
+const modalsHost = document.createElement('div');
+modalsHost.id = 'svelte-modals';
+document.body.appendChild(modalsHost);
+mount(ModalsHost, { target: modalsHost });
 
 // Screen Router: renders the active screen into #main from S.route (replaces the register()/_doNavigate
 // render path + the mountScreen bridge). #main is the DOM overlay; the map galaxy / planet globe render

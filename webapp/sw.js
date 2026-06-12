@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v84';
+const CACHE = 'ballgame-v85';
 
 const STATIC = [
   '/',
@@ -105,6 +105,7 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request).then(r => r ?? new Response('', { status: 503, statusText: 'Offline' })))
   );
 });
+
 
 
 
