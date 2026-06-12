@@ -6,9 +6,8 @@
   // (Named AppHeader to avoid a case-only filename clash with Topbar.svelte on case-insensitive FS.)
   import { onMount } from 'svelte';
   import {
-    navigate, openNotifDrawer, logout, toggleSound, toggleMusic, onboardingStep, fmtNumber,
+    S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, onboardingStep, fmtNumber,
   } from '../app-core.js';
-  import { openLeaderboardDrawer } from '../app-leaderboard.js';
   import { sStore } from './store.js';
   import { route } from './stores/route.js';
   import { missionObjective } from './stores/onboarding.js';
@@ -25,7 +24,7 @@
   $: hasUnread = ($unreadCount || 0) > 0;
   $: countLabel = ($unreadCount || 0) > 99 ? '99+' : fmtNumber($unreadCount || 0);
 
-  function openRankings() { accountOpen = false; openLeaderboardDrawer(); }
+  function openRankings() { accountOpen = false; S.leaderboardOpen = true; }
   function openBell() { accountOpen = false; openNotifDrawer(); }
   function goProfile() { accountOpen = false; navigate('profile'); }
 

@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v82';
+const CACHE = 'ballgame-v83';
 
 const STATIC = [
   '/',
@@ -25,7 +25,6 @@ const STATIC = [
   '/app-core.js',
   '/app-map.js',
   '/app-myplanets.js',
-  '/app-leaderboard.js',
   '/app-boot.js',
   '/planet-viewer.js',
   '/svelte-dist/ballgame-svelte.js',
@@ -106,6 +105,7 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request).then(r => r ?? new Response('', { status: 503, statusText: 'Offline' })))
   );
 });
+
 
 
 
