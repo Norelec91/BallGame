@@ -12,6 +12,8 @@ import {
 } from './app-core.js';
 // Deterministic galaxy layout — shared leaf module (also used by the three.js scene/spike).
 import { hash01 as _hash01, computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
+// Flag-gated three.js galaxy renderer (Step 5 cutover). Leaflet stays the default until parity.
+import { createGalaxyScene } from './galaxy-scene.js';
 
 // Neutral (unclaimed) planets render in white — the neutral "Gaia" color.
 const GAIA_COLOR = '#ffffff';
@@ -327,7 +329,157 @@ function updateMapEtaOverlay() {
 }
 
 // Screen: Map
+// ── Flag-gated three.js map (Step 5) ─────────────────────────────────────────
+// Off by default; the live Leaflet map is unchanged. Turn it on with ?three=1 in the URL (or
+// localStorage three_map=1) and reopen the map; ?three=0 turns it back off.
+function useThreeMap() {
+  try { return localStorage.getItem('three_map') === '1'; } catch (_) { return false; }
+}
+(function () {
+  try {
+    const p = new URLSearchParams(location.search).get('three');
+    if (p === '1') localStorage.setItem('three_map', '1');
+    else if (p === '0') localStorage.removeItem('three_map');
+  } catch (_) { /* storage blocked */ }
+})();
+
+let _scene = null, _sceneRaf = null;
+
+function planetForNode(nodeId) {
+  return S.planets.find(p => Number(p.node_id) === Number(nodeId)) || null;
+}
+
+// Tap routing for the three.js scene: ship → cluster → node, by the existing pick radii.
+function handleScenePick(sx, sy) {
+  const scene = _scene; if (!scene) return;
+  const radii = mapPickRadii();
+  let ship = null, sd = radii.shipPick ** 2;
+  for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < sd) { sd = d; ship = h; } }
+  let node = null, nd = radii.planetPick ** 2;
+  for (const ni of scene.nodeIndex) { if (!ni) continue; const p = scene.projectWorld(ni.x, ni.y); const d = (p.x - sx) ** 2 + (p.y - sy) ** 2; if (d < nd) { nd = d; node = ni; } }
+  let cluster = null, cd = radii.clusterPick ** 2;
+  for (const c of scene.getClusterHits()) { const d = (c.x - sx) ** 2 + (c.y - sy) ** 2; if (d < cd) { cd = d; cluster = c; } }
+
+  if (cluster && !node && !ship) selectMapItem(planetForNode(cluster.node_id));
+  else if (ship && (!node || sd <= nd)) selectMapShip(ship.ship, ship.kind);
+  else if (node) selectMapItem(node.ref);
+  else selectMapItem(null);
+  scene.redraw();
+}
+
+// Zoom-into-planet "dive": open the planet detail when fully dived (reset when zoomed back out).
+function handleSceneDive(planet, progress) {
+  if (planet && progress >= 0.999 && !_map.dived) { _map.dived = true; navigate('planet', { planet }); }
+  else if (progress < 0.5) _map.dived = false;
+}
+
+async function renderThreeMap() {
+  main().innerHTML = `
+    <div id="map-screen">
+      <canvas id="map-starfield" class="map-starfield"></canvas>
+      <canvas id="map-canvas" class="map-leaflet"></canvas>
+      <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
+      <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
+      <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
+      <div class="map-tools">
+        <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
+          <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
+          <span id="map-sensor-count" class="map-sensor-count">${fmtNumber(0)}</span>
+        </button>
+      </div>
+      <button id="map-recenter-btn" class="map-recenter-btn" type="button" title="Center on ship" aria-label="Center map on your ship">${rtsIcon('crosshair')}</button>
+      <div id="map-panel" class="is-empty">
+        <div id="map-panel-handle"></div>
+        <div id="map-context" class="section">
+          <div id="map-info"></div>
+          <div id="map-actions"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  try {
+    await Promise.all([reloadMapData(), loadShip()]);
+  } catch (e) {
+    main().innerHTML = alert_('err', errorMessage(e, 'Unable to load map.'));
+    return;
+  }
+
+  _map.selected = null;
+  _map.travelPath = [];
+  _map.travelPathKey = null;
+  _map.palette = mapPalette();
+  _map.lmap = null;     // no Leaflet on this path; proj-dependent helpers self-guard on _map.proj
+  _map.proj = null;
+  _map.starfieldKey = null;
+
+  if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
+  if (_sceneRaf) { cancelAnimationFrame(_sceneRaf); _sceneRaf = null; }
+
+  const scene = _scene = createGalaxyScene(el('map-canvas'), {
+    transparent: true,
+    getState: () => ({
+      planets: S.planets, otherNodes: S.otherNodes, edges: S.edges,
+      nodeCoords: _map.nodeCoords, bounds: _map.bounds, ownerMap: _map.nodeOwnerMap,
+      selected: _map.selected, path: _map.path, ship: S.ship, visibleShips: S.mapVisibleShips,
+    }),
+    playerColor,
+    gaiaColor: GAIA_COLOR,
+    now: serverNowEpoch,
+    ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
+    routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
+    clusterMin: MAP_SHIP_CLUSTER_MIN,
+    palette: { accent: cssVar('--accent') },
+    onPick: handleScenePick,
+    onDive: handleSceneDive,
+  });
+
+  drawStarfield();
+  scene.redraw();
+
+  // Camera: restore the saved scene view, else frame the ship at a readable zoom (fallback: whole galaxy).
+  const onboardingPlanet = mapOnboardingPlanet();
+  const saved = (!onboardingPlanet && onboardingIsComplete()) ? S.mapCamera3 : null;
+  if (saved) {
+    scene.setCamera(saved);
+  } else {
+    scene.fit();
+    const shipNode = S.ship && _map.nodeCoords[S.ship.current_node_id];
+    if (shipNode) scene.setView(shipNode.x, shipNode.y, 8);
+  }
+  scene.setInteractive(onboardingIsComplete());
+  initMapPanelSwipe();
+
+  if (_map.resizeHandler) window.removeEventListener('resize', _map.resizeHandler);
+  _map.resizeHandler = () => { if (!el('map-canvas') || !_scene) return; _scene.resize(); _map.starfieldKey = null; drawStarfield(); };
+  window.addEventListener('resize', _map.resizeHandler);
+
+  let last = performance.now();
+  (function loop() {
+    if (!el('map-canvas')) {
+      _sceneRaf = null;
+      if (onboardingIsComplete() && _scene) S.mapCamera3 = _scene.getCamera();
+      if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
+      return;
+    }
+    const now = performance.now();
+    const dt = (now - last) / 1000; last = now;
+    if (_map.dirty) { _map.dirty = false; scene.redraw(); }
+    scene.setInteractive(onboardingIsComplete());
+    scene.frame(dt);
+    if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
+        (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
+        !_map.shipArrivalRefreshing) {
+      _map.shipArrivalRefreshing = true;
+      const previousShip = S.ship;
+      refreshShipHop(previousShip).finally(() => { _map.shipArrivalRefreshing = false; });
+    }
+    _sceneRaf = requestAnimationFrame(loop);
+  })();
+}
+
 register('map', async () => {
+  if (useThreeMap()) { await renderThreeMap(); return; }
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-starfield" class="map-starfield"></canvas>
@@ -1269,10 +1421,11 @@ function drawMap() {
 // its own backdrop canvas behind Leaflet. Repainted only when the viewport size changes.
 function drawStarfield() {
   const canvas = el('map-starfield');
+  if (!canvas) return;
   const map = _map.lmap;
-  if (!canvas || !map) return;
-  const size = map.getSize();
-  const W = size.x, H = size.y;
+  // Leaflet path uses the map size; the three.js path (no lmap) falls back to the viewport.
+  const W = map ? map.getSize().x : (canvas.clientWidth || window.innerWidth);
+  const H = map ? map.getSize().y : (canvas.clientHeight || window.innerHeight);
   const key = `${W}x${H}`;
   if (_map.starfieldKey === key && canvas.width) return;
   _map.starfieldKey = key;

@@ -39,10 +39,11 @@ function createGalaxyScene(canvas, deps) {
   const playerColor = deps.playerColor;
   const gaiaColor = deps.gaiaColor || '#ffffff';
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: !!deps.transparent });
   const DPR = Math.min(window.devicePixelRatio || 1, 2);
   renderer.setPixelRatio(DPR);
-  renderer.setClearColor(0x0d1f2d, 1);
+  // Transparent clear lets the host's starfield show through (app); opaque bg for the standalone harness.
+  if (deps.transparent) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0x0d1f2d, 1);
 
   const scene = new THREE.Scene();
   let W = canvas.clientWidth || window.innerWidth, H = canvas.clientHeight || window.innerHeight;
@@ -62,7 +63,7 @@ function createGalaxyScene(canvas, deps) {
   // canvas, repositioned each frame via projectWorld for culled + zoom-gated nodes/ships/clusters.
   const labelLayer = deps.labelContainer || document.createElement('div');
   if (!deps.labelContainer) {
-    labelLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;';
+    labelLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:3;';
     (canvas.parentElement || document.body).appendChild(labelLayer);
   }
   const _ownsLabelLayer = !deps.labelContainer;
@@ -473,6 +474,17 @@ function createGalaxyScene(canvas, deps) {
     if (deps.onDive) deps.onDive(progress > 0 ? planet : null, progress);
   }
 
+  // Centre the camera on a world point at fitZoom * scale (1 == whole-galaxy fit). Used for the
+  // app's ship/tutorial framing and camera save/restore.
+  function setView(cx, cy, scale) {
+    camera.position.set(cx, cy, 10);
+    camera.zoom = fitZoom * Math.max(1e-6, scale);
+    camera.updateProjectionMatrix();
+  }
+
+  // Enable/disable gestures (the onboarding camera lock).
+  function setInteractive(b) { if (b) controls.enable(); else controls.disable(); }
+
   // Centre the camera on the selected node at fitZoom * scaleMul (used to trigger/animate the dive).
   function focusSelected(scaleMul) {
     const st = deps.getState();
@@ -515,7 +527,7 @@ function createGalaxyScene(canvas, deps) {
   return {
     redraw, frame, fit, resize, destroy, setCamera, getCamera, getScale, projectWorld,
     screenToWorld: controls.screenToWorld,
-    focusSelected,
+    focusSelected, setView, setInteractive,
     get nodeIndex() { return nodeIndex; },
     getShipHits() { return shipHits; },
     getClusterHits() { return clusterHits; },
