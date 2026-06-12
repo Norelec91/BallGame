@@ -473,6 +473,9 @@ async function renderThreeMap() {
   _map.resizeHandler = () => { if (!el('map-canvas') || !_scene) return; _scene.resize(); _map.starfieldKey = null; drawStarfield(); };
   window.addEventListener('resize', _map.resizeHandler);
 
+  // The shortest-path line is fetched async by updateMapInfo; redraw as soon as it lands so it isn't
+  // delayed until the next dirty tick (drawMap, which the Leaflet path used, is a no-op here).
+  let lastPathRef = _map.path;
   let last = performance.now();
   (function loop() {
     if (!el('map-canvas')) {
@@ -484,6 +487,7 @@ async function renderThreeMap() {
     const now = performance.now();
     const dt = (now - last) / 1000; last = now;
     if (_map.dirty) { _map.dirty = false; scene.redraw(); }
+    if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redraw(); }
     scene.setInteractive(onboardingIsComplete());
     scene.frame(dt);
     updateMapEtaOverlay();
