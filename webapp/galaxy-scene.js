@@ -30,6 +30,8 @@ const EDGE_FAINT = 0.08;         // unowned / cross-owner edges (faint base)
 const EDGE_OWNED = 0.45;         // both endpoints same owner — owner-coloured "territory" arcs
 const ORBIT_RADIUS_PX = 11;      // ship orbit offset from a node centre (px)
 const SHIP_HIT_PX = 22;          // tap radius for ship markers (px)
+const NAME_SCALE = 6;            // show ALL names at/after this scale (old MAP_NAME_MIN_SCALE)
+const OWNED_SCALE = 1.3;         // show owned/capital/ship-here planet names at/after this scale
 
 function createGalaxyScene(canvas, deps) {
   const playerColor = deps.playerColor;
@@ -52,6 +54,16 @@ function createGalaxyScene(canvas, deps) {
     const g = cv.getContext('2d'); g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 2, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
     const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   })();
+
+  // HTML overlay label layer (the Vue-ready text layer): pooled absolutely-positioned divs over the
+  // canvas, repositioned each frame via projectWorld for culled + zoom-gated nodes/ships/clusters.
+  const labelLayer = deps.labelContainer || document.createElement('div');
+  if (!deps.labelContainer) {
+    labelLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;';
+    (canvas.parentElement || document.body).appendChild(labelLayer);
+  }
+  const _ownsLabelLayer = !deps.labelContainer;
+  const labelPool = [];
 
   // ── geometry holders ────────────────────────────────────────────────────────
   let nodePoints = null;           // Points: planets + other nodes
@@ -92,6 +104,7 @@ function createGalaxyScene(canvas, deps) {
   const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; scene.add(shipSelRing);
 
   let shipHits = [], clusterHits = [];
+  const shipNodeIds = new Set();   // nodes that currently host a ship (for "ship-here" label gating)
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _sc = new THREE.Vector3();
 
   function makeShipGeometry() {
@@ -142,6 +155,9 @@ function createGalaxyScene(canvas, deps) {
     const clusterMin = deps.clusterMin || 4;
     const radius = ORBIT_RADIUS_PX / camera.zoom;
     shipHits = []; clusterHits = [];
+    shipNodeIds.clear();
+    for (const m of (st.visibleShips || [])) if (m.current_node_id != null) shipNodeIds.add(m.current_node_id);
+    if (st.ship && st.ship.current_node_id != null) shipNodeIds.add(st.ship.current_node_id);
     let i = 0;
 
     // Foreign ships: group stationary by node, separate travellers.
@@ -226,6 +242,73 @@ function createGalaxyScene(canvas, deps) {
     shipSelRing.material.color.set(deps.ownColor ? deps.ownColor() : '#00b4d8');
     shipSelRing.visible = true;
   }
+
+  // ── HTML overlay labels (names + cluster counts), zoom-gated like the old map ─
+  function labelAt(i) {
+    if (!labelPool[i]) {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:absolute;white-space:nowrap;pointer-events:none;font-family:Consolas,"Lucida Console",Monaco,monospace;line-height:1;';
+      labelLayer.appendChild(d);
+      labelPool[i] = d;
+    }
+    return labelPool[i];
+  }
+
+  function emitLabel(i, text, x, y, color, weight, fontPx, badge) {
+    const d = labelAt(i);
+    d.textContent = text;
+    d.style.color = color;
+    d.style.fontWeight = weight || 'normal';
+    d.style.fontSize = fontPx + 'px';
+    d.style.left = x + 'px';
+    d.style.top = y + 'px';
+    d.style.transform = badge ? 'translate(-50%,-50%)' : 'translate(-50%,0)';
+    d.style.background = badge ? 'rgba(3,8,10,.92)' : 'transparent';
+    d.style.border = badge ? '1px solid rgba(0,180,216,.72)' : '0';
+    d.style.padding = badge ? '1px 5px' : '0';
+    d.style.borderRadius = badge ? '4px' : '0';
+    d.style.display = '';
+    return i + 1;
+  }
+
+  function updateLabels() {
+    const st = deps.getState(); if (!st) { hideLabelsFrom(0); return; }
+    const scale = getScale();
+    const selId = selectedNodeId(st.selected);
+    const showAll = scale >= NAME_SCALE;
+    let li = 0;
+
+    // Node names: selected always; everything at NAME_SCALE; owned/capital/ship-here planets at OWNED_SCALE.
+    for (const ni of nodeIndex) {
+      if (!ni) continue;
+      const selected = ni.id === selId;
+      let show = selected || showAll;
+      if (!show && ni.kind === 'planet' && scale >= OWNED_SCALE)
+        show = ni.ownerId > 0 || ni.ref.is_capital || shipNodeIds.has(ni.id);
+      if (!show) continue;
+      const p = projectWorld(ni.x, ni.y);
+      if (p.x < -60 || p.y < -20 || p.x > W + 60 || p.y > H + 30) continue;   // viewport cull
+      const name = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : `#${ni.id}`);
+      li = emitLabel(li, name, p.x, p.y + 7, selected ? '#d0eaf8' : '#7aaabb', selected ? 'bold' : '', selected ? 10 : 9);
+    }
+
+    // Ship names: own + human-owned always; NPC (negative owner) only at NAME_SCALE.
+    for (const h of shipHits) {
+      const m = h.ship; if (!m || !m.name) continue;
+      const human = h.kind === 'own' || !(m.owner_id != null && m.owner_id < 0);
+      if (!human && !showAll) continue;
+      const color = h.kind === 'own' ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
+        : (m.tier === 'intel' && m.owner_id != null ? playerColor(m.owner_id) : '#7aaabb');
+      li = emitLabel(li, m.name, h.x, h.y + 11, color, '', 9);
+    }
+
+    // Cluster "🚀×N" badges.
+    for (const c of clusterHits) li = emitLabel(li, `🚀×${c.ships.length}`, c.x, c.y, '#d0eaf8', 'bold', 10, true);
+
+    hideLabelsFrom(li);
+  }
+
+  function hideLabelsFrom(i) { for (let k = i; k < labelPool.length; k++) labelPool[k].style.display = 'none'; }
 
   // ── build / rebuild the static graph from state ──────────────────────────────
   function redraw() {
@@ -377,6 +460,7 @@ function createGalaxyScene(canvas, deps) {
   function frame(dt) {
     controls.update(dt || 0);
     updateShips();
+    updateLabels();
     renderer.render(scene, camera);
   }
 
@@ -393,6 +477,7 @@ function createGalaxyScene(canvas, deps) {
       if (!o) return; scene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
     dotTex.dispose();
+    if (_ownsLabelLayer) labelLayer.remove(); else labelLayer.replaceChildren();
     renderer.dispose();
   }
 
