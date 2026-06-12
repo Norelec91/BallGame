@@ -614,8 +614,8 @@ function isOnboardingObjective(objective = S.missionObjective) {
 
 function applyOnboardingGate() {
   // Tab visibility and the rankings button are now reactive (TabBar.svelte / AppHeader.svelte). The
-  // only remaining imperative bit is closing the (still-vanilla) leaderboard drawer during onboarding.
-  if (onboardingStep()) el('leaderboard-drawer')?.classList.remove('open');
+  // only remaining bit is closing the leaderboard drawer (LeaderboardDrawer.svelte) during onboarding.
+  if (onboardingStep()) S.leaderboardOpen = false;
 }
 
 // True when the scripted onboarding must not let the player reach `route` yet.

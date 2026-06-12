@@ -127,11 +127,9 @@ async function loadLeaderboard() {
   }
 }
 
-async function openLeaderboardDrawer() {
-  leaderboardDrawer()?.classList.add('open');
-  if (!leaderboardLoading) leaderboardLoaded = false;
-  await loadLeaderboard();
-  setTimeout(() => el('lb-search')?.focus(), 80);
+function openLeaderboardDrawer() {
+  // LeaderboardDrawer.svelte reacts to S.leaderboardOpen (toggles .open, fetches + renders the list).
+  S.leaderboardOpen = true;
 }
 
 el('rankings-btn')?.addEventListener('click', () => {

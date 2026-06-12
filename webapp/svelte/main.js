@@ -8,6 +8,7 @@ import AppHeader from './AppHeader.svelte';
 import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';
 import NotificationsDrawer from './NotificationsDrawer.svelte';
+import LeaderboardDrawer from './LeaderboardDrawer.svelte';
 import Router from './Router.svelte';
 
 // Full top bar (ship status + rankings/bell/account menu). Mounts into #top-bar, replacing the static
@@ -38,6 +39,13 @@ const notifDrawerHost = document.getElementById('notif-drawer');
 if (notifDrawerHost) {
   notifDrawerHost.replaceChildren();
   mount(NotificationsDrawer, { target: notifDrawerHost, props: { host: notifDrawerHost } });
+}
+
+// Rankings drawer (toggles #leaderboard-drawer's .open from S.leaderboardOpen).
+const leaderboardHost = document.getElementById('leaderboard-drawer');
+if (leaderboardHost) {
+  leaderboardHost.replaceChildren();
+  mount(LeaderboardDrawer, { target: leaderboardHost, props: { host: leaderboardHost } });
 }
 
 // Screen Router: renders the active screen into #main from S.route (replaces the register()/_doNavigate
