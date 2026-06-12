@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'ballgame-v32';
+const CACHE = 'ballgame-v33';
 
 const STATIC = [
   '/',
@@ -11,6 +11,7 @@ const STATIC = [
   '/game-time.js',
   '/api.js',
   '/sse.js',
+  '/palette.js',
   '/galaxy-layout.js',
   '/galaxy-controls.js',
   '/galaxy-scene.js',

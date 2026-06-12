@@ -18,6 +18,8 @@ import {
 import { API, api, errorMessage, isNetworkError, setApiHooks } from './api.js';
 // SSE lifecycle + onSSEEvent registry (leaf module; app reactions injected below).
 import { onSSEEvent, startSSE, setSseHooks } from './sse.js';
+// Player/owner colour palette (leaf module).
+import { PLAYER_COLORS, noteOwnerColors, playerColor } from './palette.js';
 
 // Wire the leaf modules' app couplings (injected so api.js/sse.js stay DOM-free leaves).
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
@@ -72,7 +74,7 @@ const SHIP_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', terraform
 const SHIP_SLOT_OPTIONS = SHIP_SLOTS.map(v => ({ value: v, label: SHIP_SLOT_LABELS[v] }));
 // The twelve player colors, in fixed player order
 // (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan, 6 Purple, 7 Gray, 8 Orange, 9 Brown, 10 Pink, 11 Violet, 12 Lime).
-const PLAYER_COLORS = ['#2f5fe0','#e23a3a','#2eb344','#e8d22e','#2bc2c2','#c43cd6','#9b9b9b','#e88a2a','#8b4513','#ff6ea9','#7d4fff','#9acd32'];
+// PLAYER_COLORS, noteOwnerColors, playerColor moved to palette.js (imported above).
 
 // Cost/balance constants. The backend (game/constants.py) is the source of truth
 // and serves these via GET /config/game-constants; loadGameConfig() fetches them
@@ -477,25 +479,7 @@ async function withScreen(fn) {
 // and the current player) via noteOwnerColors() into _playerColorOverrides, then matched here. An
 // owner whose chosen color hasn't been seen yet falls back to rotation until one of their planets
 // (or their own profile) is loaded.
-const _playerColorOverrides = {};   // playerId (signed) -> 1-based color_index
-function noteOwnerColors(planets) {
-  for (const p of planets || []) {
-    if (p && p.owner_id != null && p.owner && p.owner.color_index != null) {
-      _playerColorOverrides[p.owner_id] = p.owner.color_index;
-    }
-  }
-  if (S.player && S.player.color_index != null) _playerColorOverrides[S.player.id] = S.player.color_index;
-}
-function playerColor(ownerId) {
-  const id = Math.trunc(Number(ownerId));   // keep the sign: NPCs have negative ids
-  const n = PLAYER_COLORS.length;
-  const chosen = _playerColorOverrides[id];
-  if (chosen != null && chosen >= 1 && chosen <= n) return PLAYER_COLORS[chosen - 1];
-  // NPCs (id < 0) count from the end: -1 -> last color, -2 -> second to last, ... (wraps).
-  // Real players (id >= 0) count from the start: id 1 -> color 1 (the modulo keeps id 0 in range).
-  const index = id < 0 ? (n - 1) - ((-id - 1) % n) : ((id - 1) % n + n) % n;
-  return PLAYER_COLORS[index];
-}
+// (palette helpers moved to palette.js — see import above)
 function el(id) { return document.getElementById(id); }
 function main() { return el('main'); }
 
