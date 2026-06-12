@@ -105,28 +105,10 @@ register('login', () => {
   );
 });
 
-// ── Tab bar ───────────────────────────────────────────────────────────────────
-// The tab bar is TabBar.svelte now (it owns clicks + the onboarding gate); the vanilla #tab-bar nav
-// stays only as its host. The top-bar buttons below are wired here for the brief moment before
-// AppHeader.svelte replaces #top-bar's content (after which these listeners are on removed elements).
-
-el('bell-btn').addEventListener('click', openNotifDrawer);
-el('account-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  toggleAccountMenu();
-});
-el('profile-btn').addEventListener('click', () => { closeAccountMenu(); navigate('profile'); });
-el('sound-menu-btn')?.addEventListener('click', () => { toggleSound(); closeAccountMenu(); });
-el('music-menu-btn')?.addEventListener('click', () => { toggleMusic(); closeAccountMenu(); });
-updateSoundButton();
-updateMusicButton();
-el('logout-btn').addEventListener('click', logout);
-document.addEventListener('click', (e) => {
-  if (!el('account-menu')?.contains(e.target)) closeAccountMenu();
-});
-el('notif-backdrop').addEventListener('click', closeNotifDrawer);
-el('notif-close').addEventListener('click', closeNotifDrawer);
-el('notif-mark-read').addEventListener('click', markAllRead);
+// ── Chrome ────────────────────────────────────────────────────────────────────
+// The tab bar (TabBar.svelte), top bar (AppHeader.svelte) and notifications drawer
+// (NotificationsDrawer.svelte) are Svelte now and own their own clicks / menus; the old vanilla
+// listeners for them were removed. The transfer modal is still vanilla:
 el('transfer-confirm').addEventListener('click', confirmTransfer);
 el('transfer-cancel').addEventListener('click', closeTransfer);
 
