@@ -318,7 +318,6 @@ async function renderThreeMap() {
 
   _map.selected = null;
   _map.palette = mapPalette();
-  _map.starfieldKey = null;
 
   if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
   if (_sceneRaf) { cancelAnimationFrame(_sceneRaf); _sceneRaf = null; }
@@ -343,7 +342,6 @@ async function renderThreeMap() {
     onDive: handleSceneDive,
   });
 
-  drawStarfield();
   scene.redraw();
 
   // Camera: restore the saved scene view, else frame the ship at a readable zoom (fallback: whole galaxy).
@@ -375,7 +373,7 @@ async function renderThreeMap() {
   document.addEventListener('pointerdown', _map.pickerOutsideHandler, true);
 
   if (_map.resizeHandler) window.removeEventListener('resize', _map.resizeHandler);
-  _map.resizeHandler = () => { if (!el('map-canvas') || !_scene) return; _scene.resize(); _map.starfieldKey = null; drawStarfield(); };
+  _map.resizeHandler = () => { if (!el('map-canvas') || !_scene) return; _scene.resize(); };
   window.addEventListener('resize', _map.resizeHandler);
 
   // The shortest-path line is fetched async by updateMapInfo; redraw as soon as it lands so it isn't
@@ -723,7 +721,6 @@ async function refreshVisibleShips() {
 const _map = {
   selected: null,
   path: [],
-  starfieldKey: null, // 'W×H' of the last starfield paint, so it only repaints on resize
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
   nodeCoords: {},
@@ -759,31 +756,8 @@ function positionMapRecenterBtn() {
 }
 
 
-// Faint deterministic starfield, screen-space (it does NOT pan/zoom), on its own backdrop canvas
-// behind the galaxy. Repainted only when the viewport size changes.
-function drawStarfield() {
-  const canvas = el('map-starfield');
-  if (!canvas) return;
-  const W = canvas.clientWidth || window.innerWidth;
-  const H = canvas.clientHeight || window.innerHeight;
-  const key = `${W}x${H}`;
-  if (_map.starfieldKey === key && canvas.width) return;
-  _map.starfieldKey = key;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(W * dpr);
-  canvas.height = Math.round(H * dpr);
-  canvas.style.width = `${W}px`;
-  canvas.style.height = `${H}px`;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  const pal = _map.palette || mapPalette();
-  ctx.fillStyle = hexAlpha(pal.textMuted, 0.16);
-  for (let i = 0; i < 160; i++) {
-    const sx = _hash01(i * 2 + 1) * W, sy = _hash01(i * 2 + 7) * H;
-    ctx.beginPath(); ctx.arc(sx, sy, _hash01(i * 2 + 13) < 0.18 ? 1.3 : 0.7, 0, Math.PI * 2); ctx.fill();
-  }
-}
+// (The old 2D #map-starfield canvas was removed; the starfield is now a screen-space WebGL layer in
+// galaxy-scene.js.)
 
 
 function initMapPanelSwipe() {
