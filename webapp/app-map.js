@@ -12,7 +12,7 @@ import {
 } from './app-core.js';
 // Deterministic galaxy layout — shared leaf module (also used by the three.js scene/spike).
 import { hash01 as _hash01, computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
-// Flag-gated three.js galaxy renderer (Step 5 cutover). Leaflet stays the default until parity.
+// The three.js galaxy renderer (galaxy-scene.js); the map was migrated off Leaflet.
 import { createGalaxyScene } from './galaxy-scene.js';
 
 // Neutral (unclaimed) planets render in white — the neutral "Gaia" color.
@@ -131,7 +131,7 @@ function mapTargetMeta(target) {
 
 function openMapSelectionPicker(mx, my, targets) {
   const picker = el('map-selection-picker');
-  const canvas = el('map-leaflet');
+  const canvas = el('map-canvas');
   if (!picker || !canvas) return;
   const items = uniqMapTargets(targets);
   if (!items.length) { closeMapSelectionPicker(); return; }
@@ -285,7 +285,7 @@ async function renderThreeMap() {
   main().innerHTML = `
     <div id="map-screen">
       <canvas id="map-starfield" class="map-starfield"></canvas>
-      <canvas id="map-canvas" class="map-leaflet"></canvas>
+      <canvas id="map-canvas"></canvas>
       <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
       <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
       <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
@@ -318,8 +318,6 @@ async function renderThreeMap() {
   }
 
   _map.selected = null;
-  _map.travelPath = [];
-  _map.travelPathKey = null;
   _map.palette = mapPalette();
   _map.starfieldKey = null;
 
@@ -380,7 +378,7 @@ async function renderThreeMap() {
   window.addEventListener('resize', _map.resizeHandler);
 
   // The shortest-path line is fetched async by updateMapInfo; redraw as soon as it lands so it isn't
-  // delayed until the next dirty tick (drawMap, which the Leaflet path used, is a no-op here).
+  // delayed until the next dirty tick.
   let lastPathRef = _map.path;
   let last = performance.now();
   (function loop() {
@@ -724,48 +722,25 @@ async function refreshVisibleShips() {
 const _map = {
   selected: null,
   path: [],
-  proj: null,
-  // Leaflet map instance + the custom static-graph layer it hosts. The galaxy graph
-  // (edges/planets/nodes) is drawn on the graph layer's canvas inside Leaflet's pane, so
-  // Leaflet CSS-translates it during a pan (no redraw); ships render on a separate screen-space
-  // overlay canvas redrawn every frame. See the layer/projection block below.
-  lmap: null,
-  graphLayer: null,
-  camMoving: false,   // true while Leaflet is animating a pan/zoom, so ships keep tracking it
   starfieldKey: null, // 'W×H' of the last starfield paint, so it only repaints on resize
-  animFrame: null,
-  // Screen-space hit regions for ship markers, rebuilt every ship-layer frame so tapping a ship
-  // picks the marker the user actually sees (positions track orbit/travel motion).
-  shipHits: [],
-  shipClusterHits: [],
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
   nodeCoords: {},
   nodeOwnerMap: {},
   palette: null,
   bounds: null,
-  travelPath: [],
-  travelPathKey: null,
   lastEtaText: '',
   pathRequestFor: null,
   pickerOutsideHandler: null,
-  // Render gating: the loop redraws only when something changed (dirty) or is animating, rather than
-  // every frame. lastDrawAt throttles animation-only frames; layoutSig lets reloadMapData skip
-  // recomputing the (id-derived) node layout when the node set is unchanged.
+  // Render gating: the three.js loop rebuilds the static graph only when something changed (dirty);
+  // layoutSig lets reloadMapData skip recomputing the (id-derived) node layout when the node set is
+  // unchanged.
   dirty: true,
-  lastDrawAt: 0,
   layoutSig: null,
 };
 const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;  // how often to re-poll detectable enemy ships
-const MAP_ANIM_FRAME_MS = 33;  // animation-only frames (orbit/travel) throttled to ~30fps
 const GALAXY_RELOAD_DEBOUNCE_MS = 1500;  // coalesce bursts of galaxy_updated into one full reload
 const MAP_SHIP_CLUSTER_MIN = 4;
-const MAP_SHIP_HIT_RADIUS = 22;
-const MAP_INITIAL_SCALE = 2.0;
-const MAP_MIN_SCALE = window.innerWidth <= 480 ? 1 : 0.5;
-const MAP_MAX_SCALE = 50;
-const MAP_LABEL_MIN_SCALE = 1.6;   // edges: overview (batched/faint) vs zoomed-in (per-edge)
-const MAP_NAME_MIN_SCALE = 6;      // other planets'/nodes' names appear only past this zoom
 
 
 // Keep the recenter button sitting just above the hideable selection panel, which grows from
@@ -1035,7 +1010,6 @@ async function moveShipTo(dest) {
     });
     // Server path replaces client-side Dijkstra for travel visualization.
     S.ship.serverPath = result.path && result.path.length ? result.path : null;
-    _map.travelPathKey = null;
     // Update from-position: may differ from previous current_node if the ship
     // reversed mid-hop (current_node_id switches to the hop's far end).
     if (result.current_node_id && result.current_node_id !== S.ship.current_node_id) {
