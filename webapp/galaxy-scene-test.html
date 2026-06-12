@@ -36,11 +36,13 @@
   <input id="count" type="number" value="2000" min="10" step="500" />
   <button id="gen">Synthetic</button>
   <button id="fit">Fit</button>
+  <button id="dive">Dive selected</button>
 </div>
 
 <script type="module">
 import { createGalaxyScene } from './galaxy-scene.js';
 import { computeGraphLayout, computeLayoutBounds, hash01 } from './galaxy-layout.js';
+import './planet-viewer.js';   // exposes window.initPlanetViewer for the dive overlay
 
 function showErr(msg) {
   const h = document.getElementById('hud');
@@ -59,6 +61,29 @@ function playerColor(ownerId) {
   return PLAYER_COLORS[index];
 }
 
+// Dive overlay: cross-fades a planet-viewer.js 3D planet over the galaxy as the scene reports dive
+// progress. Decoupled from the scene (which just emits onDive).
+const pvWrap = document.createElement('div');
+pvWrap.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;';
+document.body.appendChild(pvWrap);
+let pvCanvas = null, pvInited = false, pvPlanetId = null;
+function onDive(planet, progress) {
+  document.getElementById('c').style.opacity = String(1 - 0.7 * progress);
+  if (!planet || progress <= 0) { pvWrap.style.opacity = '0'; return; }
+  if (!pvCanvas) { pvCanvas = document.createElement('canvas'); pvWrap.appendChild(pvCanvas); }
+  pvCanvas.style.width = pvCanvas.style.height = Math.round(42 + progress * 34) + 'vmin';
+  if (!pvInited || pvPlanetId !== planet.node_id) {
+    window.initPlanetViewer(pvCanvas, {
+      planetId: planet.node_id,
+      atmosphere: 6 + Math.floor(hash01(planet.node_id) * 4),
+      temperature: 8 + Math.floor(hash01(planet.node_id * 3) * 40),
+      grass: 30, plants: 20, trees: 10,
+    });
+    pvInited = true; pvPlanetId = planet.node_id;
+  }
+  pvWrap.style.opacity = String(progress);
+}
+
 const canvas = document.getElementById('c');
 const hud = document.getElementById('hud');
 let state = { planets: [], otherNodes: [], edges: [], nodeCoords: {}, bounds: null, ownerMap: {}, selected: null, path: [], ship: null, visibleShips: [] };
@@ -72,6 +97,7 @@ const scene = createGalaxyScene(canvas, {
   ownColor: () => playerColor(1),
   clusterMin: 4,
   palette: { accent: '#00b4d8' },
+  onDive,
   onPick: (sx, sy) => {
     // Ships first (they sit on top), then nodes.
     let bs = null, bsd = 26 * 26;
@@ -145,6 +171,7 @@ function makeSynthetic(nCount) {
 
 document.getElementById('gen').onclick = () => apply(makeSynthetic(Math.max(10, +document.getElementById('count').value || 2000)));
 document.getElementById('fit').onclick = () => scene.fit();
+document.getElementById('dive').onclick = () => { if (!scene.focusSelected(44)) hud.dataset.sel = 'tap a planet first, then Dive'; };
 window.addEventListener('resize', () => scene.resize());
 
 // Walk the demo own ship along its path, hop by hop, so it visibly follows the dashed route

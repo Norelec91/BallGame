@@ -32,6 +32,8 @@ const ORBIT_RADIUS_PX = 11;      // ship orbit offset from a node centre (px)
 const SHIP_HIT_PX = 22;          // tap radius for ship markers (px)
 const NAME_SCALE = 6;            // show ALL names at/after this scale (old MAP_NAME_MIN_SCALE)
 const OWNED_SCALE = 1.3;         // show owned/capital/ship-here planet names at/after this scale
+const DIVE_START = 18;           // selected-planet scale where the 3D dive starts fading in
+const DIVE_FULL = 42;            // scale where the planet view is fully shown
 
 function createGalaxyScene(canvas, deps) {
   const playerColor = deps.playerColor;
@@ -47,6 +49,7 @@ function createGalaxyScene(canvas, deps) {
   const camera = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -1000, 1000);
   camera.position.z = 10;
   let fitZoom = 1;
+  let _diveProgress = 0, _divePlanet = null;   // galaxy → planet "dive" state (host renders the planet)
 
   // Soft round dot texture (antialiased disc) — gives the spike's softer dots vs a hard shader cutoff.
   const dotTex = (() => {
@@ -456,11 +459,38 @@ function createGalaxyScene(canvas, deps) {
   function setCamera(c) { if (!c) return; camera.position.set(c.x, c.y, 10); camera.zoom = c.zoom; camera.updateProjectionMatrix(); sizeSelRing(); }
   function getCamera() { return { x: camera.position.x, y: camera.position.y, zoom: camera.zoom }; }
 
+  // ── galaxy → planet "dive" ───────────────────────────────────────────────────
+  // The scene stays decoupled: it computes how far the camera has "dived" into the selected planet
+  // (0 = galaxy, 1 = planet) and emits onDive(planet, progress). The host cross-fades the 3D planet
+  // (planet-viewer.js) over the galaxy. Re-emitted only when it changes.
+  function updateDive() {
+    const st = deps.getState();
+    const sel = st && st.selected;
+    const planet = (sel && !sel.__shipKind && sel.node_id != null) ? sel : null;
+    const progress = planet ? clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START)) : 0;
+    if (progress === _diveProgress && planet === _divePlanet) return;
+    _diveProgress = progress; _divePlanet = planet;
+    if (deps.onDive) deps.onDive(progress > 0 ? planet : null, progress);
+  }
+
+  // Centre the camera on the selected node at fitZoom * scaleMul (used to trigger/animate the dive).
+  function focusSelected(scaleMul) {
+    const st = deps.getState();
+    const selId = selectedNodeId(st && st.selected);
+    const ni = selId != null ? nodeIndex.find(n => n && n.id === selId) : null;
+    if (!ni) return false;
+    camera.position.set(ni.x, ni.y, 10);
+    camera.zoom = fitZoom * scaleMul;
+    camera.updateProjectionMatrix();
+    return true;
+  }
+
   // ── frame loop hook (host drives requestAnimationFrame) ──────────────────────
   function frame(dt) {
     controls.update(dt || 0);
     updateShips();
     updateLabels();
+    updateDive();
     renderer.render(scene, camera);
   }
 
@@ -485,6 +515,7 @@ function createGalaxyScene(canvas, deps) {
   return {
     redraw, frame, fit, resize, destroy, setCamera, getCamera, getScale, projectWorld,
     screenToWorld: controls.screenToWorld,
+    focusSelected,
     get nodeIndex() { return nodeIndex; },
     getShipHits() { return shipHits; },
     getClusterHits() { return clusterHits; },
