@@ -181,91 +181,12 @@ function mapPickRadii() {
   };
 }
 
-function sortedMapNodeHits(mx, my, radii) {
-  if (!_map.proj) return [];
-  const out = [];
-  for (const item of [...S.planets, ...(S.otherNodes || [])]) {
-    const nodeId = item.node_id ?? item.id;
-    const nc = _map.nodeCoords[nodeId];
-    if (!nc) continue;
-    const [px, py] = projectCanvas(nc.x, nc.y, nc.z ?? 0);
-    const d = Math.hypot(mx - px, my - py);
-    if (d <= radii.planetPick) {
-      out.push({
-        type: item.node_id !== undefined ? 'planet' : 'node',
-        item,
-        d,
-        direct: d <= radii.planetDirect,
-      });
-    }
-  }
-  return out.sort((a, b) => a.d - b.d);
-}
-
-function sortedMapShipHits(mx, my, radii) {
-  return (_map.shipHits || [])
-    .map(h => ({ type: 'ship', kind: h.kind, ship: h.ship, d: Math.hypot(mx - h.x, my - h.y), direct: Math.hypot(mx - h.x, my - h.y) <= radii.shipDirect }))
-    .filter(h => h.d <= radii.shipPick)
-    .sort((a, b) => a.d - b.d);
-}
-
-function sortedMapClusterHits(mx, my, radii) {
-  return (_map.shipClusterHits || [])
-    .map(h => ({ ...h, d: Math.hypot(mx - h.x, my - h.y) }))
-    .filter(h => h.d <= Math.max(radii.clusterPick, h.r || 0))
-    .sort((a, b) => a.d - b.d);
-}
-
-function handleMapPick(mx, my) {
-  const radii = mapPickRadii();
-  const clusterHits = sortedMapClusterHits(mx, my, radii);
-  const nodeHits = sortedMapNodeHits(mx, my, radii);
-  const shipHits = sortedMapShipHits(mx, my, radii);
-
-  if (clusterHits.length) {
-    const cluster = clusterHits[0];
-    const node = findMapNodeById(cluster.node_id);
-    const targets = [
-      ...(node ? [{ type: node.node_id !== undefined ? 'planet' : 'node', item: node }] : []),
-      ...(cluster.ships || []).map(ship => ({ type: 'ship', kind: 'visible', ship })),
-      ...shipHits,
-    ];
-    openMapSelectionPicker(mx, my, targets);
-    return;
-  }
-
-  const directNodes = nodeHits.filter(h => h.direct);
-  const directShips = shipHits.filter(h => h.direct);
-
-  if (directNodes.length === 1 && directShips.length === 0) { selectMapItem(directNodes[0].item); return; }
-  if (directShips.length === 1 && directNodes.length === 0) { selectMapShip(directShips[0].ship, directShips[0].kind); return; }
-
-  const ambiguous = directNodes.length > 1 || directShips.length > 1
-    || (directNodes.length && directShips.length)
-    || (nodeHits.length && shipHits.length)
-    || shipHits.length > 1;
-
-  if (ambiguous) {
-    openMapSelectionPicker(mx, my, [...directNodes, ...nodeHits, ...directShips, ...shipHits]);
-    return;
-  }
-
-  if (nodeHits.length) { selectMapItem(nodeHits[0].item); return; }
-  if (shipHits.length) { selectMapShip(shipHits[0].ship, shipHits[0].kind); return; }
-
-  closeMapSelectionPicker();
-  selectMapItem(null);
-}
 
 function selectMapItem(item) {
   closeMapSelectionPicker();
   _map.selected = item || null;
   updateMapInfo(_map.selected);
-  // Center from the layout (keyed by node id), not from the item's mirrored x/y which
-  // may be missing on a stale object — a NaN camera offset would blank the map.
-  const c = item && _map.proj ? _map.nodeCoords[item.node_id ?? item.id] : null;
-  if (c) centerOn(c.x, c.y);
-  drawMap();
+  _map.dirty = true;   // the three.js render loop repaints on this
 }
 
 function updateMapOnboardingTarget() {
@@ -277,16 +198,17 @@ function updateMapOnboardingTarget() {
   const selectedNodeId = _map.selected ? Number(_map.selected.node_id ?? _map.selected.id) : null;
   const travelingToTarget = nodeId && Number(S.ship?.destination_node_id) === nodeId && shipVisuallyTraveling(S.ship);
 
-  if (!planet || !_map.proj || selectedNodeId === nodeId || travelingToTarget) {
+  const c = nodeId ? _map.nodeCoords[nodeId] : null;
+  if (!planet || !_scene || !c || selectedNodeId === nodeId || travelingToTarget) {
     marker.hidden = true;
     marker.onclick = null;
     return;
   }
 
-  const [px, py] = projectCanvas(planet.x, planet.y, planet.z ?? 0);
+  const p = _scene.projectWorld(c.x, c.y);
   marker.hidden = false;
-  marker.style.left = `${px}px`;
-  marker.style.top = `${py}px`;
+  marker.style.left = `${p.x}px`;
+  marker.style.top = `${p.y}px`;
   marker.setAttribute('aria-label', `Select ${planet.name}`);
   marker.title = `Select ${planet.name}`;
   marker.onclick = e => {
@@ -328,21 +250,7 @@ function updateMapEtaOverlay() {
   `;
 }
 
-// Screen: Map
-// ── Flag-gated three.js map (Step 5) ─────────────────────────────────────────
-// Off by default; the live Leaflet map is unchanged. Turn it on with ?three=1 in the URL (or
-// localStorage three_map=1) and reopen the map; ?three=0 turns it back off.
-function useThreeMap() {
-  return true;   // three.js is now the only map; Leaflet is removed (its dead code is pruned separately)
-}
-(function () {
-  try {
-    const p = new URLSearchParams(location.search).get('three');
-    if (p === '1') localStorage.setItem('three_map', '1');
-    else if (p === '0') localStorage.removeItem('three_map');
-  } catch (_) { /* storage blocked */ }
-})();
-
+// ── Screen: Map (three.js galaxy scene) ──────────────────────────────────────
 let _scene = null, _sceneRaf = null;
 
 function planetForNode(nodeId) {
@@ -413,8 +321,6 @@ async function renderThreeMap() {
   _map.travelPath = [];
   _map.travelPathKey = null;
   _map.palette = mapPalette();
-  _map.lmap = null;     // no Leaflet on this path; proj-dependent helpers self-guard on _map.proj
-  _map.proj = null;
   _map.starfieldKey = null;
 
   if (_scene) { try { _scene.destroy(); } catch (_) { /* gone */ } _scene = null; }
@@ -492,6 +398,7 @@ async function renderThreeMap() {
     scene.frame(dt);
     updateMapEtaOverlay();
     positionMapRecenterBtn();
+    updateMapOnboardingTarget();
     if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();
     if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
         (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
@@ -504,171 +411,7 @@ async function renderThreeMap() {
   })();
 }
 
-register('map', async () => {
-  if (useThreeMap()) { await renderThreeMap(); return; }
-  main().innerHTML = `
-    <div id="map-screen">
-      <canvas id="map-starfield" class="map-starfield"></canvas>
-      <div id="map-leaflet" class="map-leaflet"></div>
-      <canvas id="map-ships" class="map-ships"></canvas>
-      <div id="map-selection-picker" class="map-selection-picker is-hidden" role="menu" aria-label="Select map target"></div>
-      <button id="map-onboarding-target" class="map-onboarding-target" type="button" hidden></button>
-      <div id="map-eta-overlay" class="map-eta-overlay" hidden></div>
-      <div class="map-tools">
-        <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded="false">
-          <span class="map-sensor-label">${rtsIcon('sensor')} SENSOR</span>
-          <span id="map-sensor-count" class="map-sensor-count">${fmtNumber(0)}</span>
-        </button>
-      </div>
-      <div id="map-sensor-panel" class="map-sensor-panel section is-hidden">
-        <div class="card-title secondary-title">SENSORS</div>
-        <div id="map-sensor-list" class="map-sensor-list"><div class="empty-muted">SCANNING...</div></div>
-      </div>
-      <button id="map-recenter-btn" class="map-recenter-btn" type="button" title="Center on ship" aria-label="Center map on your ship">${rtsIcon('crosshair')}</button>
-      <div id="map-panel" class="is-empty">
-        <div id="map-panel-handle"></div>
-        <div id="map-context" class="section">
-          <div id="map-info"></div>
-          <div id="map-actions"></div>
-        </div>
-      </div>
-    </div>
-  `;
-
-  try {
-    await Promise.all([reloadMapData(), loadShip()]);
-  } catch (e) {
-    main().innerHTML = alert_('err', errorMessage(e, 'Unable to load map.'));
-    return;
-  }
-
-  _map.selected = null;
-  _map.travelPath = [];
-  _map.travelPathKey = null;
-  _map.palette = mapPalette();
-  _map.camMoving = false;
-  _map.starfieldKey = null;
-
-  // The map screen's DOM is rebuilt on every entry, so tear down the previous Leaflet instance
-  // (its container is gone) before binding a fresh one to the new #map-leaflet element.
-  if (_map.lmap) { try { _map.lmap.remove(); } catch (_) { /* already detached */ } _map.lmap = null; _map.graphLayer = null; }
-  const map = _map.lmap = initLeafletMap(el('map-leaflet'));
-  map.setView([0, 0], 0);          // placeholder view so projection works before framing
-  applyZoomLimits();               // translate MAP_MIN/MAX_SCALE into Leaflet zoom bounds
-  _map.graphLayer = new GraphLayer();
-  _map.graphLayer.addTo(map);
-
-  map.on('movestart zoomstart', () => { _map.camMoving = true; });
-  map.on('moveend zoomend', () => {
-    _map.camMoving = false;
-    syncScaleMirror();   // refresh the S.mapScale mirror that gates labels/dot sizes
-    drawShipsFrame();    // settle the ship overlay at the new camera (static layer redraws itself)
-  });
-  map.on('click', e => handleMapPick(e.containerPoint.x, e.containerPoint.y));
-
-  // Recompute zoom limits + starfield and repaint when the viewport changes (rotation, keyboard).
-  if (_map.resizeHandler) window.removeEventListener('resize', _map.resizeHandler);
-  _map.resizeHandler = () => {
-    if (!_map.lmap || !el('map-leaflet')) return;
-    _map.lmap.invalidateSize();
-    applyZoomLimits();
-    _map.starfieldKey = null;
-    drawMap();
-  };
-  window.addEventListener('resize', _map.resizeHandler);
-
-  // Lock the camera during the scripted onboarding (the old applyZoom early-returned while it ran).
-  _map.interactiveState = onboardingIsComplete();
-  setMapInteractive(_map.interactiveState);
-
-  const onboardingPlanet = mapOnboardingPlanet();
-  // Restore the camera saved on the last exit so switching to another view and back keeps
-  // pan/zoom, instead of snapping to the ship. Skipped during onboarding (camera is locked)
-  // and absent on a fresh page load (S is in-memory), where the initial fit still runs.
-  const savedCamera = (!onboardingPlanet && onboardingIsComplete()) ? S.mapCamera : null;
-  if (savedCamera && savedCamera.center) {
-    map.setView(savedCamera.center, savedCamera.zoom, { animate: false });
-  } else if (onboardingPlanet) {
-    // Tutorial map shows only the capital and the colony; the default zoom would
-    // stretch those two nodes to opposite edges, making the colony look far away.
-    // Frame both together with margin so it reads as a short hop from home.
-    fitTutorialMapView();
-  } else {
-    // Center on the player's ship at a readable zoom so they can find themselves even
-    // in a galaxy of thousands of nodes (falls back to the whole-galaxy fit).
-    fitPlayerView();
-  }
-  syncScaleMirror();
-  drawMap();
-
-  if (_map.animFrame) cancelAnimationFrame(_map.animFrame);
-  (function loop() {
-    if (!el('map-leaflet')) {
-      _map.animFrame = null;
-      // The map is gone: we've left the screen. Remember the camera so returning restores the last
-      // view. Not during onboarding, where the framing is locked.
-      if (onboardingIsComplete() && _map.lmap) {
-        S.mapCamera = { center: _map.lmap.getCenter(), zoom: _map.lmap.getZoom() };
-      }
-      return;
-    }
-    const now = Date.now();
-    // Keep the gesture lock in sync with onboarding progress (it can complete while the map is open).
-    const interactive = onboardingIsComplete();
-    if (interactive !== _map.interactiveState) { _map.interactiveState = interactive; setMapInteractive(interactive); }
-    // Redraw only when something changed (dirty) or is in motion. An explicit change draws the full
-    // map immediately so interaction stays snappy; pure animation (orbit/travel/foreign ships) only
-    // repaints the cheap ship overlay, throttled below 60fps so an idle galaxy doesn't peg the CPU.
-    if (_map.dirty) {
-      _map.dirty = false;
-      _map.lastDrawAt = now;
-      drawMap();
-    } else if (mapAnimating() && now - _map.lastDrawAt >= MAP_ANIM_FRAME_MS) {
-      _map.lastDrawAt = now;
-      drawShipsFrame();
-    }
-    updateMapEtaOverlay();
-    positionMapRecenterBtn();
-    if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
-        (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) &&
-        !_map.shipArrivalRefreshing) {
-      _map.shipArrivalRefreshing = true;
-      const previousShip = S.ship;
-      refreshShipHop(previousShip)
-        .then(async () => {
-          _map.dirty = true;
-          drawMap();
-          updateMapInfo(_map.selected);
-          refreshMapSensors().catch(() => {});
-          await refreshMissionObjective().catch(() => null);
-        })
-        .finally(() => { _map.shipArrivalRefreshing = false; });
-    }
-    if (now - _map.visibleShipsFetchedAt >= MAP_VISIBLE_SHIPS_INTERVAL_MS) {
-      refreshVisibleShips();
-    }
-    _map.animFrame = requestAnimationFrame(loop);
-  })();
-
-  initMapPanelSwipe();
-  initMapSensors();
-  const recenterBtn = el('map-recenter-btn');
-  if (recenterBtn) recenterBtn.onclick = () => centerMapOnShip();
-  positionMapRecenterBtn();
-  updateMapEtaOverlay();
-  document.dispatchEvent(new CustomEvent('map:rendered'));
-
-  if (_map.pickerOutsideHandler) {
-    document.removeEventListener('pointerdown', _map.pickerOutsideHandler, true);
-  }
-  _map.pickerOutsideHandler = e => {
-    const picker = el('map-selection-picker');
-    if (!picker || picker.classList.contains('is-hidden')) return;
-    if (picker.contains(e.target)) return;
-    closeMapSelectionPicker();
-  };
-  document.addEventListener('pointerdown', _map.pickerOutsideHandler, true);
-});
+register('map', renderThreeMap);
 
 
 function renderMapSensorContacts(ships = []) {
@@ -963,7 +706,6 @@ async function reloadMapData() {
   // refreshVisibleShips redraw (it marks the map dirty) once the ships land a moment later.
   refreshVisibleShips();
   _map.dirty = true;
-  if (S.route === 'map') drawMap();
 }
 
 // Other players' ships we can detect, refreshed on map open, on galaxy_updated, and throttled
@@ -1025,169 +767,6 @@ const MAP_MAX_SCALE = 50;
 const MAP_LABEL_MIN_SCALE = 1.6;   // edges: overview (batched/faint) vs zoomed-in (per-edge)
 const MAP_NAME_MIN_SCALE = 6;      // other planets'/nodes' names appear only past this zoom
 
-// The galaxy layout has no geographic coordinates, so the Leaflet map uses L.CRS.Simple and we map
-// a layout point (x, y) to L.latLng(-y, x): with CRS.Simple the pixel for latLng(lat,lng) is
-// (2^zoom·lng, -2^zoom·lat), so this yields pixels (2^zoom·x, 2^zoom·y) — a y-down plane identical
-// in orientation to the old canvas. 2^zoom is therefore the px-per-game-unit at the current zoom.
-function gameToLatLng(gx, gy) {
-  return L.latLng(-gy, gx);
-}
-
-// Screen (container-pixel) position of a game coordinate, via the live Leaflet transform — the
-// drop-in replacement for the old projectCanvas, so the draw code keeps the same call shape. The
-// optional z arg is ignored (the layout is 2D). Returns [x, y] in CSS pixels.
-function projectCanvas(gx, gy) {
-  const map = _map.lmap;
-  if (!map) return [0, 0];
-  const p = map.latLngToContainerPoint(gameToLatLng(gx, gy));
-  return [p.x, p.y];
-}
-
-// Geometry descriptor used by the camera/framing helpers and as the "map is ready" guard the rest
-// of the module checks (the old _map.proj). `u` is the px-per-game-unit at the whole-galaxy fit —
-// the unit in which the old S.mapScale was expressed — recomputed from the current viewport width.
-function refreshProj() {
-  const map = _map.lmap;
-  if (!map || !_map.bounds) { _map.proj = null; return; }
-  const size = map.getSize();
-  const { minX, rangeX, minY, rangeY } = _map.bounds;
-  const pad = 42;
-  const span = Math.max(rangeX, rangeY) || 1;
-  const u = (Math.max(1, size.x) - pad * 2) / span;
-  _map.proj = { minX, rangeX, minY, rangeY, W: size.x, H: size.y, pad, u: u > 0 ? u : 1 };
-}
-
-// Effective old-canvas "scale" mirrored from the Leaflet zoom: 2^zoom is the px-per-game-unit, and
-// dividing by `u` (px-per-unit at the whole-galaxy fit) reproduces the old S.mapScale exactly, so
-// every zoom-gating threshold (label/dot sizes, edge batching cutover) keeps behaving identically.
-function effectiveScaleFromZoom(zoom) {
-  if (!_map.proj) refreshProj();
-  const u = _map.proj ? _map.proj.u : 1;
-  return Math.pow(2, zoom) / u;
-}
-
-function syncScaleMirror() {
-  if (_map.lmap) S.mapScale = effectiveScaleFromZoom(_map.lmap.getZoom());
-}
-
-// Inverse of effectiveScaleFromZoom: the Leaflet zoom that yields a given old-canvas scale.
-function zoomForScale(scale) {
-  if (!_map.proj) refreshProj();
-  const u = _map.proj ? _map.proj.u : 1;
-  return Math.log2(Math.max(1e-6, scale * u));
-}
-
-function clampZoom(z) {
-  const map = _map.lmap;
-  if (!map) return z;
-  return Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
-}
-
-// Translate the old MAP_MIN_SCALE/MAP_MAX_SCALE bounds (relative to the whole-galaxy fit) into
-// Leaflet zoom limits. Recomputed whenever the viewport changes, since `u` depends on width.
-function applyZoomLimits() {
-  refreshProj();
-  const map = _map.lmap;
-  if (!map || !_map.proj) return;
-  const u = _map.proj.u;
-  map.setMinZoom(Math.log2(Math.max(1e-6, MAP_MIN_SCALE * u)));
-  map.setMaxZoom(Math.log2(Math.max(1e-6, MAP_MAX_SCALE * u)));
-}
-
-function panelHeight() {
-  const panelEl = el('map-panel');
-  return (panelEl && !panelEl.classList.contains('is-empty')) ? panelEl.scrollHeight : 0;
-}
-
-// Frame a game point at the horizontal center and just above the bottom panel (matching the old
-// centerOn's panel-aware vertical placement), optionally also setting the zoom from an old-canvas
-// scale. `animate` false snaps (used by the initial framing); true eases (the recenter button).
-function frameGame(gx, gy, scale, animate) {
-  const map = _map.lmap;
-  if (!map) return;
-  const z = scale != null ? clampZoom(zoomForScale(scale)) : map.getZoom();
-  const panelH = panelHeight();
-  // Shifting the center down by panelH/2 px lifts the point above the panel, just like the old
-  // centerOn placed it at (H - panelH) / 2.
-  const centerPix = map.project(gameToLatLng(gx, gy), z).add(L.point(0, panelH / 2));
-  map.setView(map.unproject(centerPix, z), z, { animate: !!animate });
-}
-
-// Pan (keeping the current zoom) to re-center on a game point.
-function centerOn(gameX, gameY) {
-  frameGame(gameX, gameY, null, true);
-}
-
-// Tutorial framing: pick a zoom that fits the visible nodes (capital + colony) with
-// margin and center on their midpoint, so they read as close together rather than
-// stretched edge-to-edge by the default zoom. Travel time is unaffected (edge weight).
-function fitTutorialMapView() {
-  refreshProj();
-  if (!_map.lmap || !_map.bounds || !_map.proj) return;
-  const { minX, rangeX, minY, rangeY } = _map.bounds;
-  const u = _map.proj.u;
-  const dx = (rangeX * u), dy = (rangeY * u);
-  const availW = _map.proj.W * 0.55;
-  const availH = Math.max(80, _map.proj.H - panelHeight()) * 0.55;
-  let scale = Math.min(dx > 1 ? availW / dx : Infinity, dy > 1 ? availH / dy : Infinity);
-  if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
-  scale = Math.min(scale, MAP_INITIAL_SCALE);
-  frameGame(minX + rangeX / 2, minY + rangeY / 2, scale, false);
-}
-
-// Fit the whole galaxy into the viewport and center on it. Used on map open so the
-// graph is always fully visible regardless of how large the layout's coordinate range
-// is (the layout has no fixed bounds), then the player can zoom/pan from there.
-function fitMapView() {
-  refreshProj();
-  if (!_map.lmap || !_map.bounds || !_map.proj) return;
-  const { minX, rangeX, minY, rangeY } = _map.bounds;
-  const u = _map.proj.u;
-  const dx = (rangeX * u) || 1, dy = (rangeY * u) || 1;
-  const availW = _map.proj.W * 0.9;
-  const availH = Math.max(80, _map.proj.H - panelHeight()) * 0.9;
-  let scale = Math.min(availW / dx, availH / dy);
-  if (!isFinite(scale) || scale <= 0) scale = MAP_INITIAL_SCALE;
-  scale = Math.max(MAP_MIN_SCALE, Math.min(scale, MAP_MAX_SCALE));
-  frameGame(minX + rangeX / 2, minY + rangeY / 2, scale, false);
-}
-
-// The player's ship position in layout space: its current node if known, else its mirrored
-// position while traveling. Null when there's no ship or no layout for its node yet.
-function shipFocus() {
-  if (!S.ship) return null;
-  if (S.ship.current_node_id && _map.nodeCoords[S.ship.current_node_id]) {
-    return _map.nodeCoords[S.ship.current_node_id];
-  }
-  if (Number.isFinite(S.ship.x) && Number.isFinite(S.ship.y)) {
-    return { x: S.ship.x, y: S.ship.y };
-  }
-  return null;
-}
-
-// Open the map centered on the player's ship at maximum zoom, falling back to the capital, then to
-// the whole-galaxy fit. In a large galaxy, fitting the whole thing leaves the player an unfindable
-// speck; this drops them at home with their neighbourhood in view.
-function fitPlayerView() {
-  refreshProj();
-  if (!_map.lmap || !_map.bounds) return;
-  let focus = shipFocus();
-  if (!focus) {
-    const capital = S.planets.find(p => p.is_capital && p.owner_id === S.player?.id);
-    focus = capital ? _map.nodeCoords[capital.node_id] : null;
-  }
-  if (!focus) { fitMapView(); return; }
-  frameGame(focus.x, focus.y, MAP_MAX_SCALE, false);
-}
-
-// Pan (keeping the current zoom) to re-center on the player's ship. Backs the bottom-right
-// recenter button.
-function centerMapOnShip() {
-  if (!_map.lmap) return;
-  const focus = shipFocus();
-  if (!focus) { showTopAlert('info', 'No ship to center on.'); return; }
-  centerOn(focus.x, focus.y);
-}
 
 // Keep the recenter button sitting just above the hideable selection panel, which grows from
 // 0 (empty) up to ~38vh: track its height each frame and lift the button to match. Hidden during
@@ -1203,257 +782,14 @@ function positionMapRecenterBtn() {
   if (btn.style.bottom !== bottom) btn.style.bottom = bottom;
 }
 
-// Enable/disable Leaflet's pan/zoom gestures. During the scripted onboarding the camera framing is
-// locked (the old applyZoom early-returned), so gestures are disabled; programmatic framing via
-// setView is unaffected.
-function setMapInteractive(enabled) {
-  const map = _map.lmap;
-  if (!map) return;
-  for (const h of ['dragging', 'scrollWheelZoom', 'touchZoom', 'boxZoom', 'keyboard']) {
-    if (map[h]) enabled ? map[h].enable() : map[h].disable();
-  }
-}
 
-// Create the Leaflet map over the given container. L.CRS.Simple + continuous zoom (zoomSnap 0);
-// zoom/fade/inertia animations are off to match the old instant wheel-zoom and glide-free drag, and
-// to avoid per-frame canvas zoom-transform math (pinch still scales the whole pane live). Min/max
-// zoom are applied by the caller via applyZoomLimits once the layout bounds are known.
-function initLeafletMap(container) {
-  return L.map(container, {
-    crs: L.CRS.Simple,
-    zoomControl: false,
-    attributionControl: false,
-    zoomSnap: 0,
-    zoomDelta: 0.4,
-    wheelPxPerZoomLevel: 120,
-    wheelDebounceTime: 20,
-    zoomAnimation: false,
-    fadeAnimation: false,
-    inertia: false,
-    doubleClickZoom: false,
-  });
-}
-
-function drawShipMarker(ctx, x, y, angle, size = 7, pal = null, color = null) {
-  const p = pal || mapPalette();
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.beginPath();
-  ctx.moveTo(size, 0);
-  ctx.lineTo(-size * 0.65, -size * 0.55);
-  ctx.lineTo(-size * 0.35, 0);
-  ctx.lineTo(-size * 0.65, size * 0.55);
-  ctx.closePath();
-  ctx.fillStyle = color || (S.player ? playerColor(S.player.id) : p.warn);
-  ctx.fill();
-  ctx.restore();
-}
-
-// Caption with a ship's name, drawn centered at (px, py) under its marker so ships are easy to
-// pick out on a crowded map. Matches drawMapLabel's font and is tinted in the ship's color
-// (defaults to the player's own color). No-op for unnamed ships (anonymous 'contact' blips).
-function drawShipNameLabel(ctx, px, py, name, pal, color = null) {
-  if (!name) return;
-  ctx.save();
-  ctx.fillStyle = color || (S.player ? playerColor(S.player.id) : pal.textBright);
-  ctx.font = `9px ${pal.mono}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText(name, px, py);
-  ctx.restore();
-}
-
-// Selection ring around a tapped ship marker, matching the planet selection ring (player color,
-// 2px). Drawn at the marker's live position so it tracks the ship as it orbits/travels.
-function drawShipSelectionRing(ctx, x, y, pal) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y, 11, 0, Math.PI * 2);
-  ctx.strokeStyle = S.player ? playerColor(S.player.id) : pal.accent;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawShipClusterBadge(ctx, x, y, count, pal) {
-  const label = `🚀×${fmtNumber(count)}`;
-  ctx.save();
-  ctx.font = `bold 10px ${pal.mono}`;
-  const w = Math.ceil(ctx.measureText(label).width) + 12;
-  const h = 19;
-  const left = x - w / 2;
-  const top = y - h / 2;
-  ctx.fillStyle = 'rgba(3,8,10,.92)';
-  ctx.strokeStyle = hexAlpha(pal.accent, 0.72);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(left, top, w, h, 4);
-  else ctx.rect(left, top, w, h);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = pal.textBright;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, x, y + 0.5);
-  ctx.restore();
-}
-
-function stationaryVisibleShipGroups(ships, nodeCoords) {
-  const groups = new Map();
-  const traveling = [];
-  for (const m of ships || []) {
-    const cur = nodeCoords[m.current_node_id];
-    if (!cur) continue;
-    const next = (m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null) ? nodeCoords[m.next_hop_node_id] : null;
-    if (next) { traveling.push({ ship: m, cur, next }); continue; }
-    const key = String(m.current_node_id);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(m);
-  }
-  return { groups, traveling };
-}
-
-// Draw markers for other players' detectable ships. 'intel' ships use their owner's color;
-// 'contact' ships are anonymous neutral blips. Travelling ships interpolate along their current
-// hop from the server's epochs (no route line is drawn).
-function drawVisibleShips(ctx, pal, nodeCoords, project) {
-  const ships = S.mapVisibleShips;
-  if (!ships || !ships.length) return;
-  const { groups, traveling } = stationaryVisibleShipGroups(ships, nodeCoords);
-  // Human-player ships are labeled at any zoom (like our own ship, drawn elsewhere); NPC ships
-  // (negative owner id) follow the planet/node name gate (MAP_NAME_MIN_SCALE) to keep the overview
-  // uncluttered. Unidentified 'contact' blips carry no name, so drawShipNameLabel no-ops regardless.
-  const showShipName = (m) => !(m.owner_id != null && m.owner_id < 0) || S.mapScale >= MAP_NAME_MIN_SCALE;
-
-  for (const { ship: m, cur, next } of traveling) {
-    const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
-    const dep = m.departure_epoch_seconds, arr = m.arrival_epoch_seconds;
-    let frac;
-    if (m.paused_epoch_seconds) {
-      frac = arr > dep ? clamp01((m.paused_epoch_seconds - dep) / (arr - dep)) : 0;
-    } else {
-      frac = arr > dep ? clamp01((serverNowEpoch() - dep) / (arr - dep)) : 1;
-    }
-    const [ox, oy] = project(cur.x, cur.y);
-    const [dx, dy] = project(next.x, next.y);
-    const mx = ox + (dx - ox) * frac;
-    const my = oy + (dy - oy) * frac;
-    drawShipMarker(ctx, mx, my, Math.atan2(dy - oy, dx - ox), 6, pal, color);
-    if (showShipName(m)) drawShipNameLabel(ctx, mx, my + 11, m.name, pal, color);
-    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
-  }
-
-  for (const [nodeId, group] of groups) {
-    const cur = nodeCoords[nodeId];
-    if (!cur) continue;
-    const [px, py] = project(cur.x, cur.y);
-    const r = (S.mapScale < 1.2 ? 3.5 : 5) + 7;
-
-    if (group.length >= MAP_SHIP_CLUSTER_MIN) {
-      const angle = (Date.now() / 1200 + (Number(nodeId) % 12) * (Math.PI / 6)) % (Math.PI * 2);
-      const mx = px + Math.cos(angle) * r;
-      const my = py + Math.sin(angle) * r;
-      drawShipClusterBadge(ctx, mx, my, group.length, pal);
-      _map.shipClusterHits.push({ x: mx, y: my, r: 24, node_id: Number(nodeId), ships: group });
-      for (const m of group) {
-        _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
-      }
-      continue;
-    }
-
-    for (let i = 0; i < group.length; i++) {
-      const m = group[i];
-      const color = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : pal.textMuted;
-      // Orbiting/stationary: keep the same ship orientation as before, with a per-id phase
-      // offset so co-orbiting ships do not stack on top of each other.
-      const angle = (Date.now() / 1200 + (m.id % 12) * (Math.PI / 6)) % (Math.PI * 2);
-      const mx = px + Math.cos(angle) * r;
-      const my = py + Math.sin(angle) * r;
-      drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal, color);
-      if (showShipName(m)) drawShipNameLabel(ctx, mx, my + 10, m.name, pal, color);
-      _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'visible', ship: m });
-    }
-  }
-}
-
-// True while something on the map is moving and needs a fresh ship-layer frame even without an
-// explicit change: Leaflet animating a pan/zoom, our own ship (orbiting when docked or
-// interpolating in transit), or any detectable foreign ship (they orbit/travel every frame).
-function mapAnimating() {
-  if (!_map.lmap) return false;
-  if (_map.camMoving) return true;
-  if (S.ship && (shipVisuallyTraveling(S.ship) || shipVisuallyArrived(S.ship))) return true;
-  if (S.mapVisibleShips && S.mapVisibleShips.length) return true;
-  return false;
-}
-
-// Custom Leaflet layer hosting the static galaxy graph (edges + planets + nodes + path) on its own
-// canvas inside the map's overlay pane. Leaflet CSS-translates the pane during a pan, so the graph
-// tracks the drag with NO redraw; it reprojects and repaints only on zoom/move-end (and on explicit
-// redraw() for selection/path/owner/data changes). This is the core performance win over the old
-// full-canvas per-frame redraw.
-// Dead since the three.js cutover (Leaflet is no longer loaded); guarded so module import doesn't
-// throw without the L global. Pruned with the rest of the Leaflet path.
-const GraphLayer = (typeof L !== 'undefined' && L.Layer) ? L.Layer.extend({
-  onAdd(map) {
-    this._map = map;
-    const canvas = this._canvas = L.DomUtil.create('canvas', '');
-    canvas.style.position = 'absolute';
-    canvas.style.top = '0';
-    canvas.style.left = '0';
-    canvas.style.pointerEvents = 'none';
-    map.getPanes().overlayPane.appendChild(canvas);
-    map.on('moveend zoomend resize viewreset', this._reset, this);
-    this._reset();
-    return this;
-  },
-  onRemove(map) {
-    map.off('moveend zoomend resize viewreset', this._reset, this);
-    L.DomUtil.remove(this._canvas);
-    this._canvas = null;
-    return this;
-  },
-  redraw() { if (this._canvas) this._reset(); },
-  _reset() {
-    const map = this._map;
-    if (!map || !this._canvas) return;
-    const canvas = this._canvas;
-    const size = map.getSize();
-    const dpr = window.devicePixelRatio || 1;
-    const bw = Math.round(size.x * dpr), bh = Math.round(size.y * dpr);
-    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-    canvas.style.width = `${size.x}px`;
-    canvas.style.height = `${size.y}px`;
-    // Pin the canvas at the current container top-left (in layer space) so drawing in container
-    // pixels (via projectCanvas) lands correctly; Leaflet then translates the whole pane on pan.
-    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, size.x, size.y);
-    drawStatic(ctx, _map.palette || mapPalette());
-  },
-}) : null;
-
-// Public redraw entry: repaints the (screen-space) starfield if the viewport changed, the static
-// graph layer, and the ship overlay. Discrete callers (selection, path load, SSE, reload) use this;
-// the animation loop drives the ship overlay alone via drawShipsFrame().
-function drawMap() {
-  if (!_map.lmap) return;
-  drawStarfield();
-  if (_map.graphLayer) _map.graphLayer.redraw();
-  drawShipsFrame();
-}
-
-// Faint deterministic starfield, screen-space (it does NOT pan/zoom — same as the old canvas), on
-// its own backdrop canvas behind Leaflet. Repainted only when the viewport size changes.
+// Faint deterministic starfield, screen-space (it does NOT pan/zoom), on its own backdrop canvas
+// behind the galaxy. Repainted only when the viewport size changes.
 function drawStarfield() {
   const canvas = el('map-starfield');
   if (!canvas) return;
-  const map = _map.lmap;
-  // Leaflet path uses the map size; the three.js path (no lmap) falls back to the viewport.
-  const W = map ? map.getSize().x : (canvas.clientWidth || window.innerWidth);
-  const H = map ? map.getSize().y : (canvas.clientHeight || window.innerHeight);
+  const W = canvas.clientWidth || window.innerWidth;
+  const H = canvas.clientHeight || window.innerHeight;
   const key = `${W}x${H}`;
   if (_map.starfieldKey === key && canvas.width) return;
   _map.starfieldKey = key;
@@ -1473,319 +809,6 @@ function drawStarfield() {
   }
 }
 
-// Static graph: edges, planets, non-planet nodes, and the shortest-path overlay. Drawn on the
-// GraphLayer canvas; reprojected only on zoom/move-end. Everything off-screen is culled (the old
-// renderer drew the whole galaxy every frame regardless of the viewport).
-function drawStatic(ctx, pal) {
-  const map = _map.lmap;
-  if (!map) return;
-  if (!S.planets.length || !_map.bounds) return;
-  const size = map.getSize();
-  const W = size.x, H = size.y;
-  const inView = (x, y, m) => x >= -m && x <= W + m && y >= -m && y <= H + m;
-
-  const nodeCoords = _map.nodeCoords;
-
-  // Graph edges. In the overview they're drawn as one faint batched path (cheap, even with
-  // thousands of edges) so the galaxy reads as connected chains instead of loose dots.
-  // Zoomed in past the label threshold, each link is drawn individually with owner tint.
-  if (S.edges.length) {
-    ctx.save();
-    ctx.lineWidth = 1;
-    if (S.mapScale < MAP_LABEL_MIN_SCALE) {
-      // Overview: unowned/mixed-owner edges collapse into one faint white batched path
-      // (cheap, even with thousands of edges), matching the GAIA_COLOR of unclaimed planets.
-      // Owned edges (both endpoints same owner) are a small subset, so they're stroked
-      // individually on top in the player's color, keeping each territory readable at every zoom.
-      const ownedEdges = [];
-      ctx.strokeStyle = hexAlpha(GAIA_COLOR, 0.07);
-      ctx.beginPath();
-      for (const e of S.edges) {
-        const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
-        if (!a || !b) continue;
-        const ownerA = _map.nodeOwnerMap?.[e.a_id];
-        const ownerB = _map.nodeOwnerMap?.[e.b_id];
-        if (ownerA && ownerA === ownerB) { ownedEdges.push(e); continue; }
-        const [ax, ay] = projectCanvas(a.x, a.y);
-        const [bx, by] = projectCanvas(b.x, b.y);
-        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-      }
-      ctx.stroke();
-      for (const e of ownedEdges) {
-        const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
-        const [ax, ay] = projectCanvas(a.x, a.y);
-        const [bx, by] = projectCanvas(b.x, b.y);
-        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
-        ctx.strokeStyle = hexAlpha(playerColor(_map.nodeOwnerMap[e.a_id]), 0.45);
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-      }
-    } else {
-      for (const e of S.edges) {
-        const a = _map.nodeCoords[e.a_id], b = _map.nodeCoords[e.b_id];
-        if (!a || !b) continue;
-        const [ax, ay] = projectCanvas(a.x, a.y);
-        const [bx, by] = projectCanvas(b.x, b.y);
-        if (!inView(ax, ay, 40) && !inView(bx, by, 40)) continue;
-        const ownerA = _map.nodeOwnerMap?.[e.a_id];
-        const ownerB = _map.nodeOwnerMap?.[e.b_id];
-        ctx.strokeStyle = (ownerA && ownerA === ownerB)
-          ? hexAlpha(playerColor(ownerA), 0.45)
-          : hexAlpha(GAIA_COLOR, 0.07);
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  const pathNodeSet = new Set(_map.path.length > 1 ? _map.path : []);
-  const selectedNodeId = (_map.selected && !_map.selected.__shipKind) ? (_map.selected.node_id ?? _map.selected.id) : null;
-  // The route preview and its on-path highlights use the player's own color (the animated travel
-  // route already does), so the route reads as "yours" and the accent hue stays free for players.
-  const routeColor = S.player ? playerColor(S.player.id) : pal.accent;
-
-  const drawMapLabel = (px, py, r, name, isSelected, showAlways, bold = false, color = null) => {
-    if (!isSelected && !showAlways) return;
-    ctx.fillStyle = color || ((isSelected || bold) ? pal.textBright : pal.textMuted);
-    ctx.font = `${bold ? 'bold ' : ''}${isSelected ? 10 : 9}px ${pal.mono}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(name, px, py + r + 4);
-    ctx.textAlign = 'start';
-    ctx.textBaseline = 'alphabetic';
-  };
-
-  S.planets.forEach(p => {
-    // Neutral (unclaimed, unowned) planets are drawn too — in the white GAIA_COLOR — so players
-    // can find and claim them; owned planets use their owner's color below.
-    const nc = _map.nodeCoords[p.node_id];
-    if (!nc) return;
-    const [px, py] = projectCanvas(nc.x, nc.y);
-    if (!inView(px, py, 64)) return;
-    const isSelected = selectedNodeId === p.node_id;
-    const isShipHere = shipAtNode(S.ship, p.node_id);
-    const isOwned = p.owner_id === S.player?.id;
-    const isOnPath = pathNodeSet.has(p.node_id);
-    const r = isSelected ? 8 : (S.mapScale < 1.2 ? 3.5 : 5);
-
-    if (isOnPath && !isSelected) {
-      // Route-color halo on the intermediate path nodes only. The selected destination gets the
-      // color on its inner selection ring instead (below), not an outer halo.
-      ctx.beginPath();
-      ctx.arc(px, py, r + 5, 0, Math.PI * 2);
-      ctx.strokeStyle = hexAlpha(routeColor, 0.55);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    // Your SELECTED planet is hollow (empty inside); the selection ring below outlines it in your
-    // color. Unselected, your planets stay filled like everyone else's.
-    const hollow = isOwned && isSelected;
-    const dotColor = (isOnPath && !isSelected) ? hexAlpha(routeColor, 0.85)
-      : isOwned ? playerColor(S.player.id)
-      : (p.owner_id ? playerColor(p.owner_id) : GAIA_COLOR);
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    if (hollow) { ctx.strokeStyle = dotColor; ctx.lineWidth = 2; ctx.stroke(); }
-    else { ctx.fillStyle = dotColor; ctx.fill(); }
-
-    if (isSelected) {
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.strokeStyle = routeColor;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    const showLabel = isSelected || ((isOwned || isShipHere || p.is_capital) && S.mapScale >= 1.3) || S.mapScale >= MAP_NAME_MIN_SCALE;
-    drawMapLabel(px, py, r, p.name, isSelected, showLabel, p.is_capital, p.owner_id ? playerColor(p.owner_id) : null);
-  });
-
-  // Non-planet nodes
-  for (const n of (S.otherNodes || [])) {
-    const nc = _map.nodeCoords[n.id];
-    if (!nc) continue;
-    const [px, py] = projectCanvas(nc.x, nc.y);
-    if (!inView(px, py, 64)) continue;
-    const isSelected = selectedNodeId === n.id;
-    const s = isSelected ? 7 : (S.mapScale < 1.2 ? 3 : 5);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(px, py, s * 0.7, 0, Math.PI * 2);
-    ctx.fillStyle = isSelected ? pal.accent : hexAlpha(pal.textMuted, 0.45);
-    ctx.fill();
-    if (isSelected) { ctx.strokeStyle = routeColor; ctx.lineWidth = 2; ctx.stroke(); }
-    drawMapLabel(px, py, s, n.name, isSelected, S.mapScale >= MAP_NAME_MIN_SCALE);
-    ctx.restore();
-  }
-
-  // Shortest path overlay
-  if (_map.path.length > 1) {
-    ctx.save();
-    ctx.strokeStyle = hexAlpha(routeColor, 0.85);
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    let started = false;
-    for (const nid of _map.path) {
-      const nc = nodeCoords[nid];
-      if (!nc) continue;
-      const [px, py] = projectCanvas(nc.x, nc.y, nc.z ?? 0);
-      if (!started) { ctx.moveTo(px, py); started = true; }
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-}
-
-// Resize/clear the screen-space ship overlay and paint the dynamic layer (foreign + own ships)
-// every animation frame. Cheap (a handful of ships); projects via the live Leaflet transform so the
-// markers track pan/zoom. Also repositions the onboarding DOM marker each frame so it stays glued.
-function drawShipsFrame() {
-  const canvas = el('map-ships');
-  const map = _map.lmap;
-  if (!canvas || !map) return;
-  const size = map.getSize();
-  const W = size.x, H = size.y;
-  const dpr = window.devicePixelRatio || 1;
-  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
-  if (canvas.width !== bw || canvas.height !== bh) {
-    canvas.width = bw;
-    canvas.height = bh;
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
-  }
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  if (S.planets.length && _map.bounds) drawShips(ctx, _map.palette || mapPalette());
-  updateMapOnboardingTarget();
-}
-
-// Dynamic ship layer: detectable foreign ships (orbiting/travelling) drawn first, then our own ship
-// on top (orbiting when docked, interpolating with a dashed route in transit), then the selection
-// ring. Rebuilds the screen-space hit regions each frame for tap targeting.
-function drawShips(ctx, pal) {
-  const nodeCoords = _map.nodeCoords;
-  const selectedNodeId = (_map.selected && !_map.selected.__shipKind) ? (_map.selected.node_id ?? _map.selected.id) : null;
-
-  const drawOrbit = (px, py, r, name) => {
-    const angle = (Date.now() / 1200) % (Math.PI * 2);
-    const mx = px + Math.cos(angle) * (r + 7);
-    const my = py + Math.sin(angle) * (r + 7);
-    drawShipMarker(ctx, mx, my, angle + Math.PI / 2, 5, pal);
-    // Keep the name glued just below the orbiting marker so it travels around with the ship
-    // (upright, not tilted, so it stays readable).
-    drawShipNameLabel(ctx, mx, my + 10, name, pal);
-    // drawOrbit is only used for our own ship, so record it as a tappable 'own' hit.
-    _map.shipHits.push({ x: mx, y: my, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
-  };
-
-  // Rebuilt fresh each frame: ship markers register their screen positions here for tap hit-testing.
-  _map.shipHits = [];
-  _map.shipClusterHits = [];
-
-  // Other players' detectable ships (orbiting or travelling), drawn before our own ship so it
-  // stays on top. Only the markers are shown — never their routes.
-  drawVisibleShips(ctx, pal, nodeCoords, projectCanvas);
-
-  if (shipVisuallyTraveling(S.ship)) {
-    const anim = activeTravelAnim(S.ship);
-    const fromX = anim?.fromX ?? S.ship.x;
-    const fromY = anim?.fromY ?? S.ship.y;
-    const fromZ = anim?.fromZ ?? S.ship.z ?? 0;
-
-    // Full path from current node — use server path when available to avoid
-    // client Dijkstra tie-breaking divergence. Slice from current_node_id so
-    // the path stays correct as the ship advances hop by hop.
-    const pathKey = `${S.ship.current_node_id}->${S.ship.destination_node_id}:${S.ship.serverPath?.[0] ?? ''}`;
-    if (_map.travelPathKey !== pathKey) {
-      _map.travelPathKey = pathKey;
-      const sp = S.ship.serverPath;
-      const idx = sp ? sp.indexOf(S.ship.current_node_id) : -1;
-      _map.travelPath = idx >= 0 ? sp.slice(idx) : [];
-    }
-    const fullPath = _map.travelPath;
-
-    // Next hop: path[1], or fall back to next_hop_node_id from server
-    const nextHopId = fullPath[1] ?? S.ship.next_hop_node_id;
-    const nextHopNc = nextHopId ? nodeCoords[nextHopId] : null;
-    const hopX = nextHopNc?.x ?? S.ship.dest_x;
-    const hopY = nextHopNc?.y ?? S.ship.dest_y;
-    const hopZ = nextHopNc?.z ?? S.ship.dest_z ?? 0;
-
-    const [ox, oy] = projectCanvas(fromX, fromY, fromZ);
-
-    // Dashed route: animation position → path[1..n]
-    if (fullPath.length > 1) {
-      const shipColor = S.player ? playerColor(S.player.id) : pal.accent;
-      ctx.save();
-      ctx.setLineDash([4, 6]);
-      ctx.strokeStyle = hexAlpha(shipColor, 0.6);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      for (let i = 1; i < fullPath.length; i++) {
-        const nc = nodeCoords[fullPath[i]];
-        if (!nc) continue;
-        const [px, py] = projectCanvas(nc.x, nc.y, nc.z ?? 0);
-        ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Ship marker animates toward next hop only. A stranded (unpowered) ship is
-    // frozen at the arc fraction it had reached when it lost power.
-    let frac = 0;
-    if (S.ship.paused_epoch_seconds) {
-      const dep = S.ship.departure_epoch_seconds, arr = S.ship.arrival_epoch_seconds;
-      frac = arr > dep ? clamp01((S.ship.paused_epoch_seconds - dep) / (arr - dep)) : 0;
-    } else if (anim) {
-      frac = clamp01((Date.now() - anim.startMs) / anim.durationMs);
-    }
-    const [dx, dy] = projectCanvas(hopX, hopY, hopZ);
-    const sx = ox + (dx - ox) * frac;
-    const sy = oy + (dy - oy) * frac;
-    drawShipMarker(ctx, sx, sy, Math.atan2(dy - oy, dx - ox), 7, pal);
-    drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
-    _map.shipHits.push({ x: sx, y: sy, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
-  } else if (shipVisuallyArrived(S.ship)) {
-    // Draw the orbiting ship LAST so it sits on top of the planets and is never occluded by a
-    // later-drawn neighbor. Use the ship's current node position (the full topology has it).
-    const shipNodeId = S.ship.current_node_id;
-    const nc = shipNodeId != null ? nodeCoords[shipNodeId] : null;
-    if (nc) {
-      const [px, py] = projectCanvas(nc.x, nc.y);
-      const r = (selectedNodeId === shipNodeId) ? 8 : (S.mapScale < 1.2 ? 3.5 : 5);
-      drawOrbit(px, py, r, S.ship.name);
-    } else {
-      const [sx, sy] = projectCanvas(S.ship.x, S.ship.y, S.ship.z ?? 0);
-      const [dx, dy] = projectCanvas(S.ship.dest_x ?? S.ship.x + 1, S.ship.dest_y ?? S.ship.y, S.ship.dest_z ?? S.ship.z ?? 0);
-      drawShipMarker(ctx, sx, sy, Math.atan2(dy - sy, dx - sx), 7, pal);
-      drawShipNameLabel(ctx, sx, sy + 12, S.ship.name, pal);
-      _map.shipHits.push({ x: sx, y: sy, r: MAP_SHIP_HIT_RADIUS, kind: 'own', ship: S.ship });
-    }
-  }
-
-  // Ring the selected ship's marker (all ships are drawn by now, so shipHits holds final
-  // positions). Matched by kind for our own ship, by id for a foreign one.
-  if (_map.selected?.__shipKind) {
-    const sel = _map.selected;
-    const hit = _map.shipHits.find(h => sel.__shipKind === 'own'
-      ? h.kind === 'own'
-      : (h.kind === 'visible' && h.ship?.id === sel.ship?.id));
-    if (hit) drawShipSelectionRing(ctx, hit.x, hit.y, pal);
-  }
-}
 
 function initMapPanelSwipe() {
   const panel = el('map-panel');
@@ -1876,7 +899,6 @@ function updateMapInfo(item) {
       .then(r => {
         if (_map.pathRequestFor === nodeId) {
           _map.path = r.path || [];
-          drawMap();
         }
       })
       .catch(() => {});
@@ -2036,7 +1058,7 @@ async function moveShipTo(dest) {
     RT.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
     S.currentPlanet = null;
     _map.selected = null;
-    drawMap();
+    _map.dirty = true;
     updateMapInfo(null);
     // Keep scripted onboarding on Beat 3 while traveling; arrival completes it.
     refreshMissionObjective().catch(() => {});
@@ -2076,4 +1098,4 @@ onSSEEvent('chat', (msg) => {
   hist.scrollTop = hist.scrollHeight;
 });
 
-export { moveShipTo, reloadMapData, drawMap, _map };
+export { moveShipTo, reloadMapData, _map };
