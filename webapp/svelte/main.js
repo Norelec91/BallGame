@@ -8,6 +8,8 @@ import { register } from '../app-core.js';
 import { mountScreen } from './mount.js';
 import Topbar from './Topbar.svelte';
 import Forge from './Forge.svelte';
+import Profile from './Profile.svelte';
+import PlayerProfile from './PlayerProfile.svelte';
 
 const topbarHost = document.getElementById('topbar-ship-status');
 if (topbarHost) {
@@ -18,3 +20,5 @@ if (topbarHost) {
 // Screens ported to Svelte. _doNavigate() calls the registered fn; mountScreen renders the component
 // into #main and tears it down on route change (mount.js).
 register('forge', (params) => mountScreen(Forge, params || {}, 'forge'));
+register('profile', (params) => mountScreen(Profile, params || {}, 'profile'));
+register('player-profile', (params) => mountScreen(PlayerProfile, params || {}, 'player-profile'));
