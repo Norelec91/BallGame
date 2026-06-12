@@ -47,7 +47,7 @@ import {
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
 setSseHooks({
   updateBell, renderNotifList, playUiSound, showTopAlert, refreshMissionObjective,
-  syncShipTravelAnimation, updateTopbarShipStats, anchorShipEnergy, updateStoredPlayer, onboardingIsComplete,
+  syncShipTravelAnimation, anchorShipEnergy, updateStoredPlayer, onboardingIsComplete,
 });
 setAudioHooks({ persistPref: (k, v) => safeSetItem(k, v) });
 setObjectiveHooks({ getGame: () => GAME, onboardingFlags, firstVoyageDestination });
@@ -475,38 +475,15 @@ function _doNavigate(route, params) {
   applyOnboardingGate();
 }
 
-function updateTopbarShipStats() {
-  const s = S.ship;
-  const hullEl = el('topbar-hull-text');
-  const energyEl = el('topbar-energy-text');
-  if (hullEl) {
-    hullEl.textContent = s ? `${fmtNumber(Math.round(s.hp || 0))}/${fmtNumber(s.hull || 0)}` : '';
-  }
-  if (energyEl) {
-    if (s && s.battery_capacity > 0) {
-      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))}/${fmtNumber(s.battery_capacity)}`;
-    } else if (s) {
-      energyEl.textContent = `${fmtNumber(Math.round(s.energy || 0))}/0`;
-    } else {
-      energyEl.textContent = '';
-    }
-  }
-}
+// (The topbar hull/energy display is now Topbar.svelte, which reads S.ship reactively and projects
+// energy itself; the old updateTopbarShipStats DOM writer was removed.)
 
-// Exercise the app-state pub/sub shim ahead of the Vue port: re-render the topbar
-// whenever the ship object is *reassigned* (loadShip, SSE 'ship', logout). Note the
-// Proxy only notifies on top-level assignment, so in-place mutations — `S.ship.energy`
-// (projection timers), `S.ship.stance`, the `S.ship.<travel field>` writes when a
-// voyage launches — do NOT fire this and still call updateTopbarShipStats() directly.
-// Vue's deep reactive() will cover those nested writes; until then they stay manual.
-subscribe('ship', updateTopbarShipStats);
-
-// Live energy projection. Ship energy regenerates/drains continuously server-side, but off the
-// ship screen the topbar only learns the new value from the 30s tick SSE or an explicit reload —
-// so it looks frozen between ticks. We project it client-side from the last authoritative snapshot
-// (re-anchored on loadShip and on the SSE 'ship' event), keeping the topbar live on every screen.
-// The ship screen runs its own vitals timer that owns projection while it is open, so this global
-// one steps aside there. hp does not passively regenerate, so only energy is projected.
+// Live energy projection. Ship energy regenerates/drains continuously server-side. Off the ship
+// screen, S.ship.energy would otherwise only update on the 30s tick SSE; we project it client-side
+// from the last authoritative snapshot (re-anchored on loadShip and the SSE 'ship' event) so
+// energy-gated controls (e.g. the planet biosphere/terraform buttons) stay live between ticks. The
+// ship screen runs its own vitals timer that owns projection while it is open, so this global one
+// steps aside there. hp does not passively regenerate, so only energy is projected.
 let _energyAnchor = null;          // { shipId, base, atMs, ratePerSec, cap }
 let _energyProjectionTimer = null;
 
@@ -534,7 +511,6 @@ function _projectShipEnergy() {
   const a = _energyAnchor;
   if (!s || !a || s.id !== a.shipId || a.ratePerSec === 0) return;
   s.energy = Math.round(projectShipEnergy(a.base, a.ratePerSec, a.atMs, a.cap, Date.now()));
-  updateTopbarShipStats();
 }
 
 function startEnergyProjection() {
@@ -1311,7 +1287,6 @@ async function loadShip() {
     const data = await api('GET', `/ships/?owner_id=${S.player.id}`);
     const ships = data.ships || [];
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
-    updateTopbarShipStats();
     anchorShipEnergy();
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
@@ -2637,7 +2612,7 @@ export {
   getShipInventory, getPlanetInventory, renderItemList, getDetectedShips, getVisibleShips, getReconShip,
   wireInventoryItemMenus, openAttackPreviewModal, openConquerPreviewModal,
   openAttackResultModal, openConquerResultModal, openOnboardingCompleteModal,
-  syncShipTravelAnimation, onSSEEvent, updateTopbarShipStats,
+  syncShipTravelAnimation, onSSEEvent,
   BIO_TYPES, BIO_TYPE_LABELS, BIO_TYPE_OPTIONS,
   SHIP_SLOTS, SHIP_SLOT_LABELS, SHIP_SLOT_OPTIONS,
   GAME, loadGameConfig, PLAYER_COLORS,

@@ -10,7 +10,7 @@
     loadShip, getShipInventory, getReconShip, renderItemList,
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, esc, row, etaRow,
     startEtaTimer, GAME, wireInventoryItemMenus, getShipOrbitPlanet, navigate, onSSEEvent,
-    updateTopbarShipStats, rtsIcon, ballColorSwatch, ballQty,
+    rtsIcon, ballColorSwatch, ballQty,
     openAttackPreviewModal, openAttackResultModal, stanceButtonHtml, wireStanceButton,
     refreshMissionObjective, fmtNumber, onboardingIsComplete,
   } from '../app-core.js';
@@ -127,7 +127,7 @@
     if (cap <= 0) return;
     _timer = setInterval(() => {
       energyNow = projectShipEnergy(e0, rate, t0, cap, Date.now());
-      if (S.ship?.id === s.id) { S.ship.energy = Math.round(energyNow); updateTopbarShipStats(); }
+      if (S.ship?.id === s.id) { S.ship.energy = Math.round(energyNow); }
       if (S.missionObjective?.action === 'ship') {
         const req = Number(S.missionObjective.energyWait?.requiredEnergy || 0);
         if (req > 0 && energyNow >= req && !_energyWaitQueued) {

@@ -28,7 +28,6 @@ const _hooks = {
   showTopAlert: () => {},
   refreshMissionObjective: () => Promise.resolve(),
   syncShipTravelAnimation: (ship) => ship,
-  updateTopbarShipStats: () => {},
   anchorShipEnergy: () => {},
   updateStoredPlayer: () => {},
   onboardingIsComplete: () => true,
@@ -71,7 +70,6 @@ function startSSE() {
     const data = JSON.parse(e.data);
     if (S.ship?.id === data.id) {
       S.ship = _hooks.syncShipTravelAnimation({ ...S.ship, ...data });
-      _hooks.updateTopbarShipStats();
       _hooks.anchorShipEnergy();
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
       if (S.missionObjective) _hooks.refreshMissionObjective().catch(() => {});
