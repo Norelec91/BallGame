@@ -13,6 +13,8 @@ import PlayerProfile from './PlayerProfile.svelte';
 import MyPlanets from './MyPlanets.svelte';
 import Login from './Login.svelte';
 import Ship from './Ship.svelte';
+import Planet from './Planet.svelte';
+import AttackShip from './AttackShip.svelte';
 
 const topbarHost = document.getElementById('topbar-ship-status');
 if (topbarHost) {
@@ -30,3 +32,5 @@ register('login', (params) => mountScreen(Login, params || {}, 'login'));
 // Ship: own view, or read-only recon when navigated with { inspect }. mountScreen remounts on a new
 // inspect target because the route stays 'ship' (no route-change teardown fires).
 register('ship', (args) => mountScreen(Ship, { inspect: args?.inspect || null }, 'ship'));
+register('planet', (args) => mountScreen(Planet, { planet: args?.planet || null }, 'planet'));
+register('attack-ship', (args) => mountScreen(AttackShip, { planet: args?.planet || null }, 'attack-ship'));
