@@ -447,6 +447,9 @@ window.initPlanetViewer = function(slotEl, {
   const renderer = getRenderer();
 
   const scene = new THREE.Scene();
+  // Opaque dark backdrop so the slot (transparent in the DOM) doesn't reveal #app's teal radial glow
+  // behind/around the globe — that read as a bluish veil once the old black slot fill was removed.
+  scene.background = new THREE.Color(0x05080c);
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
   camera.position.set(0, 0, 42);
