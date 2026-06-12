@@ -2,9 +2,27 @@
 // Exposes: window.initPlanetViewer(canvas, params), window.updatePlanetViewer(params), window.destroyPlanetViewer()
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { getRenderer, registerView, setViewActive, setViewportRect } from './webgl-stage.js';
 
 let _viewer = null;
 let _lastParams = null;
+let _registered = false;
+
+// Per-frame render driven by the shared stage loop: throttled to half rate, renders the globe into the
+// slot's live rect via scissor on the shared renderer (no per-screen canvas).
+function planetFrame() {
+  const v = _viewer; if (!v) return;
+  v._fc++; if (v._fc % 2 !== 0) return;
+  v.controls.update();
+  const t = v.clock.getElapsedTime();
+  if (v.atmoPoints) { v.atmoTimeRef.value = t; v.atmoPoints.rotation.y += 0.0002; }
+  v.pUni.time.value = t;
+  const rect = v.slotEl.getBoundingClientRect();
+  const asp = rect.height > 0 ? rect.width / rect.height : 1;
+  if (Math.abs(v.camera.aspect - asp) > 0.001) { v.camera.aspect = asp; v.camera.updateProjectionMatrix(); }
+  if (!setViewportRect(rect)) return;
+  v.renderer.render(v.scene, v.camera);
+}
 
 // ── Simplex 3D noise + fractal + terrainHeight (Ian McEwan / Ashima Arts) ────────
 const NOISE_GLSL = /* glsl */`
@@ -413,37 +431,26 @@ function removeAtmo(scene) {
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────────
-window.initPlanetViewer = function(canvas, {
+window.initPlanetViewer = function(slotEl, {
   planetId = 0, atmosphere = 0, temperature = 0,
   grass = 0, plants = 0, trees = 0,
   hue = null, hue2 = null, hue3 = null,
 } = {}) {
-  _lastParams = { canvas, planetId, atmosphere, temperature, grass, plants, trees, hue, hue2, hue3 };
-
-  if (!canvas.dataset.ctxListeners) {
-    canvas.dataset.ctxListeners = '1';
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      if (_viewer) cancelAnimationFrame(_viewer.rafId);
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      if (_lastParams) window.initPlanetViewer(_lastParams.canvas, _lastParams);
-    });
-  }
+  _lastParams = { slotEl, planetId, atmosphere, temperature, grass, plants, trees, hue, hue2, hue3 };
 
   window.destroyPlanetViewer();
 
-  const SIZE = 250;
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(SIZE, SIZE);
+  // Shared WebGL stage: render the globe into the slot's rect (scissor) on the single persistent
+  // renderer instead of a per-screen canvas. slotEl is the .planet-viewer element — it sources the
+  // viewport rect and hosts the OrbitControls gestures (it sits in the DOM overlay above the stage).
+  const renderer = getRenderer();
 
   const scene = new THREE.Scene();
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
   camera.position.set(0, 0, 42);
 
-  const controls = new OrbitControls(camera, canvas);
+  const controls = new OrbitControls(camera, slotEl);
   controls.enableDamping    = true;
   controls.dampingFactor    = 0.06;
   controls.autoRotate       = false;
@@ -519,25 +526,9 @@ window.initPlanetViewer = function(canvas, {
   scene.add(new THREE.Mesh(pGeo, pMat));
 
   const clock = new THREE.Clock(true);
-  let rafId, _frameCount = 0;
-  function animate() {
-    if (!_viewer) return;
-    rafId = requestAnimationFrame(animate);
-    _viewer.rafId = rafId;
-    // Throttle to half the refresh rate to cut GPU load; time-based uniforms stay correct
-    _frameCount++;
-    if (_frameCount % 2 !== 0) return;
-    controls.update();
-    const _t = clock.getElapsedTime();
-    if (_viewer.atmoPoints) {
-      _viewer.atmoTimeRef.value = _t;
-      _viewer.atmoPoints.rotation.y += 0.0002;
-    }
-    _viewer.pUni.time.value = _t;
-    renderer.render(scene, camera);
-  }
 
-  _viewer = { renderer, controls, rafId: null, scene, pUni, pGeo, pMat, lightDir, cloudTex, clock, animate, atmoPoints: null, atmoTimeRef: null, aUni: null, atmoParticleCount: 0, planetId, hues };
+  _viewer = { renderer, controls, scene, camera, slotEl, pUni, pGeo, pMat, lightDir, cloudTex, clock,
+    atmoPoints: null, atmoTimeRef: null, aUni: null, atmoParticleCount: 0, planetId, hues, _fc: 0 };
 
   if (atmosphere > 5) {
     const atmo = buildAtmo(bp, scene, lightDir, cloudTex);
@@ -547,7 +538,8 @@ window.initPlanetViewer = function(canvas, {
     _viewer.atmoParticleCount = bp.atmoParticles;
   }
 
-  animate();
+  if (!_registered) { registerView('planet', { frame: planetFrame }); _registered = true; }
+  setViewActive('planet', true);
 };
 
 window.updatePlanetViewer = function({
@@ -627,7 +619,6 @@ window.destroyPlanetViewer = function() {
   if (!_viewer) return;
   const v = _viewer;
   _viewer = null;
-  cancelAnimationFrame(v.rafId);
   v.controls.dispose();
   if (v.atmoPoints) {
     v.atmoPoints.geometry.dispose();
@@ -635,22 +626,9 @@ window.destroyPlanetViewer = function() {
   }
   v.pMat.dispose();
   v.pGeo.dispose();
-  try { v.renderer.dispose(); } catch (_) {}
+  // The renderer is shared (owned by webgl-stage); never dispose it here.
 };
 
-window.pausePlanetViewer = function() {
-  if (_viewer) { cancelAnimationFrame(_viewer.rafId); _viewer.rafId = null; }
-};
+window.pausePlanetViewer = function() { setViewActive('planet', false); };
 
-window.resumePlanetViewer = function() {
-  if (_viewer && !_viewer.rafId) _viewer.animate();
-};
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !_lastParams) return;
-  const canvas = _lastParams.canvas;
-  const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
-  if (!_viewer || !gl || gl.isContextLost()) {
-    window.initPlanetViewer(canvas, _lastParams);
-  }
-});
+window.resumePlanetViewer = function() { if (_viewer) setViewActive('planet', true); };

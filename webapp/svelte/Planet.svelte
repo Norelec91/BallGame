@@ -15,7 +15,10 @@
     refreshMissionObjective, refreshCurrentPlayer, ballQty, BALL_COLORS, playUiSound, GAME, fmtNumber,
   } from '../app-core.js';
   import { projectPlanetNativeBalls } from '../projection.js';
-  import { attachPlanetCanvas, updatePlanetCanvas, parkPlanetCanvas } from './planet-canvas.js';
+  // The 3D globe renders on the shared WebGL stage (webgl-stage.js, via planet-viewer.js's window API)
+  // into the .planet-viewer slot's rect — no per-screen canvas. The slot is a transparent "hole" in the
+  // header card so the stage shows through.
+  const viewerParams = (pl) => ({ planetId: pl.id, atmosphere: pl.atmosphere, temperature: pl.temperature, grass: pl.grass || 0, plants: pl.plants || 0, trees: pl.trees || 0, hue: pl.hue ?? null, hue2: pl.hue2 ?? null, hue3: pl.hue3 ?? null });
 
   export let planet = null;
 
@@ -242,7 +245,7 @@
 
   async function afterRender() {
     await tick();
-    if (viewerSlot && p) attachPlanetCanvas(viewerSlot, p);
+    if (viewerSlot && p) window.initPlanetViewer?.(viewerSlot, viewerParams(p));
     if (mode === 'enemy' && canAct) { await tick(); wireStanceButton('planet-stance-btn', 'planet-stance-label'); }
     if (isOwner) seedBallTimer(p, planetItems);
     // After an inline deposit/ship transfer, refresh the deposit + ship + mission objective.
@@ -326,7 +329,7 @@
       p = p; gateTick++;
       const nextLevel = Number(fresh.level ?? calcLevel(fresh.atmosphere, fresh.temperature) ?? 0);
       if (nextLevel > prevLevel) sensory('level', nextLevel - prevLevel);
-      updatePlanetCanvas({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
+      window.updatePlanetViewer?.({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
@@ -347,7 +350,7 @@
       p = p; gateTick++;
       const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
       if (newStability > oldStability) sensory('stability', newStability - oldStability);
-      updatePlanetCanvas({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
+      window.updatePlanetViewer?.({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
       if (S.ship?.id) await loadShip();
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
@@ -409,7 +412,7 @@
     if (S.currentPlanet) Object.assign(S.currentPlanet, data);
     if (data.balls !== undefined) { startBallTimer(p, data.balls + (S.planetNonNativeBalls || 0)); p = p; return; }
     p = p; gateTick++;
-    updatePlanetCanvas({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
+    window.updatePlanetViewer?.({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
     refreshDeposit().catch(() => {});
     refreshMissionObjective().catch(() => {});
   });
@@ -422,7 +425,7 @@
     clearInterval(_gateInterval);
     offPlanet && offPlanet();
     offShip && offShip();
-    parkPlanetCanvas();
+    window.pausePlanetViewer?.();
     if (S.onTransferComplete) S.onTransferComplete = null;
   });
 </script>
