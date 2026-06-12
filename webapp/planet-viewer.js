@@ -459,9 +459,9 @@ window.initPlanetViewer = function(slotEl, {
   const discScene = new THREE.Scene();
   // Visible dark backdrop, fills out to the slot's progress ring (radius 1).
   discScene.add(new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x05080c, depthWrite: false })));
-  // Invisible stencil mask, a bit smaller (radius 0.9) so the globe + clouds clip INSIDE the progress
-  // ring with a dark margin, instead of touching/overlapping it.
-  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(0.9, 64), new THREE.MeshBasicMaterial({
+  // Invisible stencil mask sized to the ring's inner edge (≈0.96 in NDC for the 4px border on a ~250px
+  // slot), so the globe + clouds clip right up to the ring — touching it, without overlapping it.
+  discScene.add(new THREE.Mesh(new THREE.CircleGeometry(0.96, 64), new THREE.MeshBasicMaterial({
     depthWrite: false, colorWrite: false,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
   })));
