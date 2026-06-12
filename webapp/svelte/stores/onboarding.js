@@ -7,12 +7,12 @@
 import { derived } from 'svelte/store';
 import { sStore } from '../store.js';
 import { onboardingIsComplete } from '../lib/app-core.js';
+// The onboarding-beat predicate + action->route mapping live in the pure onboarding model (a leaf), so
+// import them here instead of re-deriving — same source of truth as app-core's routing and the flow.
+import { isOnboardingObjective, onboardingRouteForAction } from '../lib/onboarding-objectives.js';
 
 export const missionObjective = sStore('missionObjective');
 const route = sStore('route');
-
-// An onboarding beat is the scripted first-objective only (its step is "n/4").
-const isOnboardingObjective = (o) => !!(o && typeof o.step === 'string' && o.step.endsWith('/4'));
 
 // focusKey identifies the control the player should use next. On the wrong screen it points to the tab
 // to navigate to (`tab:<route>`); on the right screen it points to the specific control, matching the
@@ -23,7 +23,7 @@ function compute($obj, $route) {
     return { active: false, focusKey: null, targetRoute: null, wrongScreen: false };
   }
   const [kind, arg1, arg2] = String($obj.action || '').split(':');
-  const targetRoute = kind === 'map' ? 'map' : kind === 'ship' ? 'ship' : 'planet';
+  const targetRoute = onboardingRouteForAction($obj.action);
   const wrongScreen = $route !== targetRoute;
   let focusKey = null;
   if (wrongScreen) focusKey = `tab:${targetRoute}`;
