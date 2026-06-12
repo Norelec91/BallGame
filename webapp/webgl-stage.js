@@ -31,7 +31,10 @@ function _mount() {
   // Fixed, full-viewport, behind the UI, click-through. Stays the FIRST child of #app so the DOM UI
   // (and each screen's own background) paints on top; the canvas itself is transparent where no view
   // draws, so #app's background/scanline shows through unchanged on opaque screens.
-  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;';
+  // will-change/translateZ promotes the canvas to its own GPU compositor layer so the per-frame WebGL
+  // updates don't force the blend-mode CRT overlays (#app::before/::after) above it to re-rasterize
+  // (which flickered over the animated 3D).
+  _canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;transform:translateZ(0);will-change:transform;';
   const app = document.getElementById('app') || document.body;
   app.insertBefore(_canvas, app.firstChild);
 
