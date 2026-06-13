@@ -1,17 +1,16 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v105';
+const CACHE = 'ballgame-v107';
 
 const STATIC = [
   '/',
   '/style.css',
-  // The whole non-3D app is bundled into ballgame-svelte.js now; only the loose three.js/map cluster
-  // is precached as separate modules.
-  '/galaxy-layout.js',
-  '/galaxy-controls.js',
-  '/galaxy-scene.js',
-  '/webgl-stage.js',
-  '/planet-viewer.js',
+  // The whole non-3D app is bundled into ballgame-svelte.js now; only the loose three.js stage cluster
+  // (webapp/stage/) is precached as separate modules.
+  '/stage/galaxy-controls.js',
+  '/stage/galaxy-scene.js',
+  '/stage/webgl-stage.js',
+  '/stage/planet-viewer.js',
   '/svelte-dist/ballgame-svelte.js',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',

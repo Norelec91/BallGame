@@ -11,19 +11,19 @@
     shipVisuallyTraveling, shipVisuallyArrived, travelAnimComplete, serverNowEpoch, playerColor,
     withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
     onboardingIsComplete,
-  } from './lib/app-core.js';
+  } from '../lib/app-core.js';
   import {
     _map, reloadMapData, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
     mapOnboardingNodeId, mapOnboardingPlanet, blocksOnboardingReturnToCapital,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
-  } from './lib/map-logic.js';
+  } from '../lib/map-logic.js';
   // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
   // component is the map HUD — it reads the live selection from S.worldSelection and plugs its per-frame
   // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
   import {
     ensureEngine, selectWorld, onFrame, projectWorld, setView as engineSetView,
     setDiveHandler, hasScene,
-  } from './lib/game-engine.js';
+  } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
   import Icon from './ui/Icon.svelte';

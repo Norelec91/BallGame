@@ -3,10 +3,11 @@
   // accordion row (one open at a time), and Move Here / Open actions. (The old imperative app-myplanets.js
   // — a dead drawer/map-overlay that this component superseded — has been deleted.)
   import { onMount } from 'svelte';
-  import { S, api, errorMessage, navigate, sortPlanets, fmtNumber } from './lib/app-core.js';
-  import { moveShipTo } from './lib/map-logic.js';
+  import { S, api, errorMessage, navigate, sortPlanets, fmtNumber } from '../lib/app-core.js';
+  import { moveShipTo } from '../lib/map-logic.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
+  import Alert from './ui/Alert.svelte';
 
   let planets = [];
   let loading = true;
@@ -65,17 +66,17 @@
   }
 </script>
 
+{#if loading}
+  <div class="section text-muted">LOADING PLANETS…</div>
+{:else if error}
+  <div class="section"><Alert type="err" msg={error} /></div>
+{:else}
 <div class="section myplanets-view-section">
   <div class="card-title">MY PLANETS</div>
   <div class="form-group leaderboard-search-group myplanets-search-group">
     <input class="myplanets-screen-search" type="search" bind:value={query} autocomplete="off" placeholder="Search planet...">
   </div>
   <div class="myplanets-screen-list">
-    {#if loading}
-      <div class="myplanets-drawer-state">LOADING PLANETS...</div>
-    {:else if error}
-      <div class="alert alert-err">{error}</div>
-    {:else}
       {#if planets.length}
         <div class="myplanets-summary-grid">
           <div class="myplanets-summary-tile">
@@ -146,6 +147,6 @@
           {/each}
         </div>
       {/if}
-    {/if}
   </div>
 </div>
+{/if}

@@ -5,8 +5,8 @@
 // which Map.svelte / planet-canvas dynamic-import on demand. Since the whole app is bundled, the
 // scene reads the engine straight from the bundle — no window.__ENGINE bridge anymore.
 import { mount } from 'svelte';
-import { S, loadGameConfig, afterLogin, navigate, playUiSound } from './lib/app-core.js';
-import { ensureEngine } from './lib/game-engine.js';
+import { S, loadGameConfig, afterLogin, navigate, playUiSound } from '../lib/app-core.js';
+import { ensureEngine } from '../lib/game-engine.js';
 import AppHeader from './AppHeader.svelte';
 import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';

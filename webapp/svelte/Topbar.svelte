@@ -5,9 +5,9 @@
   // projection. No <style>: it reuses the existing #topbar-ship-status CSS via the same classes.
   import { onMount } from 'svelte';
   import { sStore } from './store.js';
-  import { fmtNumber } from './lib/format.js';
-  import { shipVisuallyTraveling } from './lib/game-time.js';
-  import { shipEnergyRatePerSec, projectShipEnergy } from './lib/projection.js';
+  import { fmtNumber } from '../lib/format.js';
+  import { shipVisuallyTraveling } from '../lib/game-time.js';
+  import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
 
   const ship = sStore('ship');
 

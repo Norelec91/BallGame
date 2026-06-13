@@ -56,23 +56,6 @@ function createGalaxyScene(deps) {
   let fitZoom = 1;
   let _diveProgress = 0, _divePlanet = null;   // galaxy → planet "dive" state (host renders the planet)
 
-  // Screen-space starfield (replaces the old 2D #map-starfield canvas): faint fixed dots drawn behind
-  // the graph, in NDC so they fill the viewport regardless of the map area's size. Built once.
-  const starCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
-  const starScene = (() => {
-    const sc = new THREE.Scene();
-    const N = 160, pos = new Float32Array(N * 3);
-    let seed = 1; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-    for (let i = 0; i < N; i++) { pos[i * 3] = rnd() * 2 - 1; pos[i * 3 + 1] = rnd() * 2 - 1; pos[i * 3 + 2] = 0; }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    sc.add(new THREE.Points(g, new THREE.PointsMaterial({
-      size: 1.6 * DPR, sizeAttenuation: false, color: new THREE.Color(deps.starColor || '#7aaabb'),
-      transparent: true, opacity: 0.22, depthTest: false,
-    })));
-    return sc;
-  })();
-
   // Soft round dot texture (antialiased disc) — gives the spike's softer dots vs a hard shader cutoff.
   const dotTex = (() => {
     const s = 64, cv = document.createElement('canvas'); cv.width = cv.height = s;
@@ -84,6 +67,9 @@ function createGalaxyScene(deps) {
   // canvas, repositioned each frame via projectWorld for culled + zoom-gated nodes/ships/clusters.
   const labelLayer = deps.labelContainer || document.createElement('div');
   if (!deps.labelContainer) {
+    // id so the app's CSS can hide this persistent overlay off the map (style.css: only shown while
+    // body.world-interactive). Otherwise the last-drawn labels linger over non-map screens.
+    labelLayer.id = 'galaxy-labels';
     labelLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:3;';
     (inputEl.parentElement || document.body).appendChild(labelLayer);
   }
@@ -536,7 +522,6 @@ function createGalaxyScene(deps) {
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 0);        // galaxy stays transparent (the planet view sets it opaque)
     renderer.clear(true, true, true);           // clear just this scissor box
-    renderer.render(starScene, starCam);        // screen-space stars behind the graph
     renderer.render(scene, camera);
   }
 
@@ -551,7 +536,6 @@ function createGalaxyScene(deps) {
     [nodePoints, edgesOwned, edgesFaint, pathLine, selRing, shipMesh, routeLine, shipSelRing].forEach(o => {
       if (!o) return; scene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
-    starScene.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     dotTex.dispose();
     if (_ownsLabelLayer) labelLayer.remove(); else labelLayer.replaceChildren();
     clearStage();   // the renderer is shared (owned by webgl-stage); just clear the galaxy's last frame

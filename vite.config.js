@@ -2,13 +2,13 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 // Builds the whole app into one ES bundle (ballgame-svelte.js) served statically by FastAPI. Everything
-// — the .svelte UI, the app-core engine, app-state (S/RT), the leaf modules, app-myplanets — is BUNDLED.
-// The only files kept EXTERNAL (loose .js, loaded at runtime) are the three.js stage cluster below: the
-// UI rides on top of that persistent WebGL stage. app-map (the lone cluster file that needs the engine)
-// reads it from the window.__ENGINE bridge main.js sets, and is loaded by dynamic import so the bridge
-// is ready first. `three` stays external (resolved by the index.html import map).
+// — the .svelte UI (webapp/svelte/), the engine + state + leaf modules (webapp/lib/) — is BUNDLED.
+// The only files kept EXTERNAL (loose .js, loaded at runtime) are the three.js stage cluster below
+// (webapp/stage/): the UI rides on top of that persistent WebGL stage, and the engine dynamic-imports
+// galaxy-scene at runtime while planet-viewer is loaded by index.html (sharing the webgl-stage
+// singleton). `three` stays external (resolved by the index.html import map).
 const MAP_CLUSTER = new Set([
-  'app-map.js', 'galaxy-scene.js', 'galaxy-controls.js', 'webgl-stage.js', 'planet-viewer.js', 'galaxy-layout.js',
+  'galaxy-scene.js', 'galaxy-controls.js', 'webgl-stage.js', 'planet-viewer.js',
 ]);
 export default defineConfig({
   plugins: [svelte({ emitCss: false })],   // inject component CSS via JS (no extra stylesheet)

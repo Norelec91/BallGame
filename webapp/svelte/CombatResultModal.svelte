@@ -1,7 +1,7 @@
 <script>
   // Combat result modal, rendered from S.combatResult (set by app-core's openCombatResultModal).
   import { sStore } from './store.js';
-  import { S, fmtNumber } from './lib/app-core.js';
+  import { S, fmtNumber } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
 
   const cr = sStore('combatResult');

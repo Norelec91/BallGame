@@ -3,7 +3,7 @@
   // S.notifOpen (the CSS keys off #notif-drawer.open). Replaces app-core's openNotifDrawer/closeNotifDrawer
   // DOM + app-boot's notif listeners.
   import { sStore } from './store.js';
-  import { closeNotifDrawer, markAllRead } from './lib/app-core.js';
+  import { closeNotifDrawer, markAllRead } from '../lib/app-core.js';
   import NotifList from './NotifList.svelte';
   import Icon from './ui/Icon.svelte';
 

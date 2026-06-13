@@ -1,7 +1,7 @@
 """Startup consistency check for client cost labels vs. backend rules.
 
 The webapp keeps fallback defaults for the served balance constants in a single
-`GAME = { ... }` object in `webapp/app-core.js` (it normally fetches the live
+`GAME = { ... }` object in `webapp/lib/app-core.js` (it normally fetches the live
 values from GET /config/game-constants at boot). If those fallback defaults ever
 drift from `game/constants.py`, a player running before the fetch resolves — or
 offline — could see a cost the server does not charge.
@@ -42,7 +42,7 @@ def check_client_constants(webapp_dir: str) -> list[str]:
 
     Returns a list of mismatch messages (empty when consistent).
     """
-    app_core_path = os.path.join(webapp_dir, "app-core.js")
+    app_core_path = os.path.join(webapp_dir, "lib", "app-core.js")
     try:
         with open(app_core_path, "r", encoding="utf-8") as fh:
             source = fh.read()

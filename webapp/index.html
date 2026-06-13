@@ -194,10 +194,10 @@
 
 <script src="server-config.js"></script>
 <script src="firebase-sw-config.js"></script>
-<!-- planet-viewer.js is part of the loose three.js stage cluster (it loads webgl-stage and exposes the
-     window.initPlanetViewer API the bundle calls). galaxy-scene/controls + galaxy-layout are the rest
-     of that cluster, loaded on demand via dynamic import from Map.svelte. -->
-<script type="module" src="planet-viewer.js"></script>
+<!-- planet-viewer.js is part of the loose three.js stage cluster (webapp/stage/): it loads webgl-stage
+     and exposes the window.initPlanetViewer API the bundle calls. galaxy-scene + galaxy-controls are the
+     rest of that cluster, loaded on demand via dynamic import from the engine. -->
+<script type="module" src="stage/planet-viewer.js"></script>
 <!-- The whole app in one bundle: boot, all screens (incl. the map) + chrome, the app-core engine,
      app-state (native Svelte stores) and the leaf modules. The three.js stage cluster stays loose and
      is dynamic-imported by the bundle, which feeds it the engine directly (no window bridge). -->

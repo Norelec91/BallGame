@@ -5,7 +5,7 @@
   import {
     S, api, loadShip, getShipInventory, showTopAlert, withBtn,
     SHIP_SLOT_OPTIONS, ballQty, GAME, fmtNumber,
-  } from './lib/app-core.js';
+  } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
 
@@ -109,9 +109,9 @@
 </script>
 
 {#if loading}
-  <div class="section"><p class="text-muted">Loading…</p></div>
+  <div class="section text-muted">LOADING FORGE…</div>
 {:else if noShip}
-  <div class="section"><p class="text-muted">No ship available.</p></div>
+  <div class="section text-muted">NO SHIP FOUND</div>
 {:else}
   <div class="section forge-section">
     <div class="card-title">FORGE</div>

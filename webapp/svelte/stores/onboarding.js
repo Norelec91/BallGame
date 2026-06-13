@@ -6,10 +6,10 @@
 // focus in Map.svelte's render loop, so this store defers the map screen to it.
 import { derived } from 'svelte/store';
 import { sStore } from '../store.js';
-import { onboardingIsComplete } from '../lib/app-core.js';
+import { onboardingIsComplete } from '../../lib/app-core.js';
 // The onboarding-beat predicate + action->route mapping live in the pure onboarding model (a leaf), so
 // import them here instead of re-deriving — same source of truth as app-core's routing and the flow.
-import { isOnboardingObjective, onboardingRouteForAction } from '../lib/onboarding-objectives.js';
+import { isOnboardingObjective, onboardingRouteForAction } from '../../lib/onboarding-objectives.js';
 
 export const missionObjective = sStore('missionObjective');
 const route = sStore('route');

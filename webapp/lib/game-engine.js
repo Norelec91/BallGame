@@ -24,7 +24,7 @@ import {
   _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
 } from './map-logic.js';
-import { sStore } from '../store.js';
+import { storeOf } from './app-state.js';
 
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -41,7 +41,7 @@ const _frameCbs = new Set();   // HUD per-frame hooks (eta/recenter/marker)
 // world is frozen (perf) and a CSS scrim dims it behind the HUD (body.world-dimmed), with login fully
 // hiding it (body.world-hidden). Subscribing here (not from app-core's _doNavigate) keeps the engine
 // off app-core's import path — no cycle.
-sStore('route').subscribe((route) => {
+storeOf('route').subscribe((route) => {
   if (!route) return;
   const worldClear = route === 'map' || route === 'planet';
   _paused = !worldClear;
@@ -126,17 +126,16 @@ export function ensureEngine() {
   if (_starting) return _starting;
   _starting = (async () => {
     try { await Promise.all([reloadMapData(), loadShip()]); } catch (e) { console.warn('engine data load:', e); }
-    // galaxy-scene.js is kept external (vite.config) and served loose at the web root. Resolve it at
-    // RUNTIME relative to the served bundle (/svelte-dist/ballgame-svelte.js) → /galaxy-scene.js. Using a
-    // runtime specifier + @vite-ignore stops Rollup from rewriting the path to a wrong /svelte-dist/ URL
-    // (this module sits in lib/, a level deeper than Map.svelte, which broke the static rewrite).
-    const sceneModule = '../galaxy-scene.js';
+    // galaxy-scene.js is part of the loose three.js stage cluster (webapp/stage/), kept external by
+    // vite.config and served loose. Resolve it at RUNTIME relative to the served bundle
+    // (/svelte-dist/ballgame-svelte.js) → /stage/galaxy-scene.js. The runtime specifier + @vite-ignore
+    // stops Rollup from rewriting the path to a wrong /svelte-dist/ URL.
+    const sceneModule = '../stage/galaxy-scene.js';
     const { createGalaxyScene } = await import(/* @vite-ignore */ sceneModule);
     const el = _ensureInputLayer();
     scene = createGalaxyScene({
       inputEl: el,
       getRect: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }),
-      starColor: cssVar('--text-muted'),
       getState,
       playerColor, gaiaColor: GAIA_COLOR, now: serverNowEpoch,
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),

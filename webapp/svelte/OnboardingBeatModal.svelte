@@ -6,7 +6,7 @@
   // Closing (X, the CTA, or — for the finale — the backdrop) clears that state. Backdrop clicks are
   // otherwise ignored so an accidental outside tap can't dismiss a tutorial step.
   import { sStore } from './store.js';
-  import { S } from './lib/app-core.js';
+  import { S } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
 
   const beat = sStore('onboardingBeatModal');

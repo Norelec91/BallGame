@@ -1,7 +1,7 @@
 <script>
   // Declarative replacement for costOnly()/costOrLoad(): a "(N <swatch>)" cost chip. When `have` is
   // given and below `n`, shows the LOAD-deficit variant instead.
-  import { fmtNumber } from '../lib/app-core.js';
+  import { fmtNumber } from '../../lib/app-core.js';
   import BallSwatch from './BallSwatch.svelte';
   export let n;
   export let have = null;

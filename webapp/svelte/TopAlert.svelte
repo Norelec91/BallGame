@@ -4,7 +4,7 @@
   // stays pointer-events:none; the alert itself opts back in so it can be swiped.
   import { fly } from 'svelte/transition';
   import { sStore } from './store.js';
-  import { clearTopAlert } from './lib/app-core.js';
+  import { clearTopAlert } from '../lib/app-core.js';
   import Alert from './ui/Alert.svelte';
 
   const topAlert = sStore('topAlert');

@@ -3,7 +3,7 @@
   // player's worlds; for an NPC (negative id: Doronzo, TheConquister, Kio) it shows the current
   // player's standing instead, on a red->green meter that updates live from the npc_relationships SSE.
   import { onMount, onDestroy } from 'svelte';
-  import { S, api, sortPlanets, fmtNumber, onSSEEvent } from './lib/app-core.js';
+  import { S, api, sortPlanets, fmtNumber, onSSEEvent } from '../lib/app-core.js';
   import Row from './ui/Row.svelte';
   import Icon from './ui/Icon.svelte';
   import CapitalBadge from './ui/CapitalBadge.svelte';
@@ -57,7 +57,9 @@
   onDestroy(() => off && off());
 </script>
 
-{#if !loading}
+{#if loading}
+  <div class="section text-muted">LOADING PROFILE…</div>
+{:else}
   <div class="section">
     <div class="card-title" style="margin-bottom:12px">
       {displayName}{#if isMe} <span class="text-self-sm">(you)</span>{/if}

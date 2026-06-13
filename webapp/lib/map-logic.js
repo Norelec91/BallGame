@@ -10,7 +10,7 @@ import {
   createTravelAnim, refreshMissionObjective, showTopAlert, clearTopAlert, withBtn,
   shipVisuallyTraveling,
 } from './app-core.js';
-import { computeGraphLayout, computeLayoutBounds } from '../../galaxy-layout.js';
+import { computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
 
 export const GAIA_COLOR = '#ffffff';
 export const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;

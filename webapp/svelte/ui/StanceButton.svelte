@@ -1,9 +1,9 @@
 <script>
   // Reactive combat-stance button — replaces stanceButtonHtml() (the HTML string) AND wireStanceButton()
   // (the el(id).onclick / textContent wiring). Reads the stance from $ship and toggles it via the API.
-  import { S, api, showTopAlert, withBtn } from '../lib/app-core.js';
+  import { S, api, showTopAlert, withBtn } from '../../lib/app-core.js';
   import { sStore, touch } from '../store.js';
-  import { STANCE_LABELS, STANCE_BONUS_LABELS, DEFAULT_STANCE, nextStance } from '../lib/stance.js';
+  import { STANCE_LABELS, STANCE_BONUS_LABELS, DEFAULT_STANCE, nextStance } from '../../lib/stance.js';
 
   export let style = '';
 

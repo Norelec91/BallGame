@@ -5,8 +5,8 @@
   // go straight to the API; after a transfer it calls S.onTransferComplete (the parent's refresh hook,
   // unchanged contract). Rows keep the data-* hooks (data-ball-color/-item-id/-transfer-direction) the
   // planet ball-production timer + onboarding still rely on. Only one row is expanded at a time.
-  import { S, api, errorMessage, showTopAlert, fmtNumber, getPlanetInventory, getShipInventory } from './lib/app-core.js';
-  import { inventoryItemBallColor, inventoryItemDisplay } from './lib/inventory-format.js';
+  import { S, api, errorMessage, showTopAlert, fmtNumber, getPlanetInventory, getShipInventory } from '../lib/app-core.js';
+  import { inventoryItemBallColor, inventoryItemDisplay } from '../lib/inventory-format.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
 

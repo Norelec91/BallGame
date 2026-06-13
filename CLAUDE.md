@@ -120,42 +120,64 @@ is served from a different origin than the webapp.
 ## Webapp Space Map (three.js)
 
 The in-game galaxy map renders on **three.js** (vendored r166, import-mapped as `three`);
-Leaflet has been fully removed. The galaxy is a pure graph with no coordinates:
-`webapp/galaxy-layout.js` mirrors `game/galaxy_layout.node_positions` exactly (a shared leaf
-module) so drawn distances match the wired travel edges.
+Leaflet has been fully removed. The loose three.js/WebGL files (the GPU layer, served unbundled —
+see "Svelte islands") live in **`webapp/stage/`**. The galaxy is a pure graph with no coordinates:
+`webapp/lib/galaxy-layout.js` mirrors `game/galaxy_layout.node_positions` exactly (a pure leaf, now
+bundled) so drawn distances match the wired travel edges.
 
-- `webapp/galaxy-scene.js` is the **imperative rendering island** — `createGalaxyScene(canvas,
+- `webapp/stage/galaxy-scene.js` is the **imperative rendering island** — `createGalaxyScene(canvas,
   deps)` returning `redraw/frame/fit/setView/setInteractive/destroy`. An orthographic scene draws
   planets + nodes (one soft-dot `Points` cloud, owner colours), edges (a faint base + owner-coloured
   "territory" `LineSegments`), the shortest-path line, ships (one `InstancedMesh` of arrowheads + a
   dashed `LineDashedMaterial` route + selection rings), and an **HTML-overlay label layer**.
   `getScale()` reproduces the old `S.mapScale` so the zoom-gating thresholds carry over.
-- `webapp/galaxy-controls.js` is a small custom 2D pan/zoom/inertia controller (no rotation).
-- `webapp/app-map.js` is the **map-screen controller**: it owns the scene, feeds it from `S`/`_map`
-  via a `getState` adapter, routes taps into the existing selection panel, and keeps camera
-  save/restore (`S.mapCamera3`). The scene is deps-injected (no app imports), so it can be mounted
-  from a framework component's `onMount`/`onDestroy`.
-- **Dive:** zooming into a selected planet cross-fades to the 3D planet (`planet-viewer.js`).
+- `webapp/stage/galaxy-controls.js` is a small custom 2D pan/zoom/inertia controller (no rotation).
+- `webapp/lib/game-engine.js` is the **persistent engine** that owns the scene + render loop + camera:
+  it feeds the scene from `S`/`_map` via a `getState` adapter and keeps camera save/restore
+  (`S.mapCamera3`). `Map.svelte` is the thin HUD on top (selection panel, sensors), reading the live
+  selection from `S.worldSelection` and plugging per-frame overlay updates into the engine via
+  `onFrame`. The scene is deps-injected (no app imports), so the engine mounts it.
+- **Dive:** zooming into a selected planet cross-fades to the 3D planet (`webapp/stage/planet-viewer.js`).
 - Precached files are listed in `webapp/sw.js`; bump its `CACHE` version when any bundle changes.
 
 ## Webapp Svelte islands (Vite build)
 
-The frontend is being ported incrementally to **Svelte**, mounted as islands into the existing
-vanilla app. Source lives in `webapp/svelte/` and is built by **Vite** (toolchain + `vite.config.js`
-at the repo root) into a single committed bundle `webapp/svelte-dist/ballgame-svelte.js`, loaded by
-`index.html` and served statically by FastAPI — **there is no build step at deploy**.
+The frontend has been ported to **Svelte**, organised into three sibling layers under `webapp/`, in
+dependency order (each imports *down*, never up):
 
-- **After editing anything under `webapp/svelte/`, run `npm run build` and commit the regenerated
-  `webapp/svelte-dist/ballgame-svelte.js`** — the bundle is the served artifact, so a Svelte change
+1. **`webapp/svelte/`** — the UI: `.svelte` components, `main.js`, the `store.js` adapter, `actions/`,
+   `stores/`. *(bundled)*
+2. **`webapp/lib/`** — the framework-agnostic engine, shared state and leaf modules: `app-core` (the
+   engine), `app-state`, `game-engine`, `map-logic`, `galaxy-layout`, and the leaves (see "module
+   decomposition" below). *(bundled)*
+3. **`webapp/stage/`** — the loose three.js/WebGL "stage" cluster: `webgl-stage`, `galaxy-scene`,
+   `galaxy-controls`, `planet-viewer`. *(NOT bundled — served loose; see below)*
+
+Layers 1–2 are built by **Vite** (toolchain + `vite.config.js` at the repo root) into a single
+committed bundle `webapp/svelte-dist/ballgame-svelte.js`, loaded by `index.html` and served statically
+by FastAPI — **there is no build step at deploy**.
+
+- **After editing anything under `webapp/svelte/` or `webapp/lib/`, run `npm run build` and commit the
+  regenerated `webapp/svelte-dist/ballgame-svelte.js`** — the bundle is the served artifact, so a change
   isn't live until it's rebuilt. `npm install` once; `node_modules/` is gitignored; `npm run dev`
-  rebuilds on watch.
-- `vite.config.js` keeps **`app-state.js` external** so the bundle imports the SAME shared `S`/`RT`
-  the vanilla app loads (no duplicated state); the pure leaf modules are bundled in.
+  rebuilds on watch. Files under `webapp/stage/` are loose (not in the bundle): they take effect
+  directly, no rebuild — but bump the `sw.js` `CACHE` version since they're precached.
+- `vite.config.js` keeps the **`webapp/stage/` cluster external** (`MAP_CLUSTER`, matched by basename)
+  plus **`three`** (resolved by the index.html import map). The stage stays loose because
+  `webgl-stage.js` is a singleton WebGL context shared between the bundle (which dynamic-imports
+  `galaxy-scene` via the engine) and `planet-viewer.js` (loaded directly by `index.html`); bundling it
+  would duplicate that context. Everything else — including `app-state` — is bundled.
 - `webapp/svelte/store.js` wraps top-level `S` keys as Svelte readables over the `subscribe` shim
   (`sStore('ship')` → `$ship`). `Topbar.svelte` (the ship hull/energy in `#topbar-ship-status`) is
   the first island.
 
 ## Webapp module decomposition (Vue/Svelte-port prep)
+
+These modules live in **`webapp/lib/`** — the non-UI layer, kept separate from the Svelte components in
+`webapp/svelte/`. Only `webapp/lib/app-state.js` imports Svelte (`svelte/store`); everything else in
+`lib/` is framework-agnostic and depends only on the `S` facade. The Svelte side imports *down* into
+`lib/` (never the reverse), so the layering stays one-directional: `webapp/svelte/` (UI) →
+`webapp/lib/` (engine + state) → `svelte/store` (npm).
 
 Much of the former `app-core.js` god module has been split into **DOM-free leaf modules** (no app
 imports): `app-state` (the reactive `S`/`RT` + `subscribe` shim — the single state swap point),

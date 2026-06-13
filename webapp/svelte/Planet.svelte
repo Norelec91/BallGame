@@ -13,12 +13,12 @@
     openConquerPreviewModal, openConquerResultModal,
     showTopAlert, BIO_TYPE_LABELS, onSSEEvent,
     refreshMissionObjective, refreshCurrentPlayer, ballQty, BALL_COLORS, playUiSound, GAME, fmtNumber,
-  } from './lib/app-core.js';
-  import { projectPlanetNativeBalls } from './lib/projection.js';
-  import { inventoryItemBallColor } from './lib/inventory-format.js';
+  } from '../lib/app-core.js';
+  import { projectPlanetNativeBalls } from '../lib/projection.js';
+  import { inventoryItemBallColor } from '../lib/inventory-format.js';
   // Phase B: the engine owns the planet globe (it pauses the galaxy while a planet is dived). The HUD
   // drives it through dive()/updatePlanet()/surface() instead of the window.*PlanetViewer API directly.
-  import { dive, updatePlanet, surface } from './lib/game-engine.js';
+  import { dive, updatePlanet, surface } from '../lib/game-engine.js';
   import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';

@@ -3,7 +3,7 @@
   // openCombatPreviewModal, which keeps the Monte-Carlo math). Confirm runs the caller's onConfirm
   // (passed the confirm button for withBtn) then closes; errors surface as a top alert.
   import { sStore } from './store.js';
-  import { S, showTopAlert, errorMessage } from './lib/app-core.js';
+  import { S, showTopAlert, errorMessage } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
 
   const cp = sStore('combatPreview');

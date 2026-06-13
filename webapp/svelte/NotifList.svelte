@@ -3,7 +3,7 @@
   // S.notifications; the drawer open/close + mark-read stay vanilla for now (the SSE handler reassigns
   // S.notifications so this re-renders on new notifications).
   import { sStore } from './store.js';
-  import { ts } from './lib/app-core.js';
+  import { ts } from '../lib/app-core.js';
 
   const notifications = sStore('notifications');
 </script>

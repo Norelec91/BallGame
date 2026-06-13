@@ -12,8 +12,8 @@
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
     openAttackPreviewModal, openAttackResultModal,
     refreshMissionObjective, fmtNumber, onboardingIsComplete,
-  } from './lib/app-core.js';
-  import { shipEnergyRatePerSec, projectShipEnergy } from './lib/projection.js';
+  } from '../lib/app-core.js';
+  import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
   import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';

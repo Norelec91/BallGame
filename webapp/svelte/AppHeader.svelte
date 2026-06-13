@@ -6,7 +6,7 @@
   // (Named AppHeader to avoid a case-only filename clash with Topbar.svelte on case-insensitive FS.)
   import {
     S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, onboardingStep, fmtNumber,
-  } from './lib/app-core.js';
+  } from '../lib/app-core.js';
   import { sStore } from './store.js';
   import { route } from './stores/route.js';
   import { missionObjective } from './stores/onboarding.js';

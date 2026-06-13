@@ -2,7 +2,7 @@
   // Login / Register screen — ported from the login route in app-boot.js. Reuses the auth flow from
   // app-core (api, saveAuth, afterLogin); the rest of app-boot (boot, tab bar, account menu, sounds)
   // stays vanilla engine. afterLogin navigates away, which unmounts this via the route subscription.
-  import { S, api, errorMessage, saveAuth, afterLogin } from './lib/app-core.js';
+  import { S, api, errorMessage, saveAuth, afterLogin } from '../lib/app-core.js';
   import Alert from './ui/Alert.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
 

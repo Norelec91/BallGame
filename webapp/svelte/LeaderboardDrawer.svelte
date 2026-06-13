@@ -4,7 +4,7 @@
   // live from SSE. Replaces app-leaderboard.js's drawer (loadLeaderboard/renderLeaderboardList/…).
   import { onDestroy } from 'svelte';
   import { sStore } from './store.js';
-  import { S, api, navigate, onSSEEvent, fmtNumber, errorMessage } from './lib/app-core.js';
+  import { S, api, navigate, onSSEEvent, fmtNumber, errorMessage } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
 
   const leaderboardOpen = sStore('leaderboardOpen');

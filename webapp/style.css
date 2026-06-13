@@ -93,7 +93,7 @@ background:var(--bg);
 background:var(--border);border-radius:2px;
 }
 .tab-bar{
-display:flex;height:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg-header);border-top:1px solid var(--border);flex-shrink:0;
+display:flex;height:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg-header);border-top:1px solid var(--border);flex-shrink:0;position:relative;z-index:var(--z-sticky);
 }
 .tab-bar button{
 flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:transparent;border:none;border-top:2px solid transparent;color:var(--text-muted);font-family:var(--font-mono);font-size:9px;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;transition:color .15s,border-color .15s;padding:0;
@@ -245,8 +245,13 @@ body.world-interactive #world-input{pointer-events:auto;}
 /* Non-spatial HUD screens (game-engine freezes the galaxy on these): dim the world behind the content
    via #main's background — it covers the viewport since #main is the scroll container. Map/planet leave
    #main transparent so the live world shows; login fully hides it. */
-body.world-dimmed #main{background:rgba(3,9,13,.82);}
+body.world-dimmed #main{background:var(--bg);}
 body.world-hidden #main{background:var(--bg);}
+/* The galaxy label overlay (galaxy-scene.js #galaxy-labels) is persistent and never destroyed; show it
+   only while the map HUD is up (body.world-interactive) so its last-drawn names don't linger over other
+   screens. */
+#galaxy-labels{display:none;}
+body.world-interactive #galaxy-labels{display:block;}
 /* The map screen is now a HUD overlay (the galaxy renders on the persistent world layer behind it):
    the container passes pointer events through to #world-input; its HUD children re-enable them. */
 #map-screen{
@@ -330,9 +335,6 @@ font-size:10px;color:var(--text-muted);margin-top:3px;letter-spacing:0.06em;
 }
 .notif-empty{
 text-align:center;padding:28px 14px;color:var(--text-muted);font-size:11px;letter-spacing:0.1em;text-transform:uppercase;
-}
-.myplanets-drawer-state{
-padding:28px 12px;text-align:center;color:var(--text-muted);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
 }
 
 #leaderboard-drawer{

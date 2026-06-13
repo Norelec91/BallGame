@@ -5,7 +5,7 @@
   import {
     S, api, esc, loadShip, withBtn, getDetectedShips, ownerName, fmtNumber,
     openAttackPreviewModal, openAttackResultModal,
-  } from './lib/app-core.js';
+  } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
 
   export let planet = null;
@@ -33,9 +33,9 @@
 </script>
 
 {#if loading}
-  <div class="section text-muted">SCANNING…</div>
+  <div class="section text-muted">LOADING TARGETS…</div>
 {:else if !targets.length}
-  <div class="section text-muted">No enemy ships in orbit.</div>
+  <div class="section text-muted">NO ENEMY SHIPS IN ORBIT</div>
 {:else}
   <div class="section"><div class="card-title"><Icon name="attack" /> Attack ship</div></div>
   {#each targets as s (s.id)}
