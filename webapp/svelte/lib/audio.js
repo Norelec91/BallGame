@@ -52,7 +52,11 @@ function _loadAmbientTracks() {
   return _ambientTracksPromise;
 }
 function _soundUrl(file) {
-  return new URL(`./sounds/${file}`, import.meta.url).href;
+  // Absolute server-root path — webapp/sounds is served at /sounds. Do NOT use
+  // new URL(`./sounds/${file}`, import.meta.url): Vite rewrites that dynamic form into an asset-glob
+  // lookup that's empty here (the sounds are static server files, not bundled assets), so it resolved to
+  // /svelte-dist/undefined and every sound/music load 404'd.
+  return `/sounds/${file}`;
 }
 function _audioFor(name) {
   const file = UI_SOUND_FILES[name] || UI_SOUND_FILES.click;
