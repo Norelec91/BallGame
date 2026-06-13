@@ -32,11 +32,14 @@ const _hooks = {
 };
 function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
 
-// Close the stream cleanly when the page is being unloaded so the browser doesn't log a (benign)
+// Close the stream cleanly when the page is being unloaded so Firefox doesn't log a (benign)
 // "connection … was interrupted while the page was loading" notice for the in-flight EventSource.
-// pagehide (not beforeunload) fires on mobile/bfcache navigations too.
+// beforeunload fires earliest (best chance to close before the navigation-abort logs the notice);
+// pagehide is the bfcache/mobile counterpart. Closing is idempotent so firing both is fine.
 if (typeof addEventListener === 'function') {
-  addEventListener('pagehide', () => { if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; } });
+  const _closeSSE = () => { if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; } };
+  addEventListener('beforeunload', _closeSSE);
+  addEventListener('pagehide', _closeSSE);
 }
 
 function startSSE() {
