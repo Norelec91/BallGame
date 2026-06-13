@@ -17,6 +17,14 @@
     mapOnboardingNodeId, mapOnboardingPlanet, blocksOnboardingReturnToCapital,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
   } from './lib/map-logic.js';
+  // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
+  // component is the map HUD — it reads the live selection from S.worldSelection and plugs its per-frame
+  // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
+  import {
+    ensureEngine, selectWorld, onFrame, projectWorld, setView as engineSetView,
+    setDiveHandler, hasScene,
+  } from './lib/game-engine.js';
+  import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -26,10 +34,10 @@
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
   // ── reactive UI state ──
-  let canvasEl, screenEl, panelEl;
-  let scene = null, raf = null;
+  let panelEl;
   let loadError = '';
-  let selected = null;                 // planet | { __shipKind, ship, node_id } | node
+  const worldSelection = sStore('worldSelection');
+  $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
   let sensorOpen = false;
   let sensors = [];                    // [{ ship }]
   let sensorTargetId = null;
@@ -42,22 +50,7 @@
   let recenter = { hidden: true, bottom: 12 };
   let panelDy = 0, panelSwiping = false;
 
-  // ── selection ──
-  function setSelected(item) {
-    selected = item || null;
-    _map.selected = selected;
-    _map.dirty = true;
-    if (!item || item.__shipKind) { _map.path = []; return; }
-    const nodeId = item.node_id !== undefined ? item.node_id : item.id;
-    _map.path = [];
-    _map.pathRequestFor = nodeId;
-    if (S.ship?.current_node_id && nodeId !== S.ship.current_node_id) {
-      api('GET', `/ships/${S.ship.id}/path/${nodeId}`)
-        .then((r) => { if (_map.pathRequestFor === nodeId) { _map.path = r.path || []; _map.dirty = true; } })
-        .catch(() => {});
-    }
-  }
-  const selectShip = (ship, kind) => ship ? setSelected({ __shipKind: kind, ship, node_id: ship.current_node_id ?? null }) : setSelected(null);
+  // ── selection ── (the path-fetch + scene redraw live in the engine's selectWorld now)
 
   // ── action list for the selection panel (mirrors updateMapInfo/renderShipContext) ──
   $: identifiedContact = selected?.__shipKind && selected.__shipKind !== 'own'
@@ -159,29 +152,14 @@
   // ── recenter / swipe ──
   function recenterOnShip() {
     const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
-    if (n && scene) scene.setView(n.x, n.y, 8);
+    if (n && hasScene()) engineSetView(n.x, n.y, 8);
     else showTopAlert('info', 'No ship to center on.');
   }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
   function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
-  function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) setSelected(null); panelDy = 0; }
+  function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) selectWorld(null); panelDy = 0; }
 
-  // ── three.js scene pick/dive ──
-  function handlePick(sx, sy) {
-    if (!scene) return;
-    const r = mapPickRadii();
-    let ship = null, sd = r.shipPick ** 2;
-    for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < sd) { sd = d; ship = h; } }
-    let node = null, nd = r.planetPick ** 2;
-    for (const ni of scene.nodeIndex) { if (!ni) continue; const p = scene.projectWorld(ni.x, ni.y); const d = (p.x - sx) ** 2 + (p.y - sy) ** 2; if (d < nd) { nd = d; node = ni; } }
-    let cluster = null, cd = r.clusterPick ** 2;
-    for (const c of scene.getClusterHits()) { const d = (c.x - sx) ** 2 + (c.y - sy) ** 2; if (d < cd) { cd = d; cluster = c; } }
-    if (cluster && !node && !ship) setSelected(planetForNode(cluster.node_id));
-    else if (ship && (!node || sd <= nd)) selectShip(ship.ship, ship.kind);
-    else if (node) setSelected(node.ref);
-    else setSelected(null);
-    scene.redraw();
-  }
+  // ── dive intent (the pick math lives in the engine; here we react to the camera reaching a planet) ──
   let _dived = false;
   function handleDive(planet, progress) {
     if (planet && progress >= 0.999 && !_dived) { _dived = true; navigate('planet', { planet }); }
@@ -206,11 +184,11 @@
     const selNode = _map.selected ? Number(_map.selected.node_id ?? _map.selected.id) : null;
     const traveling = nodeId && Number(S.ship?.destination_node_id) === nodeId && shipVisuallyTraveling(S.ship);
     const c = nodeId ? _map.nodeCoords[nodeId] : null;
-    const eligible = !!(planet && scene && c && selNode !== nodeId && !traveling);
+    const eligible = !!(planet && hasScene() && c && selNode !== nodeId && !traveling);
     const showMove = !!(targetNodeId && planet && !eligible && selNode === nodeId);
     const markerFocus = !!(targetNodeId && planet && eligible);
     let next = { hidden: true, x: 0, y: 0, label: '', focus: false };
-    if (eligible) { const p = scene.projectWorld(c.x, c.y); next = { hidden: false, x: p.x, y: p.y, label: `Select ${planet.name}`, focus: markerFocus }; }
+    if (eligible) { const p = projectWorld(c.x, c.y); next = { hidden: false, x: p.x, y: p.y, label: `Select ${planet.name}`, focus: markerFocus }; }
     if (next.hidden !== marker.hidden || next.x !== marker.x || next.y !== marker.y || next.focus !== marker.focus || next.label !== marker.label) marker = next;
     if (moveBtnFocus !== showMove) moveBtnFocus = showMove;
     // Global onboarding focus-mode flag (the body class the dim/lock CSS keys off); only the map owns it
@@ -224,78 +202,38 @@
 
   // ── lifecycle ──
   let offHandlers = [];
+  let offFrame = null;
   let reloadTimer = null;
-  const onResize = () => { if (scene && canvasEl) scene.resize(); };
   function scheduleReload() {
     if (S.route !== 'map' || reloadTimer) return;
     reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') reloadMapData().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
   }
 
   onMount(async () => {
-    try { await Promise.all([reloadMapData(), loadShip()]); }
+    // The persistent engine owns the scene + render loop + pan/zoom; ensure it exists (created once,
+    // kept alive across navigation), then plug the HUD's per-frame overlay updates into the engine loop
+    // and wire the map's SSE reactions. No scene creation / rAF here anymore.
+    try { await ensureEngine(); }
     catch (e) { loadError = errorMessage(e, 'Unable to load map.'); return; }
-    _map.selected = null;
-    selected = null;
-    await tick();
-    const { createGalaxyScene } = await import('../galaxy-scene.js');
-    if (!canvasEl) return;
-    scene = createGalaxyScene({
-      inputEl: canvasEl,
-      getRect: () => screenEl.getBoundingClientRect(),
-      starColor: cssVar('--text-muted'),
-      getState: () => ({
-        planets: S.planets, otherNodes: S.otherNodes, edges: S.edges,
-        nodeCoords: _map.nodeCoords, bounds: _map.bounds, ownerMap: _map.nodeOwnerMap,
-        selected: _map.selected, path: _map.path, ship: S.ship, visibleShips: S.mapVisibleShips,
-      }),
-      playerColor, gaiaColor: GAIA_COLOR, now: serverNowEpoch,
-      ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
-      routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
-      clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },
-      onPick: handlePick, onDive: handleDive,
-    });
-    scene.redraw();
-    const onboardingPlanet = mapOnboardingPlanet();
-    const saved = (!onboardingPlanet && onboardingIsComplete()) ? S.mapCamera3 : null;
-    if (saved) scene.setCamera(saved);
-    else { scene.fit(); const shipNode = S.ship && _map.nodeCoords[S.ship.current_node_id]; if (shipNode) scene.setView(shipNode.x, shipNode.y, 8); }
-    scene.setInteractive(onboardingIsComplete());
-    window.addEventListener('resize', onResize);
+    document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
+    selectWorld(null);
+    setDiveHandler(handleDive);
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateMarker(); });
     offHandlers = [
       onSSEEvent('planet', (data) => { if (data.node_id !== undefined) { _map.nodeOwnerMap[data.node_id] = data.owner_id ?? null; _map.dirty = true; } }),
       onSSEEvent('galaxy_updated', scheduleReload),
       onSSEEvent('foreign_ship', () => { if (!shipVisuallyTraveling(S.ship)) refreshSensors().catch(() => {}); }),
       onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),
     ];
-
-    // render loop (the three.js part)
-    let last = performance.now(), lastPathRef = _map.path;
-    const frame = () => {
-      if (!scene || !canvasEl) { raf = null; return; }
-      const now = performance.now(); const dt = (now - last) / 1000; last = now;
-      if (_map.dirty) { _map.dirty = false; scene.redraw(); }
-      if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redraw(); }
-      scene.setInteractive(onboardingIsComplete());
-      scene.frame(dt);
-      updateEta(); updateRecenter(); updateMarker();
-      if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();
-      if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
-          (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) && !_map.shipArrivalRefreshing) {
-        _map.shipArrivalRefreshing = true; const prev = S.ship;
-        refreshShipHop(prev).finally(() => { _map.shipArrivalRefreshing = false; });
-      }
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
   });
 
   onDestroy(() => {
-    if (raf) cancelAnimationFrame(raf);
+    // Unplug the HUD; the engine + scene persist (no destroy here — that's the point of the engine).
+    offFrame?.();
+    setDiveHandler(null);
     if (reloadTimer) clearTimeout(reloadTimer);
-    if (onboardingIsComplete() && scene) S.mapCamera3 = scene.getCamera();
-    if (scene) { try { scene.destroy(); } catch (_) { /* gone */ } scene = null; }
     offHandlers.forEach((o) => o && o());
-    window.removeEventListener('resize', onResize);
+    document.body.classList.remove('world-interactive');
     document.body.classList.remove('onboarding-focus-active');
     delete document.body.dataset.onboardingFocus;
   });
@@ -304,13 +242,13 @@
 {#if loadError}
   <div class="section"><Alert type="err" msg={loadError} /></div>
 {:else}
-  <div id="map-screen" bind:this={screenEl}>
-    <div id="map-canvas" bind:this={canvasEl}></div>
-
+  <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
+       is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
+  <div id="map-screen">
     <button id="map-onboarding-target" class="map-onboarding-target" class:onboarding-focus-target={marker.focus}
       type="button" hidden={marker.hidden} style="left:{marker.x}px;top:{marker.y}px"
       aria-label={marker.label} title={marker.label}
-      on:click|preventDefault|stopPropagation={() => mapOnboardingPlanet() && setSelected(mapOnboardingPlanet())}></button>
+      on:click|preventDefault|stopPropagation={() => mapOnboardingPlanet() && selectWorld(mapOnboardingPlanet())}></button>
 
     {#if etaText}
       <div id="map-eta-overlay" class="map-eta-overlay">

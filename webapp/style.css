@@ -235,16 +235,26 @@ font-size:19px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;col
 #login-alert{
 margin-bottom:12px;
 }
+/* Persistent world input surface (game-engine.js): a full-viewport transparent gesture layer just above
+   the WebGL stage and below the DOM UI. pointer-events are OFF by default so it never steals taps from
+   opaque screens; the spatial HUD toggles body.world-interactive to enable galaxy pan/zoom/tap. */
+#world-input{
+position:fixed;inset:0;z-index:0;background:transparent;touch-action:none;pointer-events:none;
+}
+body.world-interactive #world-input{pointer-events:auto;}
+/* Non-spatial HUD screens (game-engine freezes the galaxy on these): dim the world behind the content
+   via #main's background — it covers the viewport since #main is the scroll container. Map/planet leave
+   #main transparent so the live world shows; login fully hides it. */
+body.world-dimmed #main{background:rgba(3,9,13,.82);}
+body.world-hidden #main{background:var(--bg);}
+/* The map screen is now a HUD overlay (the galaxy renders on the persistent world layer behind it):
+   the container passes pointer events through to #world-input; its HUD children re-enable them. */
 #map-screen{
-position:relative;height:100%;overflow:hidden;background:transparent;
+position:relative;z-index:1;height:100%;overflow:hidden;background:transparent;pointer-events:none;
 }
-/* #map-canvas is the transparent gesture/input surface over the shared WebGL stage (galaxy-scene.js
-   draws the galaxy on the stage behind the UI; node/ship labels are an HTML overlay above it). */
-#map-canvas{
-position:absolute;inset:0;width:100%;height:100%;z-index:1;background:transparent;
-}
+#map-screen > *{pointer-events:auto;}
 .map-onboarding-target{
-position:absolute;width:38px;height:38px;transform:translate(-50%,-50%);z-index:calc(var(--z-sticky) - 1);display:block;padding:0;border:0;background:transparent;color:var(--warn);box-shadow:none;touch-action:manipulation;
+position:fixed;width:38px;height:38px;transform:translate(-50%,-50%);z-index:calc(var(--z-sticky) - 1);display:block;padding:0;border:0;background:transparent;color:var(--warn);box-shadow:none;touch-action:manipulation;
 }
 .map-onboarding-target[hidden]{
 display:none;

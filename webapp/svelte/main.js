@@ -6,6 +6,7 @@
 // scene reads the engine straight from the bundle — no window.__ENGINE bridge anymore.
 import { mount } from 'svelte';
 import { S, loadGameConfig, afterLogin, navigate, playUiSound } from './lib/app-core.js';
+import { ensureEngine } from './lib/game-engine.js';
 import AppHeader from './AppHeader.svelte';
 import TabBar from './TabBar.svelte';
 import TopAlert from './TopAlert.svelte';
@@ -61,6 +62,7 @@ if (mainHost) {
   await loadGameConfig();
   if (S.token && S.player) {
     await afterLogin();
+    ensureEngine().catch((e) => console.warn('engine boot:', e));  // bring up the persistent world
   } else {
     navigate('login');  // AppHeader reacts to S.player; no imperative account-menu update needed
   }

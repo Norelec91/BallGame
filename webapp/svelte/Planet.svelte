@@ -16,6 +16,9 @@
   } from './lib/app-core.js';
   import { projectPlanetNativeBalls } from './lib/projection.js';
   import { inventoryItemBallColor } from './lib/inventory-format.js';
+  // Phase B: the engine owns the planet globe (it pauses the galaxy while a planet is dived). The HUD
+  // drives it through dive()/updatePlanet()/surface() instead of the window.*PlanetViewer API directly.
+  import { dive, updatePlanet, surface } from './lib/game-engine.js';
   import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
@@ -264,7 +267,7 @@
 
   async function afterRender() {
     await tick();
-    if (viewerSlot && p) window.initPlanetViewer?.(viewerSlot, viewerParams(p));
+    if (viewerSlot && p) dive(viewerSlot, viewerParams(p));
     if (isOwner) seedBallTimer(p, planetItems);
     // After an inline deposit/ship transfer, refresh the deposit + ship + mission objective.
     S.onTransferComplete = async () => {
@@ -340,7 +343,7 @@
       p = p; gateTick++;
       const nextLevel = Number(fresh.level ?? calcLevel(fresh.atmosphere, fresh.temperature) ?? 0);
       if (nextLevel > prevLevel) sensory('level', nextLevel - prevLevel);
-      window.updatePlanetViewer?.({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
+      updatePlanet({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
@@ -361,7 +364,7 @@
       p = p; gateTick++;
       const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
       if (newStability > oldStability) sensory('stability', newStability - oldStability);
-      window.updatePlanetViewer?.({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
+      updatePlanet({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
       if (S.ship?.id) await loadShip();
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
@@ -423,7 +426,7 @@
     if (S.currentPlanet) Object.assign(S.currentPlanet, data);
     if (data.balls !== undefined) { startBallTimer(p, data.balls + (S.planetNonNativeBalls || 0)); p = p; return; }
     p = p; gateTick++;
-    window.updatePlanetViewer?.({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
+    updatePlanet({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
     refreshDeposit().catch(() => {});
     refreshMissionObjective().catch(() => {});
   });
@@ -437,7 +440,7 @@
     clearInterval(_gateInterval);
     offPlanet && offPlanet();
     offShip && offShip();
-    window.pausePlanetViewer?.();
+    surface();
     if (S.onTransferComplete) S.onTransferComplete = null;
   });
 </script>
