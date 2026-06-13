@@ -32,6 +32,13 @@ const _hooks = {
 };
 function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
 
+// Close the stream cleanly when the page is being unloaded so the browser doesn't log a (benign)
+// "connection … was interrupted while the page was loading" notice for the in-flight EventSource.
+// pagehide (not beforeunload) fires on mobile/bfcache navigations too.
+if (typeof addEventListener === 'function') {
+  addEventListener('pagehide', () => { if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; } });
+}
+
 function startSSE() {
   if (!S.player || RT.sseSource) return;
   const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
