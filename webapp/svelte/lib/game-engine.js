@@ -126,7 +126,12 @@ export function ensureEngine() {
   if (_starting) return _starting;
   _starting = (async () => {
     try { await Promise.all([reloadMapData(), loadShip()]); } catch (e) { console.warn('engine data load:', e); }
-    const { createGalaxyScene } = await import('../galaxy-scene.js');
+    // galaxy-scene.js is kept external (vite.config) and served loose at the web root. Resolve it at
+    // RUNTIME relative to the served bundle (/svelte-dist/ballgame-svelte.js) → /galaxy-scene.js. Using a
+    // runtime specifier + @vite-ignore stops Rollup from rewriting the path to a wrong /svelte-dist/ URL
+    // (this module sits in lib/, a level deeper than Map.svelte, which broke the static rewrite).
+    const sceneModule = '../galaxy-scene.js';
+    const { createGalaxyScene } = await import(/* @vite-ignore */ sceneModule);
     const el = _ensureInputLayer();
     scene = createGalaxyScene({
       inputEl: el,
