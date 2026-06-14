@@ -370,7 +370,7 @@
     <div class="section">
       <div class="card-title secondary-title">ATTACK</div>
       <button class="btn btn-danger btn-full" type="button" on:click={doInspectAttack}><Icon name="attack" /> Attack</button>
-      <div><StanceButton /></div>
+      <div><StanceButton style="margin-top:8px" /></div>
     </div>
   {/if}
 
