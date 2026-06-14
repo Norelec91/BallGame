@@ -224,12 +224,16 @@
     reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') reloadMapData().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
   }
 
+  let mapAlive = false;
+
   onMount(async () => {
     // The persistent engine owns the scene + render loop + pan/zoom; ensure it exists (created once,
     // kept alive across navigation), then plug the HUD's per-frame overlay updates into the engine loop
     // and wire the map's SSE reactions. No scene creation / rAF here anymore.
+    mapAlive = true;
     try { await ensureEngine(); }
     catch (e) { loadError = errorMessage(e, 'Unable to load map.'); return; }
+    if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateMarker(); });
@@ -243,6 +247,7 @@
 
   onDestroy(() => {
     // Unplug the HUD; the engine + scene persist (no destroy here — that's the point of the engine).
+    mapAlive = false;
     offFrame?.();
     setDiveHandler(null);
     if (reloadTimer) clearTimeout(reloadTimer);

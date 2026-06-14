@@ -23,7 +23,10 @@ const _initial = {
   ship: null,
   planets: [],
   currentPlanet: null,
-  route: 'map',
+  // No route until boot() decides (login vs resume). Starting on 'map' made the Router mount Map before
+  // boot redirected, and Map's async onMount added body.world-interactive AFTER it was unmounted — leaving
+  // the transparent #world-input layer intercepting taps on the login screen.
+  route: null,
   notifOpen: false,
   missionObjective: null,
   missionTargetPlanet: null,
