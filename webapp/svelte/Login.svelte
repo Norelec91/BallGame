@@ -2,10 +2,28 @@
   // Login / Register screen — ported from the login route in app-boot.js. Reuses the auth flow from
   // app-core (api, saveAuth, afterLogin); the rest of app-boot (boot, tab bar, account menu, sounds)
   // stays vanilla engine. afterLogin navigates away, which unmounts this via the route subscription.
+  import { onMount } from 'svelte';
   import { S, api, errorMessage, saveAuth, afterLogin } from '../lib/app-core.js';
   import { ensureEngine } from '../lib/game-engine.js';
   import Alert from './ui/Alert.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
+
+  // TEMP DIAGNOSTIC: report which element actually receives a tap at the username field and the Login
+  // button (elementFromPoint respects pointer-events, so it names any covering overlay). Remove once fixed.
+  let dbg = '';
+  onMount(() => {
+    setTimeout(() => {
+      const at = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return `${id}:MISSING`;
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const tag = hit ? `${hit.tagName.toLowerCase()}#${hit.id || '-'}.${[...hit.classList].slice(0, 3).join('.') || '-'}` : 'none';
+        return `${id}→${tag}`;
+      };
+      dbg = `${at('login-username')} || ${at('do-login')} || vp ${Math.round(window.innerWidth)}x${Math.round(window.innerHeight)}`;
+    }, 350);
+  });
 
   let tab = 'login';
   let alertMsg = '';
@@ -54,6 +72,9 @@
     }
   }
 </script>
+
+<!-- TEMP DIAGNOSTIC bar (pointer-events:none so it never blocks). Remove once the login block is fixed. -->
+<div style="position:fixed;left:0;right:0;bottom:0;z-index:999999;background:#001;color:#0f0;font:11px monospace;padding:4px 6px;pointer-events:none;word-break:break-all">{dbg || 'probing…'}</div>
 
 <div id="screen-login">
   <h2><BallSwatch color="red" cls="login-title-ball" /> Ball Game</h2>
