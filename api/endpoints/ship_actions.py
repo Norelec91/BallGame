@@ -78,7 +78,6 @@ class MoveResponse(BaseModel):
     final_arrival_epoch_seconds: int
     current_node_id: int = 0
     path: list[int] = []
-    dbg_speed: int = 0   # TEMP diagnostic: engine speed the server used for the ETA
 
 
 class AttackShipResponse(BaseModel):
