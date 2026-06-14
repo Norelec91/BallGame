@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v225';
+const CACHE = 'ballgame-v226';
 
 const STATIC = [
   '/',

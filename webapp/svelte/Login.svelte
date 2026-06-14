@@ -3,6 +3,7 @@
   // app-core (api, saveAuth, afterLogin); the rest of app-boot (boot, tab bar, account menu, sounds)
   // stays vanilla engine. afterLogin navigates away, which unmounts this via the route subscription.
   import { S, api, errorMessage, saveAuth, afterLogin } from '../lib/app-core.js';
+  import { ensureEngine } from '../lib/game-engine.js';
   import Alert from './ui/Alert.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
 
@@ -25,6 +26,7 @@
       const r = await api('POST', '/auth/login', { username: username.trim(), password });
       saveAuth(r.player, r.token);
       await afterLogin();
+      ensureEngine().catch((e) => console.warn('engine boot:', e));  // warm up the persistent world (mirrors boot's resume path)
     } catch (e) {
       alertMsg = errorMessage(e);
     } finally {
@@ -44,6 +46,7 @@
       });
       saveAuth(r.player, r.token);
       await afterLogin({ showCapital: true });
+      ensureEngine().catch((e) => console.warn('engine boot:', e));  // warm up the persistent world (mirrors boot's resume path)
     } catch (e) {
       alertMsg = errorMessage(e);
     } finally {
