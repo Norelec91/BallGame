@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v235';
+const CACHE = 'ballgame-v236';
 
 const STATIC = [
   '/',
@@ -15,6 +15,11 @@ const STATIC = [
   '/svelte-dist/ballgame-svelte.js',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',
+  '/vendor/lines/LineSegmentsGeometry.js',
+  '/vendor/lines/LineGeometry.js',
+  '/vendor/lines/LineMaterial.js',
+  '/vendor/lines/LineSegments2.js',
+  '/vendor/lines/Line2.js',
   '/vendor/cloud.png',
   '/firebase-sw-config.js',
   '/server-config.js',

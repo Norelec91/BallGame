@@ -21,6 +21,9 @@
  */
 
 import * as THREE from 'three';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { createGalaxyControls } from './galaxy-controls.js';
 import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
 import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
@@ -128,9 +131,16 @@ function createGalaxyScene(deps) {
   let nodeIndex = [];              // parallel to point order: {id, x, y, kind, ownerId, selectable}
   let edgesOwned = null, edgesFaint = null;   // two LineSegments
   let pathLine = null;             // selected ship/route path
-  const selRing = makeCircle(0x00b4d8);        // planet selection ring (outline, scaled to the planet)
+  // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
+  // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
+  const _lineMaterials = [];
+  const RING_LINE_PX = 1.8, PATH_LINE_PX = 2.2, ROUTE_LINE_PX = 2.2;
+  function registerLineMaterial(m) { m.resolution.set(Math.max(1, W), Math.max(1, H)); _lineMaterials.push(m); return m; }
+  // Selection/onboarding rings are smooth, constant-width fat-line circles (Line2), not 1px GL line
+  // loops — no aliasing or joint gaps at any size. Scaled per frame to the planet's on-screen radius.
+  const selRing = makeFatCircle(0x00b4d8);
   selRing.visible = false; overlayScene.add(selRing);
-  const onbRing = makeCircle(0xd69a2d);        // onboarding target marker (pulsing outline)
+  const onbRing = makeFatCircle(0xd69a2d);
   onbRing.visible = false; overlayScene.add(onbRing);
 
   function makeRing(color) {
@@ -141,14 +151,16 @@ function createGalaxyScene(deps) {
     return mesh;
   }
 
-  // Unit-circle outline (radius 1), scaled per frame to a world radius — a thin 1px ring at any size.
-  function makeCircle(color) {
-    const N = 48, pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2; pos[i * 3] = Math.cos(a); pos[i * 3 + 1] = Math.sin(a); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mesh = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, transparent: true, depthTest: false }));
-    mesh.renderOrder = 32;
-    return mesh;
+  // Unit-circle outline (radius 1) as a closed fat line — scaled per frame to a world radius, keeping a
+  // constant pixel width and smooth (antialiased, gap-free) edges at any size.
+  function makeFatCircle(colorHex) {
+    const N = 64, pts = [];
+    for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI * 2; pts.push(Math.cos(a), Math.sin(a), 0); }
+    const g = new LineGeometry(); g.setPositions(pts);
+    const mat = registerLineMaterial(new LineMaterial({ color: new THREE.Color(colorHex), transparent: true, linewidth: RING_LINE_PX, worldUnits: false, depthTest: false }));
+    const line = new Line2(g, mat);
+    line.frustumCulled = false; line.renderOrder = 32;
+    return line;
   }
 
   const col = new THREE.Color();
@@ -165,8 +177,9 @@ function createGalaxyScene(deps) {
   shipMesh.count = 0; shipMesh.frustumCulled = false; shipMesh.renderOrder = 20;
   scene.add(shipMesh);
 
-  const routeLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({
-    color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, dashSize: 1, gapSize: 1, depthTest: false }));
+  const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
+    color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, linewidth: ROUTE_LINE_PX, worldUnits: false,
+    dashed: true, dashSize: 1, gapSize: 1, depthTest: false })));
   routeLine.visible = false; routeLine.frustumCulled = false; routeLine.renderOrder = 3;
   scene.add(routeLine);
 
@@ -204,12 +217,9 @@ function createGalaxyScene(deps) {
     const pts = [fromX, fromY, 0];
     for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
     if (pts.length < 6) { routeLine.visible = false; return; }
-    routeLine.geometry.dispose();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    routeLine.geometry = g;
+    routeLine.geometry.setPositions(pts);
     routeLine.computeLineDistances();
-    routeLine.material.dashSize = 4 / camera.zoom;   // keep dashes ~px-constant
+    routeLine.material.dashSize = 4 / camera.zoom;   // keep dashes ~px-constant (distances are world units)
     routeLine.material.gapSize = 6 / camera.zoom;
     routeLine.material.color.set(hex);
     routeLine.visible = true;
@@ -483,17 +493,21 @@ function createGalaxyScene(deps) {
   }
 
   function buildPath(st) {
-    if (pathLine) { scene.remove(pathLine); pathLine.geometry.dispose(); pathLine.material.dispose(); pathLine = null; }
+    if (pathLine) {
+      scene.remove(pathLine);
+      const i = _lineMaterials.indexOf(pathLine.material); if (i >= 0) _lineMaterials.splice(i, 1);
+      pathLine.geometry.dispose(); pathLine.material.dispose(); pathLine = null;
+    }
     const path = st.path || [];
     if (path.length < 2) return;
     const pts = [];
     for (const id of path) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
     if (pts.length < 6) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const routeHex = deps.routeColor ? deps.routeColor() : '#00b4d8';
-    pathLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: new THREE.Color(routeHex), transparent: true, opacity: 0.85, depthTest: false }));
-    pathLine.renderOrder = 2;
+    const g = new LineGeometry(); g.setPositions(pts);
+    const mat = registerLineMaterial(new LineMaterial({ color: new THREE.Color(routeHex), transparent: true, opacity: 0.85, linewidth: PATH_LINE_PX, worldUnits: false, depthTest: false }));
+    pathLine = new Line2(g, mat);
+    pathLine.renderOrder = 2; pathLine.frustumCulled = false;
     scene.add(pathLine);
   }
 
@@ -671,6 +685,7 @@ function createGalaxyScene(deps) {
       W = r.width; H = r.height;
       camera.left = -W / 2; camera.right = W / 2; camera.top = H / 2; camera.bottom = -H / 2;
       camera.updateProjectionMatrix();
+      for (const m of _lineMaterials) m.resolution.set(W, H);   // fat lines need px resolution in sync
     }
     controls.update(dt || 0);
     updateShips();
@@ -692,6 +707,7 @@ function createGalaxyScene(deps) {
     const r = _rect(); W = Math.max(1, r.width); H = Math.max(1, r.height);
     camera.left = -W / 2; camera.right = W / 2; camera.top = H / 2; camera.bottom = -H / 2;
     camera.updateProjectionMatrix();
+    for (const m of _lineMaterials) m.resolution.set(W, H);
   }
 
   function destroy() {
