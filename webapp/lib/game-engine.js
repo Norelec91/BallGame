@@ -49,6 +49,11 @@ storeOf('route').subscribe((route) => {
   if (document.body) {
     document.body.classList.toggle('world-dimmed', !worldClear && route !== 'login');
     document.body.classList.toggle('world-hidden', route === 'login');
+    // The transparent #world-input layer must never intercept taps off the galaxy map. Force it off
+    // outside the map so a lingering enable — e.g. logging out straight from the map, where Map.svelte's
+    // onDestroy is the only other place that clears it — can't leave it swallowing taps over the login
+    // form (or any HUD screen). Map.svelte re-adds it on mount.
+    if (route !== 'map') document.body.classList.remove('world-interactive');
   }
   _syncLoop();
   if (worldClear && scene) scene.redraw();
