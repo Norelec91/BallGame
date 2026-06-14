@@ -62,6 +62,7 @@ class MoveResult:
     final_arrival_epoch_seconds: int
     current_node_id: int = 0
     path: list = field(default_factory=list)
+    dbg_speed: int = 0   # TEMP: engine speed the move used, to diagnose the re-route ETA bonus issue
 
 
 @dataclass
@@ -351,9 +352,12 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         if plan is None:
             raise HTTPException(status_code=422, detail="No path exists to the destination node")
         if plan.mode == "continue":
-            return _continue_current_hop(db, ship, now, destination_node_id,
-                                         plan.path_from_midpoint, plan.eta_from_midpoint)
-        return _reverse_current_hop(db, ship, now, final_destination_id=destination_node_id)
+            _r = _continue_current_hop(db, ship, now, destination_node_id,
+                                       plan.path_from_midpoint, plan.eta_from_midpoint)
+        else:
+            _r = _reverse_current_hop(db, ship, now, final_destination_id=destination_node_id)
+        _r.dbg_speed = speed   # TEMP diagnostic
+        return _r
 
     # Not traveling: cancel if already at destination.
     if current_node_id == destination_node_id:
@@ -408,6 +412,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
         ship.final_arrival_epoch_seconds,
         current_node_id=current_node_id,
         path=path,
+        dbg_speed=speed,
     )
 
 
