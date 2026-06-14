@@ -1127,6 +1127,11 @@ flex:0 0 auto;min-height:16px !important;padding:1px 4px !important;font-size:8p
 .planet-capital-inline .rts-icon,.planet-novice-inline .rts-icon{
 width:10px !important;height:10px !important;margin-right:2px !important;
 }
+/* Planet detail: drop the Capital badge from the title's vertical center down to the row baseline so it
+   lines up with the Level chip on the right (only this badge — the Novice chip stays centered). */
+.planet-title-inline .capital-badge{
+align-self:baseline;
+}
 .hold-over{color:var(--danger) !important;}
 .cost-load{color:var(--accent);font-weight:700;}
 :root{
