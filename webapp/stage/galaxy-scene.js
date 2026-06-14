@@ -273,8 +273,12 @@ function createGalaxyScene(deps) {
     const ship = st.ship;
     if (ship && ship.arrival_epoch_seconds > 0) {
       const cur = nc[ship.current_node_id];
+      // Next hop: prefer the server route, but ONLY when the current node is actually on it. A stale
+      // serverPath (kept across an SSE hop update) whose indexOf misses would yield sp[-1+1]=sp[0] — the
+      // route's start — pointing the ship backward. Fall back to the authoritative next_hop_node_id.
       const sp = ship.serverPath;
-      const nextId = (sp && sp[sp.indexOf(ship.current_node_id) + 1] != null) ? sp[sp.indexOf(ship.current_node_id) + 1] : ship.next_hop_node_id;
+      const spIdx = sp ? sp.indexOf(ship.current_node_id) : -1;
+      const nextId = (spIdx >= 0 && sp[spIdx + 1] != null) ? sp[spIdx + 1] : ship.next_hop_node_id;
       const next = nextId != null ? nc[nextId] : null;
       if (cur && next) {
         const dep = ship.departure_epoch_seconds, arr = ship.arrival_epoch_seconds;

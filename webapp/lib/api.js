@@ -14,6 +14,12 @@ const API = (() => {
   return base + '/api';
 })();
 
+// Server-clock sync state. The HTTP Date header is WHOLE-SECOND precision, so recomputing the offset
+// on every response makes it jitter by up to ±1s — which jerks time-based ship interpolation back and
+// forth. So sync once, then only re-adopt the offset on a real drift beyond the rounding noise.
+let _clockSynced = false;
+const CLOCK_RESYNC_THRESHOLD_MS = 2000;
+
 // Injected by app-core (setApiHooks): drop the dead session on a 401, and persist a renewed token.
 let _onUnauthorized = () => {};
 let _persistToken = () => {};
@@ -68,7 +74,15 @@ async function _rawApi(method, path, body) {
 
   const serverDate = res.headers.get('Date');
   const serverTime = serverDate ? Date.parse(serverDate) : NaN;
-  if (!Number.isNaN(serverTime)) S.serverClockOffsetMs = serverTime - Date.now();
+  if (!Number.isNaN(serverTime)) {
+    const offset = serverTime - Date.now();
+    // Adopt on first sync, then keep it stable: only re-sync on a real drift (device sleep, NTP step),
+    // not the ±1s noise from the second-precision Date header — otherwise the ship jitters each call.
+    if (!_clockSynced || Math.abs(offset - S.serverClockOffsetMs) > CLOCK_RESYNC_THRESHOLD_MS) {
+      S.serverClockOffsetMs = offset;
+      _clockSynced = true;
+    }
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     // A 401 on an authenticated call means our token expired or was revoked: drop the
