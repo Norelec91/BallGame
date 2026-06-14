@@ -226,8 +226,14 @@ export function ensureEngine() {
     if (saved) scene.setCamera(saved);
     else {
       scene.fit();
-      const sn = S.ship && _map.nodeCoords[S.ship.current_node_id];
-      if (sn) scene.setView(sn.x, sn.y, 8);
+      // During onboarding the camera is locked (only the target is tappable), so keep the fit() framing —
+      // which, with the restricted onboarding map, shows the capital AND the tutorial colony — instead of
+      // zooming into the ship, or the colony would sit off-screen and unreachable. Post-onboarding, zoom
+      // to the ship as the default framing.
+      if (onboardingIsComplete()) {
+        const sn = S.ship && _map.nodeCoords[S.ship.current_node_id];
+        if (sn) scene.setView(sn.x, sn.y, 8);
+      }
     }
     scene.setInteractive(onboardingIsComplete());
     window.addEventListener('resize', _onResize);
