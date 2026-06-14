@@ -97,6 +97,11 @@ class AttackShipResponse(BaseModel):
     board_survivors: int = 0
     board_surviving_garrison: int = 0
     loot: list = []
+    # Set when the defeated defender was guarding a conquerable enemy planet at the shared node, so the
+    # client can offer a "go to planet" shortcut to finish the conquest.
+    target_planet_id: Optional[int] = None
+    target_planet_name: Optional[str] = None
+    target_planet_node_id: Optional[int] = None
 
 
 class ShipUpgradeResponse(BaseModel):

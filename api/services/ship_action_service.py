@@ -82,6 +82,11 @@ class AttackShipResult:
     board_survivors: int = 0
     board_surviving_garrison: int = 0
     loot: list = field(default_factory=list)
+    # When the defeated defender was guarding a conquerable enemy planet at the shared node, the
+    # client offers a "go to planet" shortcut to finish the conquest (None otherwise).
+    target_planet_id: Optional[int] = None
+    target_planet_name: Optional[str] = None
+    target_planet_node_id: Optional[int] = None
 
 
 @dataclass
@@ -443,6 +448,19 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
     return loot
 
 
+def _conquerable_defended_planet(db, ship: Ship, target: Ship):
+    """After a duel leaves the target disabled, the planet it was guarding at the shared node may now
+    be ripe for conquest. Return (id, name, node_id) when there is an enemy-owned, conquerable planet
+    (not a capital) at the target's position, so the client can offer a "go to planet" shortcut to
+    finish the conquest; else (None, None, None)."""
+    if target.hp > 1 or target.owner_id is None or target.owner_id == ship.owner_id:
+        return None, None, None
+    planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
+    if planet is None or planet.owner_id != target.owner_id or planet.is_capital:
+        return None, None, None
+    return planet.id, planet.name, planet.node_id
+
+
 def _destroy_npc_defender(db, target: Ship) -> None:
     """Destroy a defeated NPC defender and stamp its planet's respawn clock, so the tick re-seeds a
     fresh one after the NPC's respawn window. NPC ships have no 1-HP survival floor, so the ship is
@@ -478,6 +496,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     # Already disabled — skip the duel. A real player's ship is boarded and looted; a Doronzo NPC
     # ship has no 1-HP survival floor, so it is destroyed instead (its hold is empty, nothing to loot).
     if target.hp <= 1:
+        cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
         loot = []
         destroyed = npc_player_of_owner(db, target.owner_id) is not None
         if destroyed:
@@ -505,6 +524,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
             board_survivors=0,
             board_surviving_garrison=0,
             loot=loot,
+            target_planet_id=cp_id,
+            target_planet_name=cp_name,
+            target_planet_node_id=cp_node,
         )
 
     att_stats = ShipCombatStats(
@@ -567,6 +589,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
             ),
         )
 
+    cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
     boarded = False
     destroyed = False
     loot = []
@@ -607,6 +630,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         board_survivors=0,
         board_surviving_garrison=0,
         loot=loot,
+        target_planet_id=cp_id,
+        target_planet_name=cp_name,
+        target_planet_node_id=cp_node,
     )
 
 

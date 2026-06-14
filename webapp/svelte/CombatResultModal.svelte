@@ -29,6 +29,11 @@
             <div class="attack-preview-stat"><span>Loot</span><strong>{lootText}</strong></div>
           {/if}
         </div>
+        {#if $cr.action}
+          <button class="btn btn-primary btn-full" type="button" style="margin-top:12px" on:click={$cr.action.onClick}>
+            <Icon name="planet" /> {$cr.action.label}
+          </button>
+        {/if}
       </div>
     </div>
   </div>

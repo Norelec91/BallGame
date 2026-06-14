@@ -818,9 +818,10 @@ function openConquerPreviewModal(planet, onConfirm) {
   }, onConfirm);
 }
 
-function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcomeLabel = '', rows = [], loot = null } = {}) {
-  // Rendered by CombatResultModal.svelte from S.combatResult.
-  S.combatResult = { title, tone, outcomeLabel, rows, loot };
+function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcomeLabel = '', rows = [], loot = null, action = null } = {}) {
+  // Rendered by CombatResultModal.svelte from S.combatResult. `action` is an optional { label, onClick }
+  // call-to-action button (e.g. "go to planet" after disabling a defender on its own world).
+  S.combatResult = { title, tone, outcomeLabel, rows, loot, action };
 }
 
 // The onboarding beat-modal builders (openOnboarding{Climate,Bio,Harvest,Claim,Complete}Modal), their
@@ -836,12 +837,22 @@ function openAttackResultModal(r, targetName = 'target') {
     ['Damage taken', fmtNumber(r.dmg_to_attacker)],
   ];
   if (S.ship?.hull > 0) rows.push(['Your ship HP', `${fmtNumber(S.ship.hp)}/${fmtNumber(S.ship.hull)}`]);
+  // The defeated defender was guarding a conquerable planet at our shared orbit: offer a shortcut
+  // straight to that planet (we are co-located, so its conquest panel is one tap away).
+  const action = (won && r.target_planet_id) ? {
+    label: `Go to ${r.target_planet_name || 'planet'}`,
+    onClick: () => {
+      S.combatResult = null;
+      navigate('planet', { planet: { id: r.target_planet_id, node_id: r.target_planet_node_id } });
+    },
+  } : null;
   openCombatResultModal({
     title: 'BATTLE RESULT',
     tone: won ? 'good' : 'bad',
     outcomeLabel: `${won ? 'Victory' : 'Defeat'} vs ${targetName}`,
     rows,
     loot: r.boarded ? (r.loot || []) : null,
+    action,
   });
 }
 
