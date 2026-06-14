@@ -872,11 +872,12 @@ async function getVisibleShips() {
   return safeFetch('/ships/visible', 'ships');
 }
 
-// Read-only detail for another player's ship, gated server-side on sensor identification
-// ('intel' tier). Returns the full ShipResponse (modules + owner, no cargo) for the inspection
-// view, or throws if the target is out of range. myShipId is the observer's own ship.
-async function getReconShip(myShipId, targetShipId) {
-  return api('GET', `/ships/${myShipId}/recon/${targetShipId}`);
+// Single ship-detail fetch: GET /ships/{id} serves both the player's own ship (full) and the read-only
+// inspection of another player's ship. The server enforces access — a foreign ship is only returned when
+// it is intel-tier visible from one of the caller's ships, as a redacted RECON view (no current energy;
+// cargo contents stay behind the owner-only /inventory endpoint). Throws (403/404) otherwise.
+async function getShip(shipId) {
+  return api('GET', `/ships/${shipId}`);
 }
 
 // The galaxy has no coordinates: a ship's position is the layout position of its
@@ -924,7 +925,7 @@ export {
   openNotifDrawer, closeNotifDrawer, markAllRead,
   refreshMissionObjective,
   afterLogin, loadShip, getShipOrbitPlanet,
-  getShipInventory, getPlanetInventory, getDetectedShips, getVisibleShips, getReconShip,
+  getShipInventory, getPlanetInventory, getDetectedShips, getVisibleShips, getShip,
   openAttackPreviewModal, openConquerPreviewModal,
   openAttackResultModal, openConquerResultModal,
   syncShipTravelAnimation, onSSEEvent,

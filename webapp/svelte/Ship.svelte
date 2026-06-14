@@ -7,7 +7,7 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import {
     S, api, errorMessage, withBtn, showTopAlert,
-    loadShip, getShipInventory, getReconShip,
+    loadShip, getShipInventory, getShip,
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
     openAttackPreviewModal, openAttackResultModal,
@@ -166,7 +166,7 @@
 
   async function loadInspect() {
     try {
-      s = await getReconShip(inspect.myShipId, inspect.shipId);
+      s = await getShip(inspect.shipId);   // unified endpoint; server returns the redacted recon view
     } catch (e) {
       error = errorMessage(e, 'This ship is no longer in sensor range.');
       loading = false;
