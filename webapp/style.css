@@ -3534,10 +3534,13 @@ animation:none !important;
   opacity:1;
 }
 
-/* Planet View: keep the Capital star yellow even inside the entity title */
-.planet-title-inline .planet-capital-inline .rts-icon{
-  color:#ffd37c;
-  opacity:1;
+/* Capital badge (Planet header, Map selection, player profile) — render exactly like the My Planets
+   capital chip: a bright, solid-yellow star at 10px with the same tight 3px gap. */
+.capital-badge{
+  gap:3px;
+}
+.capital-badge .rts-icon{
+  width:10px;height:10px;flex:0 0 10px;color:#ffd37c;opacity:1;
 }
 
 /* My Planets: Move / You are here use the same button treatment as Open */
