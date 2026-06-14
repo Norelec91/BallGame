@@ -232,6 +232,8 @@ uniform float cityLights;   // night-side city-light strength (from planet life)
 uniform float cloudRotY;    // current cloud rotation (for cloud shadows)
 uniform vec3  cloudUOff;    // cloud noise offset (for cloud shadows)
 uniform float detail;       // 1 = full screen (extra effects), 0 = cheap in-map globes
+uniform vec3  atmoTint;     // atmosphere colour (for the surface rim-light)
+uniform float atmoAmt;      // atmosphere intensity (0 = airless → no rim-light)
 varying vec3 fragPosition;
 varying vec3 fragNormal;
 varying vec3 fragTangent;
@@ -257,12 +259,15 @@ void main(){
     float _dU=simplex3(rotY(fragPosition+fragTangent*_ds,planetRotY)*_df);
     float _dV=simplex3(rotY(fragPosition+fragBitangent*_ds,planetRotY)*_df);
     float _landD=smoothstep(transition3,transition3+0.02,h);
-    N=normalize(N-0.22*_landD*((_dU-_dC)*fragTangent+(_dV-_dC)*fragBitangent));
+    N=normalize(N-0.13*_landD*((_dU-_dC)*fragTangent+(_dV-_dC)*fragBitangent));
   }
   vec3 L=normalize(-lightDirection);
   vec3 V=normalize(cameraPosition-pos);
   vec3 R=normalize(reflect(L,N));
-  float diffuse=diffuseIntensity*max(0.0,dot(N,-L));
+  // Soft wraparound (half-Lambert) diffuse — Spore-style: the terminator is gentle and the light wraps a
+  // little past 90°, instead of a hard Lambert cut. Full night still falls to 0 (keeps city lights dark).
+  float ndl=dot(N,-L);
+  float diffuse=diffuseIntensity*pow(clamp(ndl*0.5+0.5,0.0,1.0),1.6)*smoothstep(-0.35,0.05,ndl);
   float specFalloff=clamp((transition3-h)/transition3,0.0,1.0);
   float specular=max(0.0,specFalloff*specularIntensity*pow(max(0.0,dot(V,R)),shininess));
   float light=ambientIntensity+diffuse+specular;
@@ -347,9 +352,15 @@ void main(){
     col+=vec3(1.0,0.85,0.55)*smoothstep(0.84,0.93,simplex3(rotY(fragPosition,planetRotY)*64.0+uOff))*_cl;
   }
 
-  // Subtle warm grade (keeps the per-planet alien hues).
+  // Atmospheric rim-light on the SURFACE (Spore-style): the lit edge of the planet catches scattered
+  // atmosphere colour, so the day-side limb glows. Fresnel (limb) × lit side × atmosphere amount.
+  float _rim=pow(1.0-max(dot(N,V),0.0),2.6)*clamp(ndl,0.0,1.0)*atmoAmt;
+  col+=atmoTint*_rim*1.25;
+
+  // Bold, cartoon Spore grade — strong saturation + gentle S-contrast + a touch brighter, keep warm.
   float _luma=dot(col,vec3(0.299,0.587,0.114));
-  col=mix(vec3(_luma),col,1.08)*vec3(1.04,1.0,0.96);
+  col=mix(vec3(_luma),col,1.34);
+  col=clamp((col-0.5)*1.10+0.5,0.0,2.0)*vec3(1.06,1.02,0.97);
 
   gl_FragColor=vec4(col,uOpacity);
 }
@@ -426,13 +437,13 @@ uniform vec3 lightDirection;
 varying vec3 vObjPos;
 varying vec3 vNormalW;
 void main(){
-  float n=fractal3(vObjPos*2.2+uOff,1.0,1.0,0.5,2.0,4);  // lower freq → larger, softer cloud masses
-  float c=smoothstep(-0.35,0.35,n);                      // wide band → soft edges; low floor → denser cover
+  float n=fractal3(vObjPos*2.1+uOff,1.0,1.0,0.5,2.0,4);  // lower freq → larger, softer cloud masses
+  float c=smoothstep(-0.45,0.28,n);                      // wider band → softer/puffier, fuller cover
   vec3 N=normalize(vNormalW);
   float day=max(0.0,dot(N,normalize(lightDirection)));
-  float a=c*opacity*smoothstep(0.0,0.35,day);            // clouds fade out on the night side
+  float a=c*opacity*smoothstep(-0.05,0.35,day);          // clouds fade out on the night side (a touch later)
   vec3 col=mix(vec3(1.0),tint,0.8);                      // clearly tinted by the planet, still light
-  gl_FragColor=vec4(col*(0.2+0.8*day),a);                // shaded by the sun
+  gl_FragColor=vec4(col*(0.4+0.6*day),a);                // brighter even toward the terminator
 }
 `;
 
@@ -695,7 +706,7 @@ function buildGlowShell(bp, scene, lightDir) {
   const gUni = {
     radius:        { value: bp.atmoRadius + 0.8 },
     color:         { value: new THREE.Color(...bp.atmoColor) },
-    opacity:       { value: bp.atmoGlow * 0.5 },
+    opacity:       { value: bp.atmoGlow * 0.7 },
     power:         { value: 2.0 },   // low → wide, soft glow that bleeds outward
     lightDirection:{ value: lightDir },
   };
@@ -809,6 +820,8 @@ window.initPlanetViewer = function(slotEl, {
     heightMap:        { value: _blankHeight  },   // server-baked terrain; bound per planet (bindHeight)
     hasHeight:        { value: 0.0           },
     planetRotY:       { value: 0.0           },   // slow self-rotation (set per frame)
+    atmoTint:         { value: new THREE.Color(...bp.atmoColor) },   // surface rim-light colour
+    atmoAmt:          { value: bp.atmoGlow },
   };
 
   const pGeo = new THREE.SphereGeometry(1, 64, 64);
@@ -881,6 +894,8 @@ window.updatePlanetViewer = function({
   pUni.snowAtmo.value          = bp.snowAtmo;
   pUni.poleLine.value          = bp.poleLine;
   pUni.cityLights.value        = bp.cityLights;
+  pUni.atmoTint.value.setRGB(...bp.atmoColor);
+  pUni.atmoAmt.value           = bp.atmoGlow;
 
   // Update sea level based on atmosphere
   const sl = _seaLevel(atmosphere);
@@ -905,7 +920,7 @@ window.updatePlanetViewer = function({
   }
   // Drive the glow shell (fake bloom): soft outer halo from the atmosphere colour/intensity.
   if (_viewer.gUni) {
-    _viewer.gUni.opacity.value = bp.atmoGlow * 0.5;
+    _viewer.gUni.opacity.value = bp.atmoGlow * 0.7;
     _viewer.gUni.color.value.setRGB(...bp.atmoColor);
     _viewer.gUni.radius.value = bp.atmoRadius + 0.8;
     _viewer.glowShell.visible = bp.atmoGlow > 0;
@@ -986,6 +1001,8 @@ function applyPlanetUniforms(pUni, params) {
   pUni.transition2.value = u.t2; pUni.transition3.value = u.t3;
   pUni.transition4.value = u.t4; pUni.transition5.value = u.t5;
   pUni.poleLine.value = u.poleLine; pUni.cityLights.value = u.cityLights;
+  pUni.atmoTint.value.setRGB(u.atmoColor[0], u.atmoColor[1], u.atmoColor[2]);
+  pUni.atmoAmt.value = u.atmoGlow;
   pUni.detail.value = 0.0;  // in-map: skip the expensive full-screen-only effects (cloud shadows, foam, detail)
   bindHeight(pUni, params.planetId);   // per-planet terrain map (flat until loaded)
 }
@@ -1015,7 +1032,7 @@ export function renderPlanetParamsAt(rect, params, alpha = 1) {
     if (v.gUni) {
       v.glowShell.visible = u.atmoGlow > 0;
       v.gUni.color.value.setRGB(u.atmoColor[0], u.atmoColor[1], u.atmoColor[2]);
-      v.gUni.opacity.value = u.atmoGlow * 0.5 * a;
+      v.gUni.opacity.value = u.atmoGlow * 0.7 * a;
       v.gUni.radius.value = u.atmoRadius + 0.8;
     }
   }
