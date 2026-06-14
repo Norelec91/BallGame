@@ -18,7 +18,10 @@
   // $missionObjective is a reactive dependency so the gate re-evaluates as onboarding advances.
   $: step = ($missionObjective, onboardingStep());
   $: active = !!step;
-  $: actionKind = String(S.missionObjective?.action || '').split(':')[0];
+  // Read the reactive store ($missionObjective), not S.missionObjective: the latter is an untracked proxy
+  // property, so the reactive line would never re-run and the map-tab unlock (actionKind === 'map') would
+  // stay stale when onboarding advances to the voyage beat.
+  $: actionKind = String($missionObjective?.action || '').split(':')[0];
   $: allowMap = step === '4/4' || actionKind === 'map';
   // No tab is "current" while inspecting another player's ship (route is 'ship' but it's a foreign,
   // read-only view), so the Ship tab doesn't light up for a ship that isn't yours.
