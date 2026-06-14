@@ -41,7 +41,8 @@
     ? (S.shipHoldTransferReady === false ? 'Cargo unavailable' : 'Cargo full')
     : (S.planetInventoryTransferReady === false ? 'Deposit unavailable' : 'Deposit full');
 
-  // Onboarding load-balls target row: open with qty 1 so the player deliberately taps MAX.
+  // Onboarding load-balls target row: the guided beat needs the FULL harvest loaded (CLAIM_RED_BALL_COST)
+  // for the objective to advance, so the transfer panel is pre-filled to the max — a single Load completes it.
   function isLoadTargetRow(item) {
     const o = S.missionObjective;
     if (!o || source !== 'planet' || typeof o.step !== 'string' || !o.step.endsWith('/4')) return false;
@@ -102,7 +103,9 @@
   function openTransfer(item, m) {
     if (!m.canTransfer) return;
     openId = item.id; panel = 'transfer';
-    tQty = String(isLoadTargetRow(item) ? 1 : Math.max(1, Math.min(5, m.tMax || 1)));
+    // Onboarding load-balls: pre-fill the FULL amount so one Load reaches the claim target and the
+    // objective advances (otherwise the player loads a token amount and onboarding appears stuck).
+    tQty = String(isLoadTargetRow(item) ? Math.max(1, m.tMax || 1) : Math.max(1, Math.min(5, m.tMax || 1)));
   }
   function openDestroy(item, m) {
     if (!m.canDestroy) return;
