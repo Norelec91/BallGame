@@ -24,6 +24,8 @@ import * as THREE from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { createGalaxyControls } from './galaxy-controls.js';
 import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
 import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
@@ -129,12 +131,12 @@ function createGalaxyScene(deps) {
   // ── geometry holders ────────────────────────────────────────────────────────
   let nodePoints = null;           // Points: planets + other nodes
   let nodeIndex = [];              // parallel to point order: {id, x, y, kind, ownerId, selectable}
-  let edgesOwned = null, edgesFaint = null;   // two LineSegments
+  let edgesOwned = null, edgesFaint = null;   // two LineSegments2 (fat lines)
   let pathLine = null;             // selected ship/route path
   // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
   // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
   const _lineMaterials = [];
-  const RING_LINE_PX = 1.8, PATH_LINE_PX = 2.2, ROUTE_LINE_PX = 2.2;
+  const RING_LINE_PX = 1.8, PATH_LINE_PX = 2.2, ROUTE_LINE_PX = 2.2, EDGE_LINE_PX = 1.2;
   function registerLineMaterial(m) { m.resolution.set(Math.max(1, W), Math.max(1, H)); _lineMaterials.push(m); return m; }
   // Selection/onboarding rings are smooth, constant-width fat-line circles (Line2), not 1px GL line
   // loops — no aliasing or joint gaps at any size. Scaled per frame to the planet's on-screen radius.
@@ -479,14 +481,21 @@ function createGalaxyScene(deps) {
   }
 
   function replaceLines(prev, posArr, colArr, color, opacity) {
-    if (prev) { scene.remove(prev); prev.geometry.dispose(); prev.material.dispose(); }
+    if (prev) {
+      scene.remove(prev);
+      const i = _lineMaterials.indexOf(prev.material); if (i >= 0) _lineMaterials.splice(i, 1);
+      prev.geometry.dispose(); prev.material.dispose();
+    }
     if (!posArr.length) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
-    const matOpts = { transparent: true, opacity, depthTest: false };
-    if (colArr) { g.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3)); matOpts.vertexColors = true; }
-    else matOpts.color = color;
-    const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial(matOpts));
+    // posArr/colArr are already in segment-pair format (two endpoints per edge), which is exactly what
+    // LineSegmentsGeometry.setPositions/setColors expect — so feed them directly (no polyline conversion).
+    const g = new LineSegmentsGeometry();
+    g.setPositions(posArr);
+    const matOpts = { transparent: true, opacity, linewidth: EDGE_LINE_PX, worldUnits: false, depthTest: false };
+    if (colArr) { g.setColors(colArr); matOpts.vertexColors = true; }
+    else matOpts.color = new THREE.Color(color);
+    const lines = new LineSegments2(g, registerLineMaterial(new LineMaterial(matOpts)));
+    lines.frustumCulled = false;
     lines.renderOrder = 1;
     scene.add(lines);
     return lines;
