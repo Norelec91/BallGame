@@ -109,9 +109,18 @@ function diveParams(planet) {
   if (!d) return null;
   const params = { planetId: d.id, atmosphere: d.atmosphere, temperature: d.temperature,
     grass: d.grass || 0, plants: d.plants || 0, trees: d.trees || 0,
-    hue: d.hue ?? null, hue2: d.hue2 ?? null, hue3: d.hue3 ?? null };
+    hue: d.hue ?? null };
   _diveParamsCache.set(planet.id, params);
   return params;
+}
+// Refresh the in-map dive caches for one planet so its globe re-skins after a change (terraform / bio /
+// SSE update) without a page reload. Pass the viewer params ({ planetId, atmosphere, temperature, grass,
+// plants, trees, hue }); they overwrite both the cached params and the cached detail.
+export function updateDivePlanet(params) {
+  const id = params && params.planetId;
+  if (id == null) return;
+  _diveParamsCache.set(id, { ...params });
+  _planetDetail.set(id, { id, ...params });
 }
 
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
@@ -126,14 +135,16 @@ function handlePick(sx, sy) {
     const ni = scene.nodeIndex.find((n) => n && n.id === onbId);
     if (!ni) return;
     const p = scene.projectWorld(ni.x, ni.y);
-    const rr = mapPickRadii().planetPick;
+    const rr = Math.max(mapPickRadii().planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
     if ((p.x - sx) ** 2 + (p.y - sy) ** 2 <= rr * rr) { selectWorld(ni.ref); scene.redraw(); }
     return;
   }
   const r = mapPickRadii();
+  // When zoomed in the planet is drawn as a globe far larger than the dot — let the pick radius grow with it.
+  const planetPickR = Math.max(r.planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
   let ship = null, sd = r.shipPick ** 2;
   for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < sd) { sd = d; ship = h; } }
-  let node = null, nd = r.planetPick ** 2;
+  let node = null, nd = planetPickR ** 2;
   for (const ni of scene.nodeIndex) { if (!ni) continue; const p = scene.projectWorld(ni.x, ni.y); const d = (p.x - sx) ** 2 + (p.y - sy) ** 2; if (d < nd) { nd = d; node = ni; } }
   let cluster = null, cd = r.clusterPick ** 2;
   for (const c of scene.getClusterHits()) { const d = (c.x - sx) ** 2 + (c.y - sy) ** 2; if (d < cd) { cd = d; cluster = c; } }
@@ -155,7 +166,7 @@ function handleDoubleTap(sx, sy) {
   const ni = scene.nodeIndex.find((n) => n && n.id === nodeId);
   if (!ni) return false;
   const p = scene.projectWorld(ni.x, ni.y);
-  const r = mapPickRadii().planetPick * 1.6;
+  const r = Math.max(mapPickRadii().planetPick * 1.6, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
   if ((p.x - sx) ** 2 + (p.y - sy) ** 2 > r * r) return false;
   scene.diveToSelected();
   return true;
@@ -194,7 +205,9 @@ export function ensureEngine() {
       viewInset: () => _hudInset,
       diveParams,
       getState,
-      playerColor, gaiaColor: GAIA_COLOR, now: serverNowEpoch,
+      // Sub-second server time for SMOOTH ship interpolation: serverNowEpoch is floored to whole seconds,
+      // which made the travel `frac` (and the ships) jump once per second. Game logic still uses the integer one.
+      playerColor, gaiaColor: GAIA_COLOR, now: () => (Date.now() + S.serverClockOffsetMs) / 1000,
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },

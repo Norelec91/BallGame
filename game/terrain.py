@@ -94,5 +94,9 @@ def heightmap_equirect(planet_id: int, w: int = DEFAULT_W, h: int = DEFAULT_H) -
     uoff = np.array([(sid * 0.137) % 3.0, (sid * 0.251) % 3.0, (sid * 0.493) % 3.0])
 
     n = _fractal(P + uoff, seed, p["period"], p["persistence"], p["lacunarity"], OCTAVES)
-    # Type-2 shaping (matches terrainHeight): bias to lowlands, sharpen peaks. Result in [0, 1].
-    return np.power(np.clip((n + 1.0) * 0.5, 0.0, 1.0), p["sharpness"]).astype(np.float64)
+    # Marked relief: stretch the contrast (more extreme highs/lows → evident mountains and valleys, not a
+    # flat low-bias plain), then a gentle per-planet peak shaping. Result fills most of [0, 1].
+    h01 = np.clip((n + 1.0) * 0.5, 0.0, 1.0)
+    h01 = np.clip((h01 - 0.38) * 1.7 + 0.38, 0.0, 1.0)
+    exp = 1.15 + (p["sharpness"] - 2.0) * 0.12
+    return np.power(h01, exp).astype(np.float64)

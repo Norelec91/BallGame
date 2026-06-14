@@ -40,8 +40,6 @@ class PlanetBase(BaseModel):
     herbivore_names: List[str] = Field(default_factory=list)
     carnivore_names: List[str] = Field(default_factory=list)
     hue: Optional[int] = None
-    hue2: Optional[int] = None
-    hue3: Optional[int] = None
     ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
 
 

@@ -18,7 +18,7 @@
   import { inventoryItemBallColor } from '../lib/inventory-format.js';
   // Phase B: the engine owns the planet globe (it pauses the galaxy while a planet is dived). The HUD
   // drives it through dive()/updatePlanet()/surface() instead of the window.*PlanetViewer API directly.
-  import { dive, updatePlanet, surface } from '../lib/game-engine.js';
+  import { dive, updatePlanet, updateDivePlanet, surface } from '../lib/game-engine.js';
   import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
@@ -26,10 +26,11 @@
   import Alert from './ui/Alert.svelte';
   import Row from './ui/Row.svelte';
   import StanceButton from './ui/StanceButton.svelte';
+  import CapitalBadge from './ui/CapitalBadge.svelte';
   // The 3D globe renders on the shared WebGL stage (webgl-stage.js, via planet-viewer.js's window API)
   // into the .planet-viewer slot's rect — no per-screen canvas. The slot is a transparent "hole" in the
   // header card so the stage shows through.
-  const viewerParams = (pl) => ({ planetId: pl.id, atmosphere: pl.atmosphere, temperature: pl.temperature, grass: pl.grass || 0, plants: pl.plants || 0, trees: pl.trees || 0, hue: pl.hue ?? null, hue2: pl.hue2 ?? null, hue3: pl.hue3 ?? null });
+  const viewerParams = (pl) => ({ planetId: pl.id, atmosphere: pl.atmosphere, temperature: pl.temperature, grass: pl.grass || 0, plants: pl.plants || 0, trees: pl.trees || 0, hue: pl.hue ?? null });
 
   export let planet = null;
 
@@ -173,7 +174,10 @@
     ? S.currentPlanet.id : null;
   $: depositPlanetId = (planetItems, gateTick, depositTransferTarget());
 
-  $: diag = p ? biosphereDiagnostics(p) : null;
+  // Always an object (never null): the template reads diag.stability/diag.production, and during a reactive
+  // flush the inner bindings can update with p transiently null before the {:else} block is torn down —
+  // reading diag.* on null would throw and abort the render (leaving the planet view broken, globe unloaded).
+  $: diag = biosphereDiagnostics(p || {});
   $: claimed = !!p?.owner_id;
   $: showBiology = mode === 'enemy' || isOwner || shipHere;
   $: showClaim = mode === 'planet' && shipHere && !p?.owner_id;
@@ -184,7 +188,8 @@
   $: claimCost = GAME.CLAIM_RED_BALL_COST;
   $: claimHaveRed = ballQty(claimShipItems, 'red');
   // gate-dependent derivations reference gateTick + p + S.ship so they recompute on the 1s tick.
-  $: terraformRows = (gateTick, p) ? { atmosphere: [terraformPreview(p, 'atmosphere', false), terraformPreview(p, 'atmosphere', true)], temperature: [terraformPreview(p, 'temperature', false), terraformPreview(p, 'temperature', true)] } : null;
+  // Never null (same reason as diag): the template iterates terraformRows[attr]; transient null would throw.
+  $: terraformRows = (gateTick, p) ? { atmosphere: [terraformPreview(p, 'atmosphere', false), terraformPreview(p, 'atmosphere', true)], temperature: [terraformPreview(p, 'temperature', false), terraformPreview(p, 'temperature', true)] } : { atmosphere: [], temperature: [] };
   $: bioSteps = (gateTick, p && diag) ? _BIO_CHAIN.map((step) => {
     const count = bioCount(p, step.attr);
     const target = Math.max(1, diag.level);
@@ -347,6 +352,7 @@
       const nextLevel = Number(fresh.level ?? calcLevel(fresh.atmosphere, fresh.temperature) ?? 0);
       if (nextLevel > prevLevel) sensory('level', nextLevel - prevLevel);
       updatePlanet({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
+      updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
@@ -368,6 +374,7 @@
       const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
       if (newStability > oldStability) sensory('stability', newStability - oldStability);
       updatePlanet({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
+      updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
       if (S.ship?.id) await loadShip();
       await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
@@ -430,6 +437,7 @@
     if (data.balls !== undefined) { startBallTimer(p, data.balls + (S.planetNonNativeBalls || 0)); p = p; return; }
     p = p; gateTick++;
     updatePlanet({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
+    updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
     refreshDeposit().then((items) => { if (isOwner) seedBallTimer(p, items); }).catch(() => {});
     refreshMissionObjective().catch(() => {});
   });
@@ -481,7 +489,7 @@
             {#if isOwner}<button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}><Icon name="edit" /></button>{/if}
           {/if}
         </span>
-        {#if p.is_capital}<span class="chip chip-warn planet-capital-inline"><Icon name="capital" /> Capital</span>{/if}
+        {#if p.is_capital}<CapitalBadge />{/if}
         {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
       </span>
       <span class="chip chip-accent" id="planet-level-chip">Level {f(p.level)}</span>

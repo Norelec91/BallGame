@@ -30,6 +30,7 @@
   import BallSwatch from './ui/BallSwatch.svelte';
   import Row from './ui/Row.svelte';
   import Alert from './ui/Alert.svelte';
+  import CapitalBadge from './ui/CapitalBadge.svelte';
 
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -274,7 +275,7 @@
 
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div id="map-sensor-panel" class="map-sensor-panel section" class:is-hidden={!sensorOpen}
-      use:clickOutside={() => (sensorOpen = false)}>
+      use:clickOutside={{ handler: () => (sensorOpen = false), ignore: '#map-sensor-toggle' }}>
       <div class="card-title secondary-title">SENSORS</div>
       <div id="map-sensor-list" class="map-sensor-list">
         {#if !sensors.length}
@@ -335,7 +336,7 @@
               <div class="row">
                 <span class="entity-name planet-title-inline">
                   <span class="planet-title-name"><Icon name="planet" /> {selected.name || 'Unclaimed planet'}</span>
-                  {#if selected.is_capital}<span class="chip chip-warn planet-capital-inline"><Icon name="capital" /> Capital</span>{/if}
+                  {#if selected.is_capital}<CapitalBadge />{/if}
                 </span>
                 <span class="chip chip-accent">Level {fmtNumber(selected.level)}</span>
               </div>

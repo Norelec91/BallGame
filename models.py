@@ -117,8 +117,6 @@ class Planet(Base):
     herbivore_names   = Column(JsonList,   default=list)
     carnivore_names   = Column(JsonList,   default=list)
     hue               = Column(Integer,    nullable=True)
-    hue2              = Column(Integer,    nullable=True)
-    hue3              = Column(Integer,    nullable=True)
     ball_color        = Column(String(16), nullable=False, server_default="red")
     owner             = relationship("Player", foreign_keys=[owner_id])
     tutorial_owner    = relationship("Player", foreign_keys=[tutorial_owner_id])

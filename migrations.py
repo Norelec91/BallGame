@@ -669,6 +669,15 @@ def _m_0030_reseed_emptied_planet_nodes(db) -> None:
         seed_neutral_planet(db, node)
 
 
+def _m_0031_drop_planet_extra_hues(db) -> None:
+    """Drop the secondary planet palette columns planets.hue2 / planets.hue3. The planet viewer now
+    derives the land and atmosphere hues as fixed transforms of the single `hue`, so the extra stored
+    hues are unused. Idempotent via IF EXISTS; a no-op on a fresh database whose models.py no longer
+    defines them."""
+    db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS hue2"))
+    db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS hue3"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -816,6 +825,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0030_reseed_emptied_planet_nodes",
         "Re-seed every planet-type node left without a planet (0029's deletions) as an unclaimed neutral planet; blanks the leftover NPC core name",
         _m_0030_reseed_emptied_planet_nodes,
+    ),
+    (
+        "0031_drop_planet_extra_hues",
+        "Drop planets.hue2 / planets.hue3 (viewer now derives land/atmosphere hues from the single hue)",
+        _m_0031_drop_planet_extra_hues,
     ),
 ]
 

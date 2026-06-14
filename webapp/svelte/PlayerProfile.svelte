@@ -81,7 +81,7 @@
       <div class="card-title">Planets</div>
       {#each sortedPlanets as p}
         <div class="row">
-          <span class="label">{p.name}{#if p.is_capital} <CapitalBadge full={false} />{/if}</span>
+          <span class="label">{p.name}{#if p.is_capital} <CapitalBadge />{/if}</span>
           <span class="value text-muted">Level {fmtNumber(p.level || 0)}</span>
         </div>
       {/each}

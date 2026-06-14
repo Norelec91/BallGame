@@ -41,7 +41,6 @@ const MIN_OUT_SCALE = 0.7;       // furthest zoom-out: camera.zoom floor = fitZo
 const DIVE_FADE = 0.7;           // dive progress over which the globe cross-fades in (fully opaque by 0.7)
 const DIVE_MAX_FRAC = 0.45;      // globe's max on-map size as a fraction of min(viewport W,H)
 const DIVE_WARM = DIVE_START * 0.8;   // pre-fetch + pre-build the globe below this scale (before it shows)
-const DIVE_MAX_GLOBES = 6;       // cap concurrent in-map globes (nearest the centre) — low-end perf guard
 
 function createGalaxyScene(deps) {
   const playerColor = deps.playerColor;
@@ -223,7 +222,8 @@ function createGalaxyScene(deps) {
     const phase = Date.now() / 1200;                 // shared orbit phase
     const ownHex = deps.ownColor ? deps.ownColor() : '#00b4d8';
     const clusterMin = clusterMinForScale(getScale(), deps.clusterMin || 4);   // dissolves as you zoom in
-    const radius = ORBIT_RADIUS_PX / camera.zoom;
+    // Orbit just outside the drawn globe so a zoomed-in planet doesn't swallow its orbiting ships.
+    const radius = Math.max(ORBIT_RADIUS_PX, diveGlobeRadiusPx() + 6) / camera.zoom;
     shipHits = []; clusterHits = [];
     shipNodeIds.clear();
     for (const m of (st.visibleShips || [])) if (m.current_node_id != null) shipNodeIds.add(m.current_node_id);
@@ -323,6 +323,7 @@ function createGalaxyScene(deps) {
     if (st) {
       const scale = getScale();
       const selId = selectedNodeId(st.selected);
+      const globeR = diveGlobeRadiusPx();   // planet labels sit below the drawn globe, not the dot
 
       for (const ni of nodeIndex) {
         if (!ni) continue;
@@ -339,9 +340,11 @@ function createGalaxyScene(deps) {
         if (zo <= 0) continue;
         const p = projectWorld(ni.x, ni.y);
         if (p.x < -120 || p.y < -60 || p.x > W + 120 || p.y > H + 60) continue;   // viewport cull
-        const text = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : `#${ni.id}`);
+        const text = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : '');
+        if (!text) continue;   // unnamed planet → no label
         const t = textTexture(text, selected ? '#d0eaf8' : '#7aaabb', selected ? 'bold' : '', selected ? 10 : 9, false);
-        cands.push({ key: 'n' + ni.id, t, wx: ni.x, wy: ni.y, gap: 7, badge: false, priority, zo, cx: p.x, cy: p.y + 7 });
+        const dy = ni.kind === 'planet' ? Math.max(7, globeR + 4) : 7;   // below the globe for planets
+        cands.push({ key: 'n' + ni.id, t, wx: ni.x, wy: ni.y, gap: dy, badge: false, priority, zo, cx: p.x, cy: p.y + dy });
       }
 
       for (const h of shipHits) {
@@ -400,6 +403,7 @@ function createGalaxyScene(deps) {
     const n = planets.length + others.length;
     const pos = new Float32Array(n * 3);
     const colr = new Float32Array(n * 3);
+    const fade = new Float32Array(n).fill(1);   // per-point dot opacity (globe fade-in drives its dot to 0)
     nodeIndex = new Array(n);
 
     let i = 0;
@@ -422,9 +426,18 @@ function createGalaxyScene(deps) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, i * 3), 3));
     g.setAttribute('color', new THREE.BufferAttribute(colr.subarray(0, i * 3), 3));
-    nodePoints = new THREE.Points(g, new THREE.PointsMaterial({
-      size: NODE_PX * DPR, sizeAttenuation: false, map: dotTex, vertexColors: true,
-      transparent: true, alphaTest: 0.5, depthTest: false,
+    g.setAttribute('aFade', new THREE.BufferAttribute(fade.subarray(0, i), 1));
+    // Custom point material: per-point alpha (aFade) so a dot can cross-fade out as its globe fades in.
+    nodePoints = new THREE.Points(g, new THREE.ShaderMaterial({
+      uniforms: { map: { value: dotTex }, size: { value: NODE_PX * DPR } },
+      vertexShader: `
+        attribute vec3 color; attribute float aFade;
+        uniform float size; varying vec3 vCol; varying float vFade;
+        void main(){ vCol=color; vFade=aFade; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=size; }`,
+      fragmentShader: `
+        uniform sampler2D map; varying vec3 vCol; varying float vFade;
+        void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a*vFade; if(a<0.02) discard; gl_FragColor=vec4(vCol*t.rgb,a); }`,
+      transparent: true, depthTest: false,
     }));
     nodePoints.renderOrder = 5;
     scene.add(nodePoints);
@@ -544,37 +557,74 @@ function createGalaxyScene(deps) {
   function setCamera(c) { if (!c) return; camera.position.set(c.x, c.y, 10); camera.zoom = c.zoom; camera.updateProjectionMatrix(); }
   function getCamera() { return { x: camera.position.x, y: camera.position.y, zoom: camera.zoom }; }
 
-  // ── billboard → 3D globe (in-map dive) ───────────────────────────────────────
-  // GENERAL ZOOM RULE: past DIVE_START, EVERY visible planet's flat dot cross-fades into its 3D globe
-  // (grown by zoom), fully opaque by DIVE_FADE and fully grown by DIVE_FULL. Planets just outside the
-  // viewport are preloaded (their detail fetched via deps.diveParams) so they're ready when they scroll
-  // in. One shared globe viewer is re-skinned per planet (planet-viewer.renderPlanetParamsAt) and drawn
-  // right after the galaxy in the same frame — single render loop; no atmosphere/clouds in this mode.
-  const _diveCand = [];   // reused per frame: on-screen globe candidates to rank/cap (no per-frame array alloc)
-  function updateDiveGlobes() {
+  // ── dot → live 3D globe (in-map dive) ────────────────────────────────────────────
+  // GENERAL ZOOM RULE: past DIVE_START, EVERY visible planet's flat dot cross-fades into its LIVE 3D globe
+  // (grown by zoom), fully opaque by DIVE_FADE and fully grown by DIVE_FULL. One shared globe viewer is
+  // re-skinned per planet (planet-viewer.renderPlanetParamsAt) and drawn into that planet's scissor rect,
+  // right after the galaxy in the same frame — real 3D on the map, no billboards. Planets just outside the
+  // viewport are preloaded (deps.diveParams triggers the prefetch) so they're ready when they scroll in.
+  // NOTE: this renders the full globe scene once PER visible planet, so it scales with how many are in view.
+  const _diveCand = [];   // reused per frame: on-screen globe candidates { sx, sy, params, idx, fade }
+  let _diveState = null;   // { side, alpha } carried from prep → draw within a frame
+  const FADE_BAND = 0.35;  // band over which a globe cross-fades in once neighbours separate
+
+  // Phase 1 (BEFORE the scene render): gather visible planets, compute each globe's cross-fade, and write the
+  // per-node dot opacity (aFade) so each planet's DOT fades out exactly as its GLOBE fades in (and back).
+  function prepDiveGlobes() {
+    _diveCand.length = 0; _diveState = null;
+    const aFade = nodePoints && nodePoints.geometry.getAttribute('aFade');
+    if (aFade) aFade.array.fill(1);                          // default: every dot fully visible
     const scale = getScale();
-    if (scale < DIVE_WARM) return;                            // not zoomed in enough for globes
-    ensurePlanetField();                                      // build the shared globe viewer once (idempotent)
+    if (scale < DIVE_WARM) { if (aFade) aFade.needsUpdate = true; return; }
+    ensurePlanetField();                                     // build the shared globe viewer once (idempotent)
     const p = clamp01((scale - DIVE_START) / (DIVE_FULL - DIVE_START));
     const alpha = clamp01(p / DIVE_FADE);
     const side = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3);
     const z = camera.zoom, px = camera.position.x, py = camera.position.y;
-    const mX = W * 0.5, mY = H * 0.5, cx = W / 2, cy = H / 2;  // preload margin + viewport centre
-    _diveCand.length = 0;
-    for (const ni of nodeIndex) {
+    const mX = W * 0.5, mY = H * 0.5;                         // preload margin
+    for (let idx = 0; idx < nodeIndex.length; idx++) {
+      const ni = nodeIndex[idx];
       if (!ni || ni.kind !== 'planet') continue;
       const sx = (ni.x - px) * z + W / 2, sy = (py - ni.y) * z + H / 2;   // inline projectWorld (no alloc)
       if (sx < -mX || sx > W + mX || sy < -mY || sy > H + mY) continue;   // beyond preload margin
-      const params = deps.diveParams ? deps.diveParams(ni.ref) : null;    // triggers prefetch (preload) + cached params
-      if (!params || p <= 0) continue;                          // not fetched yet, or not diving (preload only)
+      const params = deps.diveParams ? deps.diveParams(ni.ref) : null;    // triggers prefetch + cached params
+      if (!params || p <= 0) continue;                         // not fetched yet, or not diving (preload only)
       if (sx < -side || sx > W + side || sy < -side || sy > H + side) continue;   // off-screen → preloaded only
-      _diveCand.push({ sx, sy, d: (sx - cx) ** 2 + (sy - cy) ** 2, params });
+      _diveCand.push({ sx, sy, params, idx, fade: 0 });
     }
-    // Render only the DIVE_MAX_GLOBES nearest the centre (the ones you're actually zooming into).
-    if (_diveCand.length > DIVE_MAX_GLOBES) { _diveCand.sort((a, b) => a.d - b.d); _diveCand.length = DIVE_MAX_GLOBES; }
+    // Cross-fade each globe in only once it won't touch a neighbour (centre gap > diameter), over FADE_BAND;
+    // the matching dot does the opposite (aFade = 1 - globe fade).
     for (const g of _diveCand) {
-      renderPlanetParamsAt({ left: g.sx - side / 2, top: g.sy - side / 2, width: side, height: side }, g.params, alpha);
+      let dmin2 = Infinity;
+      for (const o of _diveCand) {
+        if (o === g) continue;
+        const dx = o.sx - g.sx, dy = o.sy - g.sy, d2 = dx * dx + dy * dy;
+        if (d2 < dmin2) dmin2 = d2;
+      }
+      const sep = Math.sqrt(dmin2) / side - 1.0;            // 0 at touching, grows as they separate
+      g.fade = sep <= 0 ? 0 : sep >= FADE_BAND ? 1 : sep / FADE_BAND;
+      if (aFade) aFade.array[g.idx] = 1 - g.fade;           // dot fades out as the globe fades in
     }
+    if (aFade) aFade.needsUpdate = true;
+    _diveState = { side, alpha };
+  }
+
+  // Phase 2 (AFTER the scene render): draw each globe into its scissor rect with the cross-fade alpha.
+  function drawDiveGlobes() {
+    if (!_diveState) return;
+    const { side, alpha } = _diveState;
+    for (const g of _diveCand) {
+      if (g.fade <= 0) continue;
+      renderPlanetParamsAt({ left: g.sx - side / 2, top: g.sy - side / 2, width: side, height: side }, g.params, alpha * g.fade);
+    }
+  }
+
+  // Current on-map globe RADIUS in CSS px (half the drawn `side`), for hit-testing: while zoomed in the
+  // globe is far bigger than the dot, so picking must grow with it. Matches updateDiveGlobes' `side`.
+  function diveGlobeRadiusPx() {
+    const p = clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START));
+    const side = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3);
+    return side / 2;
   }
 
   // Centre the camera on a world point at fitZoom * scale (1 == whole-galaxy fit). Used for the
@@ -623,12 +673,13 @@ function createGalaxyScene(deps) {
     updateLabels(dt || 0);                       // updates the overlay label sprites
     updateSelRing();                             // updates the overlay selection ring
     updateOnbMarker();                           // updates the overlay onboarding marker
+    prepDiveGlobes();                            // globe cross-fades + per-dot opacity (before the dots draw)
     if (!setViewportRect(r)) return;             // map area off-screen — skip this frame
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 0);         // galaxy stays transparent (the planet view sets it opaque)
     renderer.clear(true, true, true);            // clear just this scissor box
-    renderer.render(scene, camera);              // graph (nodes / edges / ships / route)
-    updateDiveGlobes();                          // dive globes, scissored per planet (on top of graph)
+    renderer.render(scene, camera);              // graph (nodes / edges / ships / route) — dots faded per globe
+    drawDiveGlobes();                            // live 3D globes, scissored per planet (on top of graph)
     setViewportRect(r);                          // reset the full scissor for the overlay pass
     renderer.render(overlayScene, camera);       // labels + selection ring + marker, on top of globes
   }
@@ -656,7 +707,7 @@ function createGalaxyScene(deps) {
   return {
     redraw, frame, fit, resize, destroy, setCamera, getCamera, getScale, projectWorld,
     screenToWorld: controls.screenToWorld,
-    focusSelected, diveToSelected, setView, setInteractive,
+    focusSelected, diveToSelected, setView, setInteractive, diveGlobeRadiusPx,
     get nodeIndex() { return nodeIndex; },
     getShipHits() { return shipHits; },
     getClusterHits() { return clusterHits; },

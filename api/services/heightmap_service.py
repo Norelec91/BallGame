@@ -15,6 +15,9 @@ from PIL import Image
 
 from game.terrain import DEFAULT_H, DEFAULT_W, heightmap_equirect
 
+# Bump when the terrain algorithm changes (game/terrain.py) so cached PNGs regenerate instead of serving
+# the old shape. The client appends the same ?v= to the URL so browsers refetch too.
+_MAP_VERSION = 2
 _CACHE_DIR = os.path.join("cache", "heightmaps")
 _MEM_MAX = 32
 # Disk-cache budget (MB). The folder is pruned (least-recently-used by mtime) back under this whenever a
@@ -69,7 +72,7 @@ def _render_png(planet_id: int, w: int, h: int) -> bytes:
 
 def get_heightmap_png(planet_id: int, w: int = DEFAULT_W, h: int = DEFAULT_H) -> bytes:
     """PNG bytes of the planet's height map; generated once, then served from the disk / memory cache."""
-    key = f"{int(planet_id)}_{w}x{h}"
+    key = f"{int(planet_id)}_{w}x{h}_v{_MAP_VERSION}"
     with _lock:
         hit = _mem.get(key)
         if hit is not None:

@@ -121,8 +121,6 @@ def seed_neutral_planet(db, node) -> Planet:
         herbivore_names=[],
         carnivore_names=[],
         hue=random.randint(0, 359),
-        hue2=random.randint(0, 359),
-        hue3=random.randint(0, 359),
         ball_color=random.choices(BALL_COLORS, weights=BALL_COLOR_WEIGHTS, k=1)[0],
     )
     db.add(planet)
