@@ -120,6 +120,9 @@ export async function moveShipTo(dest, btn = null) {
   await withBtn(btn, async () => {
     const destNodeId = dest.node_id ?? dest.id;
     const result = await api('POST', `/ships/${S.ship.id}/move`, { destination_node_id: destNodeId });
+    // TEMP DIAGNOSTIC: surface the server's move ETAs + the ship's engine speed so we can tell whether
+    // the re-route ETA is computed without the speed bonus (server) or it's a display issue. Remove after.
+    try { showTopAlert('info', `DBG hop=${result.eta_seconds}s tot=${result.total_eta_seconds}s spd=${S.ship?.engine_speed ?? '?'} hops=${result.hops}`); } catch (_) {}
     S.ship.serverPath = result.path && result.path.length ? result.path : null;
     if (result.current_node_id && result.current_node_id !== S.ship.current_node_id) {
       const fromCoords = _map.nodeCoords[result.current_node_id];
