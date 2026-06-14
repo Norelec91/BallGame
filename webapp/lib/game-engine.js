@@ -21,7 +21,7 @@ import {
   travelAnimComplete, refreshShipHop, onboardingIsComplete, loadShip,
 } from './app-core.js';
 import {
-  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode,
+  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, mapOnboardingNodeId,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
 } from './map-logic.js';
 import { storeOf } from './app-state.js';
@@ -35,6 +35,7 @@ let _starting = null;          // in-flight ensureEngine() promise (idempotent)
 let _mode = 'overview';        // 'overview' (galaxy) | 'planet' (the dived globe) — see dive()/surface()
 let _paused = false;           // freeze the galaxy while a non-spatial HUD screen is up (see route sub)
 const _frameCbs = new Set();   // HUD per-frame hooks (eta/recenter/marker)
+let _hudInset = 0;             // bottom px covered by the HUD panel; frame moves aim above it
 
 // ── world context follows the route ──────────────────────────────────────────
 // Only the map shows the live galaxy and the planet shows the dived globe; on every other screen the
@@ -89,9 +90,46 @@ export function selectWorld(item) {
 const selectShip = (ship, kind) =>
   ship ? selectWorld({ __shipKind: kind, ship, node_id: ship.current_node_id ?? null }) : selectWorld(null);
 
+// In-map dive globe: the map planet object lacks the appearance fields the 3D globe needs, so prefetch
+// + cache the planet detail on selection and expose it as viewer params the scene reads each frame
+// while diving (galaxy-scene.updateDiveGlobe → preparePlanet/renderPlanetAt).
+const _planetDetail = new Map();   // planet id -> detail (null = fetch in flight)
+const _diveParamsCache = new Map();   // planet id -> viewer params object (built once, reused per frame)
+function prefetchPlanetDetail(id) {
+  if (id == null || _planetDetail.has(id)) return;
+  _planetDetail.set(id, null);
+  api('GET', `/planets/${id}`).then((d) => _planetDetail.set(id, d)).catch(() => _planetDetail.delete(id));
+}
+function diveParams(planet) {
+  if (!planet || planet.id == null) return null;
+  prefetchPlanetDetail(planet.id);
+  const cached = _diveParamsCache.get(planet.id);
+  if (cached) return cached;                      // stable object → no per-frame allocation
+  const d = _planetDetail.get(planet.id);
+  if (!d) return null;
+  const params = { planetId: d.id, atmosphere: d.atmosphere, temperature: d.temperature,
+    grass: d.grass || 0, plants: d.plants || 0, trees: d.trees || 0,
+    hue: d.hue ?? null, hue2: d.hue2 ?? null, hue3: d.hue3 ?? null };
+  _diveParamsCache.set(planet.id, params);
+  return params;
+}
+
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
 function handlePick(sx, sy) {
   if (!scene) return;
+  // While onboarding is incomplete the map is in guided mode: the camera is locked (taps still pass
+  // through, see controls) and only the current target planet is selectable — taps elsewhere are
+  // ignored so the flow stays on rails.
+  if (!onboardingIsComplete()) {
+    const onbId = mapOnboardingNodeId();
+    if (onbId == null) return;
+    const ni = scene.nodeIndex.find((n) => n && n.id === onbId);
+    if (!ni) return;
+    const p = scene.projectWorld(ni.x, ni.y);
+    const rr = mapPickRadii().planetPick;
+    if ((p.x - sx) ** 2 + (p.y - sy) ** 2 <= rr * rr) { selectWorld(ni.ref); scene.redraw(); }
+    return;
+  }
   const r = mapPickRadii();
   let ship = null, sd = r.shipPick ** 2;
   for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < sd) { sd = d; ship = h; } }
@@ -104,6 +142,23 @@ function handlePick(sx, sy) {
   else if (node) selectWorld(node.ref);
   else selectWorld(null);
   scene.redraw();
+}
+
+// Double-tap on (or near) the currently selected planet animates an eased zoom into it, up to the
+// dive scale — so a double-tap "enters" the planet, GMaps-style. Returns true to suppress the
+// controller's default double-tap zoom-in step. Anywhere else, double-tap just zooms in.
+function handleDoubleTap(sx, sy) {
+  if (!scene) return false;
+  const sel = _map.selected;
+  if (!sel || sel.__shipKind) return false;
+  const nodeId = sel.node_id ?? sel.id;
+  const ni = scene.nodeIndex.find((n) => n && n.id === nodeId);
+  if (!ni) return false;
+  const p = scene.projectWorld(ni.x, ni.y);
+  const r = mapPickRadii().planetPick * 1.6;
+  if ((p.x - sx) ** 2 + (p.y - sy) ** 2 > r * r) return false;
+  scene.diveToSelected();
+  return true;
 }
 
 // Dive hook — Phase A just records intent; Phase B turns this into the camera dive into the planet.
@@ -136,12 +191,17 @@ export function ensureEngine() {
     scene = createGalaxyScene({
       inputEl: el,
       getRect: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }),
+      viewInset: () => _hudInset,
+      diveParams,
       getState,
       playerColor, gaiaColor: GAIA_COLOR, now: serverNowEpoch,
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },
-      onPick: handlePick, onDive: handleDive,
+      // The pulsing 3D onboarding marker (galaxy-scene overlay) tracks this node while a guided map
+      // beat is active; null hides it. Tap is handled by handlePick (gated above to this node).
+      onboardingTarget: () => (onboardingIsComplete() ? null : mapOnboardingNodeId()),
+      onPick: handlePick, onDive: handleDive, onDoubleTap: handleDoubleTap,
     });
     scene.redraw();
     const saved = onboardingIsComplete() ? S.mapCamera3 : null;
@@ -219,8 +279,14 @@ export function worldMode() { return _mode; }
 
 // ── HUD-facing API ───────────────────────────────────────────────────────────
 export function onFrame(cb) { _frameCbs.add(cb); return () => _frameCbs.delete(cb); }
+// HUD reports how many bottom px its panel covers, so recenter/select framing lands the target in the
+// visible area above the panel (galaxy-scene's setView shifts the camera by this inset).
+export function setHudInset(px) { _hudInset = px || 0; }
 export function projectWorld(x, y) { return scene ? scene.projectWorld(x, y) : { x: 0, y: 0 }; }
-export function setView(x, y, z) { if (scene) scene.setView(x, y, z); }
+export function setView(x, y, z, animate) { if (scene) scene.setView(x, y, z, animate ? { animate: true } : undefined); }
+// Centre a world point in the visible area (above the HUD panel) at the CURRENT zoom — just a pan, no
+// zoom change, so there's no dramatic zoom-out/in. Used when a planet is selected.
+export function centerWorld(x, y, animate) { if (scene) scene.setView(x, y, scene.getScale(), animate ? { animate: true } : undefined); }
 export function redraw() { if (scene) scene.redraw(); }
 export function setInteractive(on) { if (scene) scene.setInteractive(on); }
 export function hasScene() { return !!scene; }

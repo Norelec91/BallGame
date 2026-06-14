@@ -90,6 +90,12 @@ def planet_all_balls(db, planet) -> int:
     )
 
 
+def planet_total_units(db, planet) -> int:
+    """Total units of EVERYTHING in the planet deposit (balls + modules + items) — the deposit fill that
+    the capacity governs. Equipped modules live on ships (equipped_ship_id), so they are not counted."""
+    return sum(r.quantity for r in db.query(Item).filter(Item.planet_id == planet.id).all())
+
+
 def adjust_planet_balls(db, planet, delta: int):
     color = getattr(planet, "ball_color", None) or "red"
     adjust_planet_item(db, planet, find_or_create_balls_item(db, color), delta)
@@ -98,11 +104,72 @@ def adjust_planet_balls(db, planet, delta: int):
 def store_balls_to_planet(db, planet, amount: int, capacity: int) -> int:
     if capacity <= 0 or amount <= 0:
         return 0
-    current = planet_balls(db, planet)
+    # Capacity governs the WHOLE deposit (balls + modules + items), so production stops when the total
+    # deposit is full, not just when the native-ball stack is.
+    current = planet_total_units(db, planet)
     stored = min(amount, max(0, capacity - current))
     if stored > 0:
         adjust_planet_balls(db, planet, stored)
     return stored
+
+
+def clamp_planet_deposit_to_capacity(db, planet, capacity: int) -> int:
+    """Drop deposit contents above `capacity`, returning how many units were removed.
+
+    Called when a planet's capacity shrinks (terraforming that lowers stability): the deposit overflows
+    and the excess is lost. The whole deposit counts toward the cap, but the overflow is taken from balls
+    first (proportionally across colours) so valuable modules/items survive when balls alone can absorb
+    it; only if balls aren't enough are the remaining items removed too.
+    """
+    capacity = max(0, capacity)
+    excess = planet_total_units(db, planet) - capacity
+    if excess <= 0:
+        return 0
+    removed = 0
+
+    # 1) Balls first, proportionally across colours (+ a cleanup pass for the rounding remainder).
+    ball_stacks = []
+    ball_total = 0
+    for color in BALL_COLORS:
+        item = find_or_create_balls_item(db, color)
+        qty = planet_item_qty(db, planet, item)
+        if qty > 0:
+            ball_stacks.append([item, qty])
+            ball_total += qty
+    take_balls = min(excess, ball_total)
+    if take_balls > 0:
+        for stack in ball_stacks:
+            item, qty = stack
+            t = min(qty, take_balls * qty // ball_total)
+            if t > 0:
+                adjust_planet_item(db, planet, item, -t)
+                stack[1] -= t
+                removed += t
+        for stack in sorted(ball_stacks, key=lambda s: s[1], reverse=True):
+            if removed >= take_balls:
+                break
+            item, qty = stack
+            t = min(qty, take_balls - removed)
+            if t > 0:
+                adjust_planet_item(db, planet, item, -t)
+                stack[1] -= t
+                removed += t
+
+    # 2) Still over (modules/items alone exceed the cap — rare): remove the rest, by catalog.
+    if removed < excess:
+        ball_ids = {find_or_create_balls_item(db, c).id for c in BALL_COLORS}
+        rows = db.query(Item).filter(Item.planet_id == planet.id).order_by(Item.id).all()
+        for row in rows:
+            if removed >= excess:
+                break
+            if row.catalog_id in ball_ids:
+                continue
+            catalog = db.get(ItemCatalog, row.catalog_id)
+            t = min(row.quantity, excess - removed)
+            if catalog is not None and t > 0:
+                adjust_planet_item(db, planet, catalog, -t)
+                removed += t
+    return removed
 
 
 def pay_planet_balls(db, planet, cost: int) -> bool:

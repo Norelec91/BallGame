@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v107';
+const CACHE = 'ballgame-v175';
 
 const STATIC = [
   '/',
@@ -9,6 +9,7 @@ const STATIC = [
   // (webapp/stage/) is precached as separate modules.
   '/stage/galaxy-controls.js',
   '/stage/galaxy-scene.js',
+  '/stage/map-declutter.js',
   '/stage/webgl-stage.js',
   '/stage/planet-viewer.js',
   '/svelte-dist/ballgame-svelte.js',

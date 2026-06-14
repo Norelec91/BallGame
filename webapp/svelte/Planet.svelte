@@ -341,6 +341,9 @@
       if (S.currentPlanet) Object.assign(S.currentPlanet, fresh);
       if (S.ship?.id) await loadShip();
       p = p; gateTick++;
+      // Capacity may have dropped → the server clamped the deposit; refresh items and re-anchor the ball
+      // timer so the projection uses the new cap (otherwise it keeps growing toward the old capacity).
+      if (isOwner) seedBallTimer(p, await refreshDeposit());
       const nextLevel = Number(fresh.level ?? calcLevel(fresh.atmosphere, fresh.temperature) ?? 0);
       if (nextLevel > prevLevel) sensory('level', nextLevel - prevLevel);
       updatePlanet({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
@@ -427,7 +430,7 @@
     if (data.balls !== undefined) { startBallTimer(p, data.balls + (S.planetNonNativeBalls || 0)); p = p; return; }
     p = p; gateTick++;
     updatePlanet({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
-    refreshDeposit().catch(() => {});
+    refreshDeposit().then((items) => { if (isOwner) seedBallTimer(p, items); }).catch(() => {});
     refreshMissionObjective().catch(() => {});
   });
   const offShip = onSSEEvent('ship', () => { if (p) gateTick++; });

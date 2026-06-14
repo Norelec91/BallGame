@@ -22,6 +22,9 @@ build/
 
 # Pre-migration database backups (pg_dump snapshots)
 backups/
+
+# Generated per-planet terrain height maps (server-side cache)
+cache/heightmaps/
 review_artifacts/pdf_pages/
 review_artifacts/*.err
 review_artifacts/*.out

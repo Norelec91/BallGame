@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from api.services.concurrency import lock_planet
 from game.economy import ball_capacity, ball_production_rate
-from repositories.inventory import planet_balls, store_balls_to_planet
+from repositories.inventory import planet_balls, planet_total_units, store_balls_to_planet
 
 
 @dataclass
@@ -40,20 +40,23 @@ def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResul
     if gained <= 0:
         return PlanetMiningResult(current_balls, current_balls, 0, False)
 
+    # Capacity counts the WHOLE deposit (balls + modules + items), so production stops when the total
+    # deposit is full — not just the native-ball stack.
     cap = ball_capacity(planet.stability)
-    storable = max(0, cap - current_balls)
+    current_units = planet_total_units(db, planet)
+    storable = max(0, cap - current_units)
     if storable == 0:
         planet.last_mine_check = now
         return PlanetMiningResult(current_balls, current_balls, 0, False)
 
     gained = min(gained, storable)
-    was_full = current_balls >= cap
-    store_balls_to_planet(db, planet, gained, cap)
+    was_full = current_units >= cap
+    stored = store_balls_to_planet(db, planet, gained, cap)
     new_balls = planet_balls(db, planet)
     planet.last_mine_check += int(gained / rate)
     return PlanetMiningResult(
         old_balls=current_balls,
         new_balls=new_balls,
-        gained=gained,
-        became_full=(not was_full and new_balls >= cap),
+        gained=stored,
+        became_full=(not was_full and current_units + stored >= cap),
     )

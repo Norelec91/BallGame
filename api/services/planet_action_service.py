@@ -26,6 +26,7 @@ from game.constants import (
     TERRAFORM_ENERGY_COST,
 )
 from game.economy import (
+    ball_capacity,
     effective_attack,
     effective_cloaking,
     effective_defense,
@@ -49,6 +50,7 @@ from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
+    clamp_planet_deposit_to_capacity,
     pay_ship_balls,
     planet_item_qty,
     relocate_instances,
@@ -197,6 +199,10 @@ def terraform(
     if result["steps_done"] == 0:
         limit = 100 if increase else 0
         raise HTTPException(status_code=400, detail=f"Already at limit {limit}")
+
+    # Terraforming that lowers stability shrinks the deposit's capacity; the whole overflow is lost.
+    if result["stability_dropped"]:
+        clamp_planet_deposit_to_capacity(db, planet, ball_capacity(planet.stability))
 
     if planet.owner_id is not None and planet.owner_id != ship.owner_id:
         if result["new_level"] != result["old_level"] or result["stability_dropped"]:

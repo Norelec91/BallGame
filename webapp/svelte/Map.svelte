@@ -1,10 +1,10 @@
 <script>
   // Galaxy map screen — the declarative Svelte port of app-map.js. All the DOM (selection panel,
-  // sensors, DM, overlays) is reactive markup; the only imperative part is the three.js scene + its rAF
-  // loop (the exempted "three.js part"), kept in onMount/onDestroy. The per-frame overlay positions are
-  // computed from scene.projectWorld() and written to reactive vars, so even those render via style/class
-  // bindings (no .style/.classList writes). Map logic (data load, moveShipTo, pick math) is reused from
-  // lib/map-logic.js. Being a bundled component, it imports the engine directly — no __ENGINE bridge.
+  // sensors, DM, ETA/recenter chrome) is reactive markup; the galaxy itself — nodes, ships, route,
+  // labels, selection ring and the onboarding target marker — is all drawn in the persistent three.js
+  // engine behind this HUD. The per-frame hooks here only drive a few reactive HUD vars (ETA text,
+  // recenter button, onboarding focus class). Map logic (data load, moveShipTo, pick math) is reused
+  // from lib/map-logic.js. Being a bundled component, it imports the engine directly — no __ENGINE bridge.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
     S, RT, api, eta, ownerLabel, ownerName, navigate, loadShip, shipAtNode, shipEtaSecs,
@@ -21,8 +21,8 @@
   // component is the map HUD — it reads the live selection from S.worldSelection and plugs its per-frame
   // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
   import {
-    ensureEngine, selectWorld, onFrame, projectWorld, setView as engineSetView,
-    setDiveHandler, hasScene,
+    ensureEngine, selectWorld, onFrame, setView as engineSetView,
+    setDiveHandler, hasScene, setHudInset, centerWorld,
   } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
@@ -38,6 +38,27 @@
   let loadError = '';
   const worldSelection = sStore('worldSelection');
   $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
+
+  // On selecting a planet/node, centre it in the visible area ABOVE the panel — but at the CURRENT zoom
+  // (just a pan, no dramatic zoom-out/in). Runs after the panel has grown so the HUD inset is current.
+  let _lastFramedSel = null;
+  $: frameSelection(selected);
+  function frameSelection(sel) {
+    if (!onboardingIsComplete() || !hasScene() || !sel || sel.__shipKind) { _lastFramedSel = null; return; }
+    const nodeId = sel.node_id ?? sel.id;
+    if (nodeId === _lastFramedSel) return;
+    _lastFramedSel = nodeId;
+    const c = _map.nodeCoords[nodeId];
+    if (!c) return;
+    // Use the panel's CONTENT height (scrollHeight) for the inset: it's the final height immediately,
+    // unaffected by the max-height open transition — so we centre right away, no wait. Clamp to the
+    // panel's max coverage (~0.4 vh) in case content is very tall.
+    tick().then(() => {
+      if (sel !== selected) return;   // selection changed during the microtask
+      setHudInset(panelEl ? Math.min(panelEl.scrollHeight, window.innerHeight * 0.4) : 0);
+      centerWorld(c.x, c.y, true);
+    });
+  }
   let sensorOpen = false;
   let sensors = [];                    // [{ ship }]
   let sensorTargetId = null;
@@ -45,7 +66,6 @@
   let dmText = '';
   let dmHistoryEl;
   let etaText = '';
-  let marker = { hidden: true, x: 0, y: 0, label: '', focus: false };
   let moveBtnFocus = false;
   let recenter = { hidden: true, bottom: 12 };
   let panelDy = 0, panelSwiping = false;
@@ -152,19 +172,15 @@
   // ── recenter / swipe ──
   function recenterOnShip() {
     const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
-    if (n && hasScene()) engineSetView(n.x, n.y, 8);
+    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 8, true); }
     else showTopAlert('info', 'No ship to center on.');
   }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
   function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
   function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) selectWorld(null); panelDy = 0; }
 
-  // ── dive intent (the pick math lives in the engine; here we react to the camera reaching a planet) ──
-  let _dived = false;
-  function handleDive(planet, progress) {
-    if (planet && progress >= 0.999 && !_dived) { _dived = true; navigate('planet', { planet }); }
-    else if (progress < 0.5) _dived = false;
-  }
+  // Zooming into a planet shows the in-map 3D globe (galaxy-scene.updateDiveGlobe) but does NOT open the
+  // planet screen — that's reached from the selection-panel buttons ("Manage planet" / "Planet detail").
 
   // ── per-frame overlay updates (computed from the 3D camera; written to reactive vars) ──
   function updateEta() {
@@ -184,17 +200,15 @@
     const selNode = _map.selected ? Number(_map.selected.node_id ?? _map.selected.id) : null;
     const traveling = nodeId && Number(S.ship?.destination_node_id) === nodeId && shipVisuallyTraveling(S.ship);
     const c = nodeId ? _map.nodeCoords[nodeId] : null;
+    // The target marker itself is now drawn in three.js (galaxy-scene overlay); here we only drive the
+    // onboarding focus-mode body class and the "Move here" button glow.
     const eligible = !!(planet && hasScene() && c && selNode !== nodeId && !traveling);
     const showMove = !!(targetNodeId && planet && !eligible && selNode === nodeId);
-    const markerFocus = !!(targetNodeId && planet && eligible);
-    let next = { hidden: true, x: 0, y: 0, label: '', focus: false };
-    if (eligible) { const p = projectWorld(c.x, c.y); next = { hidden: false, x: p.x, y: p.y, label: `Select ${planet.name}`, focus: markerFocus }; }
-    if (next.hidden !== marker.hidden || next.x !== marker.x || next.y !== marker.y || next.focus !== marker.focus || next.label !== marker.label) marker = next;
     if (moveBtnFocus !== showMove) moveBtnFocus = showMove;
     // Global onboarding focus-mode flag (the body class the dim/lock CSS keys off); only the map owns it
     // on a targeted map beat — non-map beats are left to svelte/actions/onboarding.js.
     if (targetNodeId) {
-      const on = markerFocus || showMove;
+      const on = eligible || showMove;
       document.body.classList.toggle('onboarding-focus-active', on);
       if (on) document.body.dataset.onboardingFocus = 'map'; else delete document.body.dataset.onboardingFocus;
     }
@@ -217,7 +231,6 @@
     catch (e) { loadError = errorMessage(e, 'Unable to load map.'); return; }
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
-    setDiveHandler(handleDive);
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateMarker(); });
     offHandlers = [
       onSSEEvent('planet', (data) => { if (data.node_id !== undefined) { _map.nodeOwnerMap[data.node_id] = data.owner_id ?? null; _map.dirty = true; } }),
@@ -245,11 +258,6 @@
   <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
-    <button id="map-onboarding-target" class="map-onboarding-target" class:onboarding-focus-target={marker.focus}
-      type="button" hidden={marker.hidden} style="left:{marker.x}px;top:{marker.y}px"
-      aria-label={marker.label} title={marker.label}
-      on:click|preventDefault|stopPropagation={() => mapOnboardingPlanet() && selectWorld(mapOnboardingPlanet())}></button>
-
     {#if etaText}
       <div id="map-eta-overlay" class="map-eta-overlay">
         <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>

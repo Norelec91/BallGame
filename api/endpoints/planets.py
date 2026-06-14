@@ -1,5 +1,5 @@
 """Planet endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from typing import Optional
 
 from api.database import get_db
@@ -27,12 +27,26 @@ from api.services.planet_service import (
     planet_detected_ships,
 )
 from api.services.mining_service import apply_planet_mining
+from api.services.heightmap_service import get_heightmap_png
 from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
 from game.graph import neighbors
 from sqlalchemy.orm import Session
 from models import Item, Ship
 
 router = APIRouter(prefix="/planets", tags=["planets"])
+
+
+# Per-planet terrain height map (equirectangular PNG, 16-bit height packed into R/G). Unauthenticated so
+# the webapp's THREE.TextureLoader can fetch it directly; it's a pure procedural function of the id (no DB,
+# nothing sensitive) and is heavily cacheable. The 3D globe displaces itself from this map.
+@router.get("/{planet_id}/heightmap.png")
+def planet_heightmap(planet_id: int):
+    data = get_heightmap_png(planet_id)
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.get("/", response_model=PlanetListResponse)

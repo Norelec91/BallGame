@@ -22,6 +22,8 @@
 
 import * as THREE from 'three';
 import { createGalaxyControls } from './galaxy-controls.js';
+import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
+import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
 import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage } from './webgl-stage.js';
 
 // Scale tiers for zoom-gating. getScale() returns zoom / fitZoom, where "1.0 == whole-galaxy fit",
@@ -33,8 +35,13 @@ const ORBIT_RADIUS_PX = 11;      // ship orbit offset from a node centre (px)
 const SHIP_HIT_PX = 22;          // tap radius for ship markers (px)
 const NAME_SCALE = 6;            // show ALL names at/after this scale (old MAP_NAME_MIN_SCALE)
 const OWNED_SCALE = 1.3;         // show owned/capital/ship-here planet names at/after this scale
-const DIVE_START = 18;           // selected-planet scale where the 3D dive starts fading in
-const DIVE_FULL = 42;            // scale where the planet view is fully shown
+const DIVE_START = 10;           // scale where the billboard starts cross-fading into the 3D globe
+const DIVE_FULL = 52;            // scale where the globe is fully grown (wide band = gradual, no jump)
+const MIN_OUT_SCALE = 0.7;       // furthest zoom-out: camera.zoom floor = fitZoom * this (1.0 == fit)
+const DIVE_FADE = 0.7;           // dive progress over which the globe cross-fades in (fully opaque by 0.7)
+const DIVE_MAX_FRAC = 0.45;      // globe's max on-map size as a fraction of min(viewport W,H)
+const DIVE_WARM = DIVE_START * 0.8;   // pre-fetch + pre-build the globe below this scale (before it shows)
+const DIVE_MAX_GLOBES = 6;       // cap concurrent in-map globes (nearest the centre) — low-end perf guard
 
 function createGalaxyScene(deps) {
   const playerColor = deps.playerColor;
@@ -54,7 +61,6 @@ function createGalaxyScene(deps) {
   const camera = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -1000, 1000);
   camera.position.z = 10;
   let fitZoom = 1;
-  let _diveProgress = 0, _divePlanet = null;   // galaxy → planet "dive" state (host renders the planet)
 
   // Soft round dot texture (antialiased disc) — gives the spike's softer dots vs a hard shader cutoff.
   const dotTex = (() => {
@@ -63,33 +69,86 @@ function createGalaxyScene(deps) {
     const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   })();
 
-  // HTML overlay label layer: pooled absolutely-positioned divs over the
-  // canvas, repositioned each frame via projectWorld for culled + zoom-gated nodes/ships/clusters.
-  const labelLayer = deps.labelContainer || document.createElement('div');
-  if (!deps.labelContainer) {
-    // id so the app's CSS can hide this persistent overlay off the map (style.css: only shown while
-    // body.world-interactive). Otherwise the last-drawn labels linger over non-map screens.
-    labelLayer.id = 'galaxy-labels';
-    labelLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:3;';
-    (inputEl.parentElement || document.body).appendChild(labelLayer);
+  // Overlay scene: labels (text sprites), the selection ring and the onboarding marker render here in a
+  // pass AFTER the dive globes (all depthTest:false), so they sit on top of the globes. Being inside the
+  // WebGL canvas they also sit behind the opaque DOM HUD panels naturally — no z-index juggling.
+  const overlayScene = new THREE.Scene();
+  const FADE_RATE = 13;            // opacity easing speed (per second)
+
+  // Text → CanvasTexture cache: drawn once per text+style at DPR (crisp), reused every frame.
+  const _texCache = new Map();
+  function roundRectPath(g, x, y, w, h, r) {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
-  const _ownsLabelLayer = !deps.labelContainer;
-  const labelPool = [];
+  function textTexture(text, color, weight, fontPx, badge) {
+    const key = `${badge ? 'b' : 't'}|${fontPx}|${weight}|${color}|${text}`;
+    let e = _texCache.get(key);
+    if (e) return e;
+    const font = `${weight === 'bold' ? '700 ' : ''}${fontPx}px Consolas,"Lucida Console",Monaco,monospace`;
+    const meas = document.createElement('canvas').getContext('2d');
+    meas.font = font;
+    const tw = Math.ceil(meas.measureText(text).width);
+    const padX = badge ? 6 : 2, padY = badge ? 3 : 2;
+    const w = tw + padX * 2, h = Math.ceil(fontPx * 1.3) + padY * 2;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.ceil(w * DPR)); cv.height = Math.max(1, Math.ceil(h * DPR));
+    const g = cv.getContext('2d');
+    g.scale(DPR, DPR);
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (badge) {
+      roundRectPath(g, 0.75, 0.75, w - 1.5, h - 1.5, 4);
+      g.fillStyle = 'rgba(3,8,10,.92)'; g.fill();
+      g.lineWidth = 1; g.strokeStyle = 'rgba(0,180,216,.72)'; g.stroke();
+    }
+    g.fillStyle = color; g.fillText(text, w / 2, h / 2);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+    e = { tex, w, h };
+    _texCache.set(key, e);
+    return e;
+  }
+
+  // Keyed label sprite pool (key = stable entity id) so each keeps its own eased opacity across frames;
+  // the declutter pass (map-declutter.js) decides which survive collisions, the rest fade out.
+  const labels = new Map();        // key -> { spr, op }
+  function labelSprite(key) {
+    let s = labels.get(key);
+    if (!s) {
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false }));
+      spr.renderOrder = 40; spr.visible = false;
+      overlayScene.add(spr);
+      s = { spr, op: 0 };
+      labels.set(key, s);
+    }
+    return s;
+  }
 
   // ── geometry holders ────────────────────────────────────────────────────────
   let nodePoints = null;           // Points: planets + other nodes
   let nodeIndex = [];              // parallel to point order: {id, x, y, kind, ownerId, selectable}
   let edgesOwned = null, edgesFaint = null;   // two LineSegments
   let pathLine = null;             // selected ship/route path
-  const selRing = makeRing(0x00b4d8);         // selection ring (recoloured per use)
-  selRing.visible = false;
-  scene.add(selRing);
+  const selRing = makeCircle(0x00b4d8);        // planet selection ring (outline, scaled to the planet)
+  selRing.visible = false; overlayScene.add(selRing);
+  const onbRing = makeCircle(0xd69a2d);        // onboarding target marker (pulsing outline)
+  onbRing.visible = false; overlayScene.add(onbRing);
 
   function makeRing(color) {
     const g = new THREE.RingGeometry(0.82, 1.0, 32);
     const m = new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthTest: false });
     const mesh = new THREE.Mesh(g, m);
     mesh.renderOrder = 10;
+    return mesh;
+  }
+
+  // Unit-circle outline (radius 1), scaled per frame to a world radius — a thin 1px ring at any size.
+  function makeCircle(color) {
+    const N = 48, pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2; pos[i * 3] = Math.cos(a); pos[i * 3 + 1] = Math.sin(a); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mesh = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, transparent: true, depthTest: false }));
+    mesh.renderOrder = 32;
     return mesh;
   }
 
@@ -163,7 +222,7 @@ function createGalaxyScene(deps) {
     const now = deps.now ? deps.now() : Date.now() / 1000;
     const phase = Date.now() / 1200;                 // shared orbit phase
     const ownHex = deps.ownColor ? deps.ownColor() : '#00b4d8';
-    const clusterMin = deps.clusterMin || 4;
+    const clusterMin = clusterMinForScale(getScale(), deps.clusterMin || 4);   // dissolves as you zoom in
     const radius = ORBIT_RADIUS_PX / camera.zoom;
     shipHits = []; clusterHits = [];
     shipNodeIds.clear();
@@ -254,72 +313,77 @@ function createGalaxyScene(deps) {
     shipSelRing.visible = true;
   }
 
-  // ── HTML overlay labels (names + cluster counts), zoom-gated like the old map ─
-  function labelAt(i) {
-    if (!labelPool[i]) {
-      const d = document.createElement('div');
-      d.style.cssText = 'position:absolute;white-space:nowrap;pointer-events:none;font-family:Consolas,"Lucida Console",Monaco,monospace;line-height:1;';
-      labelLayer.appendChild(d);
-      labelPool[i] = d;
-    }
-    return labelPool[i];
-  }
+  // ── three.js text-sprite labels: importance priority + collision declutter + eased fades ─────
+  // Build candidates (priority + zoom-ramp opacity + measured text size), declutter by collision in
+  // screen space, then drive a pooled Sprite per label — positioned in world, scaled to screen-constant
+  // px, opacity eased. Rendered in the overlay pass (after globes) so labels sit on top.
+  function updateLabels(dt) {
+    const st = deps.getState();
+    const cands = [];
+    if (st) {
+      const scale = getScale();
+      const selId = selectedNodeId(st.selected);
 
-  function emitLabel(i, text, x, y, color, weight, fontPx, badge) {
-    const d = labelAt(i);
-    d.textContent = text;
-    d.style.color = color;
-    d.style.fontWeight = weight || 'normal';
-    d.style.fontSize = fontPx + 'px';
-    d.style.left = x + 'px';
-    d.style.top = y + 'px';
-    d.style.transform = badge ? 'translate(-50%,-50%)' : 'translate(-50%,0)';
-    d.style.background = badge ? 'rgba(3,8,10,.92)' : 'transparent';
-    d.style.border = badge ? '1px solid rgba(0,180,216,.72)' : '0';
-    d.style.padding = badge ? '1px 5px' : '0';
-    d.style.borderRadius = badge ? '4px' : '0';
-    d.style.display = '';
-    return i + 1;
-  }
+      for (const ni of nodeIndex) {
+        if (!ni) continue;
+        const selected = ni.id === selId;
+        let zo, priority;
+        if (selected) { zo = 1; priority = 1000; }
+        else {
+          const cap = ni.kind === 'planet' && ni.ref.is_capital;
+          const owned = ni.kind === 'planet' && ni.ownerId > 0;
+          const shipHere = ni.kind === 'planet' && shipNodeIds.has(ni.id);
+          zo = rampUp(scale, (cap || owned || shipHere) ? OWNED_SCALE : NAME_SCALE);
+          priority = cap ? 800 : owned ? 600 : shipHere ? 500 : ni.kind === 'planet' ? 300 : 100;
+        }
+        if (zo <= 0) continue;
+        const p = projectWorld(ni.x, ni.y);
+        if (p.x < -120 || p.y < -60 || p.x > W + 120 || p.y > H + 60) continue;   // viewport cull
+        const text = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : `#${ni.id}`);
+        const t = textTexture(text, selected ? '#d0eaf8' : '#7aaabb', selected ? 'bold' : '', selected ? 10 : 9, false);
+        cands.push({ key: 'n' + ni.id, t, wx: ni.x, wy: ni.y, gap: 7, badge: false, priority, zo, cx: p.x, cy: p.y + 7 });
+      }
 
-  function updateLabels() {
-    const st = deps.getState(); if (!st) { hideLabelsFrom(0); return; }
-    const scale = getScale();
-    const selId = selectedNodeId(st.selected);
-    const showAll = scale >= NAME_SCALE;
-    let li = 0;
+      for (const h of shipHits) {
+        const m = h.ship; if (!m || !m.name) continue;
+        const own = h.kind === 'own';
+        const human = own || !(m.owner_id != null && m.owner_id < 0);
+        const zo = own ? 1 : rampUp(scale, human ? OWNED_SCALE : NAME_SCALE);
+        if (zo <= 0) continue;
+        const color = own ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
+          : (m.tier === 'intel' && m.owner_id != null ? playerColor(m.owner_id) : '#7aaabb');
+        const t = textTexture(m.name, color, '', 9, false);
+        cands.push({ key: 's' + m.id, t, wx: h.wx, wy: h.wy, gap: 11, badge: false, priority: own ? 700 : 400, zo, cx: h.x, cy: h.y + 11 });
+      }
 
-    // Node names: selected always; everything at NAME_SCALE; owned/capital/ship-here planets at OWNED_SCALE.
-    for (const ni of nodeIndex) {
-      if (!ni) continue;
-      const selected = ni.id === selId;
-      let show = selected || showAll;
-      if (!show && ni.kind === 'planet' && scale >= OWNED_SCALE)
-        show = ni.ownerId > 0 || ni.ref.is_capital || shipNodeIds.has(ni.id);
-      if (!show) continue;
-      const p = projectWorld(ni.x, ni.y);
-      if (p.x < -60 || p.y < -20 || p.x > W + 60 || p.y > H + 30) continue;   // viewport cull
-      const name = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : `#${ni.id}`);
-      li = emitLabel(li, name, p.x, p.y + 7, selected ? '#d0eaf8' : '#7aaabb', selected ? 'bold' : '', selected ? 10 : 9);
-    }
-
-    // Ship names: own + human-owned always; NPC (negative owner) only at NAME_SCALE.
-    for (const h of shipHits) {
-      const m = h.ship; if (!m || !m.name) continue;
-      const human = h.kind === 'own' || !(m.owner_id != null && m.owner_id < 0);
-      if (!human && !showAll) continue;
-      const color = h.kind === 'own' ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
-        : (m.tier === 'intel' && m.owner_id != null ? playerColor(m.owner_id) : '#7aaabb');
-      li = emitLabel(li, m.name, h.x, h.y + 11, color, '', 9);
+      for (const c of clusterHits) {
+        const t = textTexture(`🚀×${c.ships.length}`, '#d0eaf8', 'bold', 10, true);
+        cands.push({ key: 'c' + c.node_id, t, wx: c.wx, wy: c.wy, gap: 0, badge: true, priority: 900, zo: 1, cx: c.x, cy: c.y });
+      }
     }
 
-    // Cluster "🚀×N" badges.
-    for (const c of clusterHits) li = emitLabel(li, `🚀×${c.ships.length}`, c.x, c.y, '#d0eaf8', 'bold', 10, true);
-
-    hideLabelsFrom(li);
+    const boxes = cands.map(c => ({ id: c.key, left: c.cx - c.t.w / 2, top: c.badge ? c.cy - c.t.h / 2 : c.cy, w: c.t.w, h: c.t.h, priority: c.priority }));
+    const shown = layoutLabels(boxes, { padding: 2 });
+    const seen = new Set();
+    const z = camera.zoom;
+    for (const c of cands) {
+      seen.add(c.key);
+      const s = labelSprite(c.key);
+      if (s.spr.material.map !== c.t.tex) { s.spr.material.map = c.t.tex; s.spr.material.needsUpdate = true; }
+      const cyW = c.badge ? c.wy : c.wy - (c.gap + c.t.h / 2) / z;   // place below the node, screen-anchored
+      s.spr.position.set(c.wx, cyW, 1);
+      s.spr.scale.set(c.t.w / z, c.t.h / z, 1);                       // screen-constant px size
+      s.op = opacityToward(s.op, shown.has(c.key) ? c.zo : 0, dt, FADE_RATE);
+      s.spr.material.opacity = s.op;
+      s.spr.visible = s.op > 0.01;
+    }
+    for (const [key, s] of labels) {                                 // fade out labels gone this frame
+      if (seen.has(key)) continue;
+      s.op = opacityToward(s.op, 0, dt, FADE_RATE);
+      s.spr.material.opacity = s.op;
+      s.spr.visible = s.op > 0.01;
+    }
   }
-
-  function hideLabelsFrom(i) { for (let k = i; k < labelPool.length; k++) labelPool[k].style.display = 'none'; }
 
   // ── build / rebuild the static graph from state ──────────────────────────────
   function redraw() {
@@ -328,7 +392,6 @@ function createGalaxyScene(deps) {
     buildNodes(st);
     buildEdges(st);
     buildPath(st);
-    updateSelection(st);
   }
 
   function buildNodes(st) {
@@ -417,27 +480,40 @@ function createGalaxyScene(deps) {
     scene.add(pathLine);
   }
 
-  function updateSelection(st) {
-    const selId = selectedNodeId(st.selected);
-    const hit = selId != null ? nodeIndex.find(n => n && n.id === selId) : null;
-    if (!hit) { selRing.visible = false; return; }
-    selRing.position.set(hit.x, hit.y, 1);
-    const routeHex = deps.routeColor ? deps.routeColor() : '#00b4d8';
-    selRing.material.color.set(routeHex);
+  // Selection ring (3D outline in the overlay scene): scaled to the planet's current on-screen diameter
+  // (dot when far → dive-globe size), so it follows the planet and stays on top of the globe.
+  function updateSelRing() {
+    const st = deps.getState();
+    const selId = selectedNodeId(st && st.selected);
+    const ni = selId != null ? nodeIndex.find((n) => n && n.id === selId) : null;
+    if (!ni) { selRing.visible = false; return; }
+    const p = clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START));
+    const dia = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3) + 8;
+    const r = (dia / 2) / camera.zoom;   // world radius (unit circle scaled)
+    selRing.position.set(ni.x, ni.y, 1);
+    selRing.scale.set(r, r, 1);
+    selRing.material.color.set(deps.routeColor ? deps.routeColor() : '#00b4d8');
     selRing.visible = true;
-    sizeSelRing();
+  }
+
+  // Onboarding target marker (3D pulsing outline) at the guided planet, shown when the host reports a
+  // map onboarding beat (deps.onboardingTarget). The tap is handled by the engine's pick.
+  function updateOnbMarker() {
+    const id = deps.onboardingTarget ? deps.onboardingTarget() : null;
+    const ni = id != null ? nodeIndex.find((n) => n && n.id === id) : null;
+    if (!ni) { onbRing.visible = false; return; }
+    const t = deps.now ? deps.now() : Date.now() / 1000;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const r = ((NODE_PX + 14) + pulse * 10) / camera.zoom;
+    onbRing.position.set(ni.x, ni.y, 1);
+    onbRing.scale.set(r, r, 1);
+    onbRing.material.opacity = 0.45 + 0.5 * pulse;
+    onbRing.visible = true;
   }
 
   function selectedNodeId(sel) {
     if (!sel || sel.__shipKind) return null;
     return sel.node_id ?? sel.id ?? null;
-  }
-
-  // Keep the selection ring ~11 px regardless of zoom (the Points are already pixel-constant).
-  function sizeSelRing() {
-    if (!selRing.visible) return;
-    const px = 11 / camera.zoom;
-    selRing.scale.set(px, px, 1);
   }
 
   // ── camera / projection ──────────────────────────────────────────────────────
@@ -459,50 +535,78 @@ function createGalaxyScene(deps) {
   }
 
   const controls = createGalaxyControls(camera, inputEl, {
-    minZoom: 1e-3, maxZoom: 1e4,
-    onChange: () => { sizeSelRing(); deps.onCameraChange && deps.onCameraChange(); },
+    minZoom: () => fitZoom * MIN_OUT_SCALE, maxZoom: 1e4,
+    onChange: () => { deps.onCameraChange && deps.onCameraChange(); },
     onTap: (sx, sy) => deps.onPick && deps.onPick(sx, sy),
+    onDoubleTap: (sx, sy) => (deps.onDoubleTap ? deps.onDoubleTap(sx, sy) : false),
   });
 
-  function setCamera(c) { if (!c) return; camera.position.set(c.x, c.y, 10); camera.zoom = c.zoom; camera.updateProjectionMatrix(); sizeSelRing(); }
+  function setCamera(c) { if (!c) return; camera.position.set(c.x, c.y, 10); camera.zoom = c.zoom; camera.updateProjectionMatrix(); }
   function getCamera() { return { x: camera.position.x, y: camera.position.y, zoom: camera.zoom }; }
 
-  // ── galaxy → planet "dive" ───────────────────────────────────────────────────
-  // The scene stays decoupled: it computes how far the camera has "dived" into the selected planet
-  // (0 = galaxy, 1 = planet) and emits onDive(planet, progress). The host cross-fades the 3D planet
-  // (planet-viewer.js) over the galaxy. Re-emitted only when it changes.
-  function updateDive() {
-    const st = deps.getState();
-    const sel = st && st.selected;
-    const planet = (sel && !sel.__shipKind && sel.node_id != null) ? sel : null;
-    const progress = planet ? clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START)) : 0;
-    if (progress === _diveProgress && planet === _divePlanet) return;
-    _diveProgress = progress; _divePlanet = planet;
-    if (deps.onDive) deps.onDive(progress > 0 ? planet : null, progress);
+  // ── billboard → 3D globe (in-map dive) ───────────────────────────────────────
+  // GENERAL ZOOM RULE: past DIVE_START, EVERY visible planet's flat dot cross-fades into its 3D globe
+  // (grown by zoom), fully opaque by DIVE_FADE and fully grown by DIVE_FULL. Planets just outside the
+  // viewport are preloaded (their detail fetched via deps.diveParams) so they're ready when they scroll
+  // in. One shared globe viewer is re-skinned per planet (planet-viewer.renderPlanetParamsAt) and drawn
+  // right after the galaxy in the same frame — single render loop; no atmosphere/clouds in this mode.
+  const _diveCand = [];   // reused per frame: on-screen globe candidates to rank/cap (no per-frame array alloc)
+  function updateDiveGlobes() {
+    const scale = getScale();
+    if (scale < DIVE_WARM) return;                            // not zoomed in enough for globes
+    ensurePlanetField();                                      // build the shared globe viewer once (idempotent)
+    const p = clamp01((scale - DIVE_START) / (DIVE_FULL - DIVE_START));
+    const alpha = clamp01(p / DIVE_FADE);
+    const side = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3);
+    const z = camera.zoom, px = camera.position.x, py = camera.position.y;
+    const mX = W * 0.5, mY = H * 0.5, cx = W / 2, cy = H / 2;  // preload margin + viewport centre
+    _diveCand.length = 0;
+    for (const ni of nodeIndex) {
+      if (!ni || ni.kind !== 'planet') continue;
+      const sx = (ni.x - px) * z + W / 2, sy = (py - ni.y) * z + H / 2;   // inline projectWorld (no alloc)
+      if (sx < -mX || sx > W + mX || sy < -mY || sy > H + mY) continue;   // beyond preload margin
+      const params = deps.diveParams ? deps.diveParams(ni.ref) : null;    // triggers prefetch (preload) + cached params
+      if (!params || p <= 0) continue;                          // not fetched yet, or not diving (preload only)
+      if (sx < -side || sx > W + side || sy < -side || sy > H + side) continue;   // off-screen → preloaded only
+      _diveCand.push({ sx, sy, d: (sx - cx) ** 2 + (sy - cy) ** 2, params });
+    }
+    // Render only the DIVE_MAX_GLOBES nearest the centre (the ones you're actually zooming into).
+    if (_diveCand.length > DIVE_MAX_GLOBES) { _diveCand.sort((a, b) => a.d - b.d); _diveCand.length = DIVE_MAX_GLOBES; }
+    for (const g of _diveCand) {
+      renderPlanetParamsAt({ left: g.sx - side / 2, top: g.sy - side / 2, width: side, height: side }, g.params, alpha);
+    }
   }
 
   // Centre the camera on a world point at fitZoom * scale (1 == whole-galaxy fit). Used for the
-  // app's ship/tutorial framing and camera save/restore.
-  function setView(cx, cy, scale) {
-    camera.position.set(cx, cy, 10);
-    camera.zoom = fitZoom * Math.max(1e-6, scale);
-    camera.updateProjectionMatrix();
+  // app's ship/tutorial framing and the recenter button. Pass { animate:true, dur? } to ease there.
+  function setView(cx, cy, scale, opts) {
+    const zoom = fitZoom * Math.max(1e-6, scale);
+    // Shift the target up by half the HUD bottom-inset so the point lands in the centre of the VISIBLE
+    // area above the panel, not behind it (inset px → inset/zoom world units; half to centre it).
+    const inset = deps.viewInset ? deps.viewInset() : 0;
+    const cyAdj = cy - inset / (2 * zoom);
+    if (opts && opts.animate) controls.animateTo({ x: cx, y: cyAdj, zoom }, 'frame');
+    else { camera.position.set(cx, cyAdj, 10); camera.zoom = zoom; camera.updateProjectionMatrix(); }
   }
 
   // Enable/disable gestures (the onboarding camera lock).
   function setInteractive(b) { if (b) controls.enable(); else controls.disable(); }
 
-  // Centre the camera on the selected node at fitZoom * scaleMul (used to trigger/animate the dive).
-  function focusSelected(scaleMul) {
+  // Centre the camera on the selected node at fitZoom * scaleMul. Pass { animate:true, dur? } to ease.
+  function focusSelected(scaleMul, opts) {
     const st = deps.getState();
     const selId = selectedNodeId(st && st.selected);
     const ni = selId != null ? nodeIndex.find(n => n && n.id === selId) : null;
     if (!ni) return false;
-    camera.position.set(ni.x, ni.y, 10);
-    camera.zoom = fitZoom * scaleMul;
-    camera.updateProjectionMatrix();
+    const zoom = fitZoom * scaleMul;
+    if (opts && opts.animate) controls.animateTo({ x: ni.x, y: ni.y, zoom }, 'frame');
+    else { camera.position.set(ni.x, ni.y, 10); camera.zoom = zoom; camera.updateProjectionMatrix(); }
     return true;
   }
+
+  // Animate an eased zoom into the selected planet up to the full-dive scale (triggers the dive
+  // cross-fade once getScale() crosses DIVE_FULL). Used by the double-tap-on-selected-planet gesture.
+  function diveToSelected() { return focusSelected(DIVE_FULL, { animate: true }); }
 
   // ── frame loop hook (host drives requestAnimationFrame) ──────────────────────
   function frame(dt) {
@@ -516,13 +620,17 @@ function createGalaxyScene(deps) {
     }
     controls.update(dt || 0);
     updateShips();
-    updateLabels();
-    updateDive();
-    if (!setViewportRect(r)) return;            // map area off-screen — skip this frame
+    updateLabels(dt || 0);                       // updates the overlay label sprites
+    updateSelRing();                             // updates the overlay selection ring
+    updateOnbMarker();                           // updates the overlay onboarding marker
+    if (!setViewportRect(r)) return;             // map area off-screen — skip this frame
     renderer.autoClear = false;
-    renderer.setClearColor(0x000000, 0);        // galaxy stays transparent (the planet view sets it opaque)
-    renderer.clear(true, true, true);           // clear just this scissor box
-    renderer.render(scene, camera);
+    renderer.setClearColor(0x000000, 0);         // galaxy stays transparent (the planet view sets it opaque)
+    renderer.clear(true, true, true);            // clear just this scissor box
+    renderer.render(scene, camera);              // graph (nodes / edges / ships / route)
+    updateDiveGlobes();                          // dive globes, scissored per planet (on top of graph)
+    setViewportRect(r);                          // reset the full scissor for the overlay pass
+    renderer.render(overlayScene, camera);       // labels + selection ring + marker, on top of globes
   }
 
   function resize() {
@@ -533,11 +641,14 @@ function createGalaxyScene(deps) {
 
   function destroy() {
     controls.dispose();
-    [nodePoints, edgesOwned, edgesFaint, pathLine, selRing, shipMesh, routeLine, shipSelRing].forEach(o => {
-      if (!o) return; scene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
+    [nodePoints, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing, onbRing].forEach(o => {
+      if (!o) return; scene.remove(o); overlayScene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
+    for (const s of labels.values()) { overlayScene.remove(s.spr); s.spr.material.dispose(); }
+    labels.clear();
+    for (const e of _texCache.values()) e.tex.dispose();
+    _texCache.clear();
     dotTex.dispose();
-    if (_ownsLabelLayer) labelLayer.remove(); else labelLayer.replaceChildren();
     clearStage();   // the renderer is shared (owned by webgl-stage); just clear the galaxy's last frame
   }
 
@@ -545,7 +656,7 @@ function createGalaxyScene(deps) {
   return {
     redraw, frame, fit, resize, destroy, setCamera, getCamera, getScale, projectWorld,
     screenToWorld: controls.screenToWorld,
-    focusSelected, setView, setInteractive,
+    focusSelected, diveToSelected, setView, setInteractive,
     get nodeIndex() { return nodeIndex; },
     getShipHits() { return shipHits; },
     getClusterHits() { return clusterHits; },
