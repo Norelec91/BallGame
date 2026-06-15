@@ -55,7 +55,9 @@ PLAYER_COLORS = [
 GALAXY_ARMS = 2              # number of spiral arms (2 = Milky-Way-like)
 GALAXY_SWIRL = 0.2           # how tightly arms wind: angle gains SWIRL*sqrt(id) (~1.5 turns at ~2k nodes)
 GALAXY_DISK_SPACING = 60.0   # radius coefficient: r = SPACING * sqrt(id)
-GALAXY_JITTER = 0.25         # arm thickness as a fraction of the RADIUS (arms widen outward); keep < ~0.5
+GALAXY_JITTER = 1.0          # arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled): keeps the
+                             # spiral's shape at any node count. Radius-scaled jitter grew with r and
+                             # collapsed the disk into noise past ~15k nodes. Tune for thicker/thinner arms.
 
 # Bridge wiring. Each node links to a random 1..MAX of its nearest neighbors in space (total
 # degree is unbounded: incoming links add up). The one-time tools/rewire_galaxy.py rebuilds all

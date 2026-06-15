@@ -16,7 +16,7 @@
 const GALAXY_ARMS = 2;            // must equal GALAXY_ARMS
 const GALAXY_SWIRL = 0.2;         // must equal GALAXY_SWIRL
 const GALAXY_DISK_SPACING = 60;   // radius coefficient: r = SPACING * sqrt(id)
-const GALAXY_JITTER = 0.25;       // arm thickness as a fraction of the RADIUS (must equal GALAXY_JITTER)
+const GALAXY_JITTER = 1.0;        // arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled); must equal GALAXY_JITTER
 
 // Deterministic hash -> [0,1), so jittered positions are stable across sessions without being
 // stored. Pure function of an integer (node id).
@@ -36,8 +36,10 @@ function computeGraphLayout(nodeIds) {
   for (const id of nodeIds) {
     const a = (id % GALAXY_ARMS) * armBase + GALAXY_SWIRL * Math.sqrt(id);
     const r = GALAXY_DISK_SPACING * Math.sqrt(id + 0.5);
-    const jx = (hash01(id * 2 + 1) - 0.5) * GALAXY_JITTER * r;
-    const jy = (hash01(id * 2 + 5) - 0.5) * GALAXY_JITTER * r;
+    // Jitter scales with the (constant) disk spacing, NOT the radius — keeps arm thickness constant so
+    // the spiral holds its shape at any node count (radius-scaled jitter collapsed the disk at scale).
+    const jx = (hash01(id * 2 + 1) - 0.5) * GALAXY_JITTER * GALAXY_DISK_SPACING;
+    const jy = (hash01(id * 2 + 5) - 0.5) * GALAXY_JITTER * GALAXY_DISK_SPACING;
     out[id] = { x: Math.cos(a) * r + jx, y: Math.sin(a) * r + jy, z: 0 };
   }
   return out;

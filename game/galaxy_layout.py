@@ -4,8 +4,9 @@ There are no clusters here. A node's position is a pure, deterministic function 
 spiral-arm disk — id is assigned to one of GALAXY_ARMS arms, its radius grows as SPACING*sqrt(id)
 (uniform disk fill) and its angle is the arm base plus GALAXY_SWIRL*sqrt(id), so the arms wind
 outward into a spiral galaxy with NO overlaps. The lowest ids are in the center (the Doronzo
-core) and the galaxy grows outward by id. A jitter proportional to the radius gives the arms a
-thickness that widens outward. Edges
+core) and the galaxy grows outward by id. A jitter proportional to the (constant) disk spacing —
+NOT the radius — gives the arms a constant thickness, so the spiral keeps its shape at any node
+count (radius-scaled jitter grew with r and collapsed the disk into noise past ~15k nodes). Edges
 connect each node to its nearest neighbors IN SPACE (game/galaxy_generation.py and the one-time
 tools/rewire_galaxy.py) and weigh by the drawn distance, so the map a player sees matches the
 travel graph.
@@ -56,8 +57,11 @@ def node_positions(node_ids) -> dict[int, tuple[float, float]]:
     for nid in set(node_ids):
         a = (nid % GALAXY_ARMS) * arm_base + GALAXY_SWIRL * math.sqrt(nid)
         r = GALAXY_DISK_SPACING * math.sqrt(nid + 0.5)
-        jx = (_hash01(nid * 2 + 1) - 0.5) * GALAXY_JITTER * r
-        jy = (_hash01(nid * 2 + 5) - 0.5) * GALAXY_JITTER * r
+        # Jitter is a CONSTANT fraction of the disk spacing — NOT of the radius. The disk has uniform
+        # density (r ∝ sqrt(id)), so the local node spacing is ~constant; a radius-scaled jitter grew
+        # without bound and eventually swamped the arm/turn spacing, collapsing the disk into noise.
+        jx = (_hash01(nid * 2 + 1) - 0.5) * GALAXY_JITTER * GALAXY_DISK_SPACING
+        jy = (_hash01(nid * 2 + 5) - 0.5) * GALAXY_JITTER * GALAXY_DISK_SPACING
         out[nid] = (math.cos(a) * r + jx, math.sin(a) * r + jy)
     return out
 
