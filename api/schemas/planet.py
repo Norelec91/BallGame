@@ -123,6 +123,15 @@ class MapPlanetResponse(OrmBaseModel):
     level: int = 0
     stability: int = 0
     ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
+    # Dive-globe appearance: the in-map 3D globes skin from these so the map needs NO per-planet detail
+    # fetch (the heavy biosphere/terraform/economy payload is still omitted). Kept in sync with the fields
+    # the viewer reads (game-engine diveParams / Planet.svelte viewerParams).
+    atmosphere: int = 0
+    temperature: int = 0
+    grass: int = 0
+    plants: int = 0
+    trees: int = 0
+    hue: Optional[int] = None
 
     @computed_field
     @property

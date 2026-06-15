@@ -23,6 +23,16 @@ let _renderer = null;
 let _W = 0, _H = 0;
 const _views = new Map();   // name -> { frame, active }
 let _raf = null;
+// Cap the WebGL drawing-buffer resolution. Lower than the device DPR trades a little sharpness for a big
+// fragment/fill saving — the galaxy is dots/lines/globes (not crisp text), so it tolerates it well, and it
+// smooths the pan on HiDPI phones. Tunable: 1.0 = max perf (softer), 2.0 = sharp (heavier).
+const MAX_PIXEL_RATIO = 1.5;
+const _pixelRatio = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+const _onRestore = new Set();   // callbacks run after a WebGL context is restored (rebuild GPU resources)
+
+// Register a handler to run when the WebGL context is restored after a loss (re-upload/rebuild GPU-side
+// resources the host owns — baked render targets, etc.). Returns an unsubscribe.
+export function onContextRestore(cb) { _onRestore.add(cb); return () => _onRestore.delete(cb); }
 
 function _mount() {
   if (_canvas) return;
@@ -37,10 +47,32 @@ function _mount() {
 
   // stencil: true is required for the planet's circular clip (planet-viewer.js); r163+ defaults it off.
   _renderer = new THREE.WebGLRenderer({ canvas: _canvas, antialias: true, alpha: true, stencil: true });
-  _renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  _renderer.setPixelRatio(_pixelRatio());
   _renderer.setClearColor(0x000000, 0);
   _renderer.autoClear = false;          // we clear once per frame across all viewports
   _renderer.setScissorTest(true);
+
+  // WebGL context loss recovery. Mobile GPUs drop the context under memory pressure; without
+  // preventDefault() the browser never restores it and the canvas stays black until a manual page reload.
+  // On restore we re-apply the renderer config and let registered views rebuild their GPU resources
+  // (baked height maps, geometry), then resume the loop — so a loss self-heals instead of forcing a reload.
+  _canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (_raf) { cancelAnimationFrame(_raf); _raf = null; }
+    console.warn('[webgl-stage] context lost — will attempt restore');
+  }, false);
+  _canvas.addEventListener('webglcontextrestored', () => {
+    console.warn('[webgl-stage] context restored — rebuilding');
+    try {
+      _renderer.setPixelRatio(_pixelRatio());
+      _renderer.setClearColor(0x000000, 0);
+      _renderer.autoClear = false;
+      _renderer.setScissorTest(true);
+      _renderer.setSize(_W, _H, false);
+    } catch (_) { /* renderer reinit is best-effort */ }
+    for (const cb of _onRestore) { try { cb(); } catch (e) { console.warn('[webgl-stage] restore cb:', e); } }
+    if (_views.size) _ensureLoop();
+  }, false);
 
   _resize();
   window.addEventListener('resize', _resize);

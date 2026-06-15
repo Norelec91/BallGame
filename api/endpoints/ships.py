@@ -8,6 +8,7 @@ from api.endpoints._deps import (
     inventory_response, list_response, or_404, require_admin,
 )
 from api.schemas.limits import SHIP_NAME_MAX_LENGTH
+from api.schemas.planet import PlanetResponse
 from api.schemas.ship import (
     DetectedShipListResponse,
     DetectedShipResponse,
@@ -32,7 +33,7 @@ from api.services.ship_service import (
 from sqlalchemy.orm import Session
 from game.galaxy_generation import is_reserved_ship_name
 from models import Item
-from repositories.ships import ships_in_orbit_with_tier
+from repositories.ships import orbit_planet, ships_in_orbit_with_tier
 
 router = APIRouter(prefix="/ships", tags=["ships"])
 
@@ -104,6 +105,20 @@ def read_detected_ships(
         for target, tier in ships_in_orbit_with_tier(db, ship)
     ]
     return DetectedShipListResponse(ships=detected, count=len(detected))
+
+
+@router.get("/{ship_id}/orbit-planet", response_model=Optional[PlanetResponse])
+def read_ship_orbit_planet(
+    ship_id: int,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    """The planet the ship is currently orbiting (arrived on a planet node), or null when it is travelling
+    or sitting on an empty node. A targeted single-row lookup so the planet screen never has to fetch the
+    whole galaxy just to resolve 'the planet I'm parked at' (which stalled on large galaxies)."""
+    ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
+    _require_ship_view(ship, current_player)
+    return orbit_planet(db, ship)
 
 
 @router.get("/{ship_id}", response_model=ShipResponse)

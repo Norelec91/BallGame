@@ -11,6 +11,7 @@ import {
   shipVisuallyTraveling,
 } from './app-core.js';
 import { computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
+import { fetchGraph, fetchOwnership, fetchVersion } from './galaxy-store.js';
 
 export const GAIA_COLOR = '#ffffff';
 export const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;
@@ -25,11 +26,16 @@ export const _map = {
   visibleShipsFetchedAt: 0,
   nodeCoords: {},
   nodeOwnerMap: {},
+  appearance: {},   // node_id -> { atmosphere, temperature, grass, plants, trees, hue } for in-map globes
   bounds: null,
   pathRequestFor: null,
-  dirty: true,
-  layoutSig: null,
+  dirty: true,          // full geometry rebuild needed (data load)
+  colorDirty: false,    // cheap in-place recolour needed (ownership change) — not a full rebuild
+  graphVersion: null,   // topology version of the loaded local graph (galaxy-store)
 };
+
+// node_id -> the S.planets entry, so an SSE ownership delta recolours one planet in O(1).
+let _planetByNode = new Map();
 
 export function mapOnboardingNodeId() {
   const [kind, nodeId] = String(S.missionObjective?.action || '').split(':');
@@ -66,39 +72,88 @@ export function mapPickRadii() {
   };
 }
 
+// Load the WHOLE galaxy from the local store (IndexedDB-cached static graph + live ownership) and build
+// the scene's working state. Positions are derived from the id, so nothing here is per-viewport — after
+// this, pan/zoom never touch the network. Called once on engine start and again only when the topology
+// version changes (new planets).
 export async function reloadMapData() {
-  const [planetsData, edgesData, nodesData] = await Promise.all([
-    api('GET', '/planets/map'), api('GET', '/planets/connections'), api('GET', '/nodes/'),
-  ]);
-  S.planets = planetsData.planets || [];
-  noteOwnerColors(S.planets);
-  const allNodes = nodesData.nodes || [];
-  const planetNodeIds = new Set(S.planets.map((p) => p.node_id));
-  S.otherNodes = allNodes.filter((n) => !planetNodeIds.has(n.id) && n.type !== 'planet');
-  S.edges = edgesData.edges || [];
+  const [graph, owners] = await Promise.all([fetchGraph(api), fetchOwnership(api)]);
+  const nodes = (graph && graph.nodes) || [];
+  _map.graphVersion = (graph && graph.version) || null;
 
-  const nodeIds = allNodes.length ? allNodes.map((n) => n.id) : S.planets.map((p) => p.node_id);
-  let maxId = 0;
-  for (const id of nodeIds) { if (id > maxId) maxId = id; }
-  const layoutSig = `${nodeIds.length}|${maxId}`;
-  if (layoutSig !== _map.layoutSig || !_map.bounds) {
-    const layout = computeGraphLayout(nodeIds);
-    _map.nodeCoords = layout;
-    S.nodeCoords = layout;
-    const bounds = computeLayoutBounds(layout);
-    if (bounds) _map.bounds = bounds;
-    _map.layoutSig = layoutSig;
+  const ownerMap = {};
+  for (const [nid, oid] of owners) ownerMap[nid] = oid;
+  // In-map globe appearance rides in the graph node's `ap` = [atmosphere,temperature,grass,plants,trees,hue].
+  const appMap = {};
+  for (const n of nodes) { const a = n.ap; if (a) appMap[n.id] = { atmosphere: a[0], temperature: a[1], grass: a[2], plants: a[3], trees: a[4], hue: a[5] }; }
+  _map.appearance = appMap;
+
+  const coords = computeGraphLayout(nodes.map((n) => n.id));
+  _map.nodeCoords = coords;
+  S.nodeCoords = coords;
+
+  const planets = [], others = [];
+  _planetByNode = new Map();
+  for (const n of nodes) {
+    const c = coords[n.id];
+    const x = c ? c.x : 0, y = c ? c.y : 0;
+    if (n.p) {
+      const p = { id: n.pid, node_id: n.id, owner_id: ownerMap[n.id] ?? null, is_capital: n.c === 1, name: n.name, x, y, z: 0 };
+      planets.push(p);
+      _planetByNode.set(n.id, p);
+    } else {
+      others.push({ id: n.id, type: 'node', name: n.name, x, y, z: 0 });
+    }
   }
-  const layout = _map.nodeCoords;
-  for (const p of S.planets) { const c = layout[p.node_id]; if (c) { p.x = c.x; p.y = c.y; p.z = 0; } }
-  for (const n of S.otherNodes) { const c = layout[n.id]; if (c) { n.x = c.x; n.y = c.y; n.z = 0; } }
-
-  _map.nodeOwnerMap = {};
-  for (const p of S.planets) { if (p.node_id && p.owner_id) _map.nodeOwnerMap[p.node_id] = p.owner_id; }
+  S.planets = planets;
+  S.otherNodes = others;
+  S.edges = (graph && graph.edges) || [];   // [[a, b], ...] — buildEdges reads e[0]/e[1]
+  noteOwnerColors(S.planets);
+  _map.nodeOwnerMap = ownerMap;
+  const bounds = computeLayoutBounds(coords);
+  if (bounds) _map.bounds = bounds;
 
   if (S.ship) syncShipTravelAnimation(S.ship);
   refreshVisibleShips();
   _map.dirty = true;
+}
+
+// Apply a single SSE ownership delta (node conquered/claimed): recolour one planet in place, no reload.
+export function applyOwnership(nodeId, ownerId) {
+  const nid = Number(nodeId);
+  _map.nodeOwnerMap[nid] = ownerId ?? null;
+  const p = _planetByNode.get(nid);
+  if (p) p.owner_id = ownerId ?? null;
+  _map.colorDirty = true;   // recolour in place — no full geometry rebuild
+}
+
+// Apply an SSE 'planet' appearance delta (terraform/bio) for one of your planets, so its in-map globe
+// re-skins without a reload. The caller busts the engine's dive cache (clearDiveCache) afterward.
+export function applyAppearance(nodeId, data) {
+  _map.appearance[Number(nodeId)] = {
+    atmosphere: data.atmosphere || 0, temperature: data.temperature || 0,
+    grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0, hue: data.hue ?? null,
+  };
+  _map.colorDirty = true;   // triggers a re-render (the globe re-skins via the cleared dive cache)
+}
+
+// Re-sync the whole ownership snapshot (cheap, ints only) — used on galaxy_updated when the topology
+// hasn't changed (only owners churned).
+export async function resyncOwnership() {
+  const owners = await fetchOwnership(api);
+  const ownerMap = {};
+  for (const [nid, oid] of owners) ownerMap[nid] = oid;
+  _map.nodeOwnerMap = ownerMap;
+  for (const [nid, p] of _planetByNode) p.owner_id = ownerMap[nid] ?? null;
+  _map.colorDirty = true;   // recolour in place — no full geometry rebuild
+}
+
+// galaxy_updated: cheap version check — if the topology grew (new planets) re-download the graph,
+// otherwise just re-sync ownership. Avoids rebuilding the whole local graph on every conquest/tick.
+export async function onGalaxyUpdated() {
+  const v = await fetchVersion(api);
+  if (v && v !== _map.graphVersion) await reloadMapData();
+  else await resyncOwnership();
 }
 
 export async function refreshVisibleShips() {

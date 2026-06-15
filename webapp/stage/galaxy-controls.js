@@ -59,6 +59,8 @@ function createGalaxyControls(camera, dom, opts = {}) {
   const minZoomOf = typeof opts.minZoom === 'function' ? opts.minZoom : () => (opts.minZoom ?? 1e-4);
   const maxZoomOf = typeof opts.maxZoom === 'function' ? opts.maxZoom : () => (opts.maxZoom ?? 1e6);
   const onChange = opts.onChange || (() => {});
+  let _camMoved = false;                          // set on any camera change; consumed by the host render governor
+  const fireChange = () => { _camMoved = true; onChange(); };
   const onTap = opts.onTap || null;             // (cssX, cssY) — a stationary press
   const onDoubleTap = opts.onDoubleTap || null; // (cssX, cssY) -> truthy if the host handled it (e.g. dive)
 
@@ -92,7 +94,13 @@ function createGalaxyControls(camera, dom, opts = {}) {
   const pinchPts = () => [...pointers.values()];
   const pinchDistance = () => { const p = pinchPts(); return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
   const pinchMid = () => { const p = pinchPts(); return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 }; };
-  const clampZoom = z => Math.min(maxZoomOf(), Math.max(minZoomOf(), z));
+  // Guard against a degenerate gesture (e.g. a pinch where the two pointers coincide → 0/0) producing a
+  // NaN/Infinity zoom: that would turn every projection into NaN and make the galaxy vanish until reload.
+  const clampZoom = z => {
+    if (!Number.isFinite(z)) z = camera.zoom;
+    const c = Math.min(maxZoomOf(), Math.max(minZoomOf(), z));
+    return Number.isFinite(c) ? c : (Number.isFinite(camera.zoom) ? camera.zoom : 1);
+  };
 
   // CSS-pixel point (relative to dom) -> world coordinates at the current camera.
   function screenToWorld(sx, sy) {
@@ -108,7 +116,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
     const after = screenToWorld(sx, sy);
     camera.position.x += before.x - after.x;
     camera.position.y += before.y - after.y;
-    onChange();
+    fireChange();
   }
 
   // Camera target that keeps (sx,sy) fixed under a zoom*factor — fed to animateTo for eased zooms.
@@ -174,7 +182,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
         cx = a.x0 + u * a.dx; cy = a.y0 + u * a.dy; w = a.w0 * a.coshr0 / Math.cosh(rs);
       }
       camera.position.x = cx; camera.position.y = cy; camera.zoom = clampZoom(frustW() / w);
-      camera.updateProjectionMatrix(); onChange();
+      camera.updateProjectionMatrix(); fireChange();
       if (e >= 1) { camera.position.set(a.x1, a.y1, camera.position.z); camera.zoom = clampZoom(a.z1); camera.updateProjectionMatrix(); _anim.active = false; }
       return;
     }
@@ -183,7 +191,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
     camera.position.y = _anim.from.y + (_anim.to.y - _anim.from.y) * k;
     camera.zoom = Math.exp(_anim.from.lz + (_anim.to.lz - _anim.from.lz) * k);
     camera.updateProjectionMatrix();
-    onChange();
+    fireChange();
     if (e >= 1) _anim.active = false;
   }
 
@@ -284,7 +292,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
       camera.position.x -= dx / z; camera.position.y += dy / z;
       const now = performance.now(), dt = Math.max(1, now - lastMoveT) / 1000;
       vx = (-dx / z) / dt; vy = (dy / z) / dt; lastMoveT = now;
-      onChange();
+      fireChange();
       return;
     }
     pointers.set(e.pointerId, cur);
@@ -362,7 +370,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
     const decay = Math.exp(-INERTIA_DECAY * dt);
     vx *= decay; vy *= decay;
     if (Math.hypot(vx, vy) < MIN_VEL) vx = vy = 0;
-    onChange();
+    fireChange();
   }
 
   dom.addEventListener('pointerdown', onPointerDown);
@@ -373,6 +381,8 @@ function createGalaxyControls(camera, dom, opts = {}) {
 
   return {
     update,
+    // Did the camera change since the last call? Consumed once per frame by the render governor (P1).
+    consumeMoved() { const m = _camMoved; _camMoved = false; return m; },
     screenToWorld,
     animateTo,
     cancelAnim,

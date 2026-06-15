@@ -13,7 +13,7 @@
     onboardingIsComplete,
   } from '../lib/app-core.js';
   import {
-    _map, reloadMapData, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
+    _map, applyOwnership, applyAppearance, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
     mapOnboardingNodeId, mapOnboardingPlanet, blocksOnboardingReturnToCapital,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
   } from '../lib/map-logic.js';
@@ -22,7 +22,7 @@
   // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
   import {
     ensureEngine, selectWorld, onFrame, setView as engineSetView,
-    setDiveHandler, hasScene, setHudInset, centerWorld,
+    setDiveHandler, hasScene, setHudInset, centerWorld, clearDiveCache,
   } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
@@ -221,7 +221,7 @@
   let reloadTimer = null;
   function scheduleReload() {
     if (S.route !== 'map' || reloadTimer) return;
-    reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') reloadMapData().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
+    reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') onGalaxyUpdated().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
   }
 
   let mapAlive = false;
@@ -238,7 +238,11 @@
     selectWorld(null);
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateMarker(); });
     offHandlers = [
-      onSSEEvent('planet', (data) => { if (data.node_id !== undefined) { _map.nodeOwnerMap[data.node_id] = data.owner_id ?? null; _map.dirty = true; } }),
+      onSSEEvent('planet', (data) => {
+        if (data.node_id === undefined) return;
+        applyOwnership(data.node_id, data.owner_id ?? null);
+        if (data.atmosphere !== undefined) { applyAppearance(data.node_id, data); clearDiveCache(); }
+      }),
       onSSEEvent('galaxy_updated', scheduleReload),
       onSSEEvent('foreign_ship', () => { if (!shipVisuallyTraveling(S.ship)) refreshSensors().catch(() => {}); }),
       onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),

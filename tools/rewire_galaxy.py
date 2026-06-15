@@ -26,6 +26,11 @@ from collections import defaultdict, deque
 # Allow running as a plain script (`python tools/rewire_galaxy.py`) from the repo root.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Load DB credentials from .env (mirrors tools/simulate_players.py); without this the script
+# falls back to the libpq defaults (user "postgres", localhost) and auth fails.
+from dotenv import load_dotenv
+load_dotenv()
+
 from database import get_db
 from models import NodeConnection, Ship, SpaceNode
 from game.galaxy_layout import _hash01, edge_weight, node_positions

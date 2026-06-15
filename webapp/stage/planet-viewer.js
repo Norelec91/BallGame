@@ -19,7 +19,7 @@
 //   7. orchestrator + public API
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { getRenderer, registerView, setViewActive, setViewportRect } from './webgl-stage.js';
+import { getRenderer, registerView, setViewActive, setViewportRect, onContextRestore } from './webgl-stage.js';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
 // 1. SURFACE MATERIAL
@@ -94,8 +94,8 @@ float fractal3(vec3 v,float period,float persistence,float lacunarity,int octave
   return mx>0.0?n/mx:0.0;
 }`;
 
-// Height-map sampling shared by surface/water/scatter. Direction → equirect UV (matches the server
-// convention in game/terrain.py), with per-planet self-rotation (planetRotY) applied to the field.
+// Height-map sampling shared by surface/water/scatter. Direction → equirect UV (matching the GPU bake's
+// lon/lat convention, see _BAKE_FRAG), with per-planet self-rotation (planetRotY) applied to the field.
 const HEIGHT_GLSL = /* glsl */`
 const float PI=3.141592653589793;
 uniform sampler2D heightMap;
@@ -839,45 +839,162 @@ function renderBloom(renderer, scene, camera, discScene, discCam, rect, blend = 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
 // Tunables. camDist frames the globe inside the circular slot: bigger = smaller globe with more margin
 // (the surface radius is ~13.2 incl. peaks; at this distance the whole sphere + halo sit well inside the ring).
-const CFG = { spinSpeed: 0.05, cloudDrift: 0.02, heightCacheMax: 24, heightMapV: 2, camDist: 42 };
+// heightCacheMax bounds how many baked height-map render targets stay resident (LRU). Each in-map globe
+// binds its own; the bake is cheap + synchronous, so a miss just re-bakes (no async "smooth" gap) — the
+// cache only spares repeated per-frame bakes. Kept modest (was 128): each RT is GPU memory, and too many
+// resident targets raised mobile GPU pressure → WebGL context loss. Re-baking on eviction is ~sub-ms.
+const CFG = { spinSpeed: 0.05, cloudDrift: 0.02, heightCacheMax: 32, camDist: 42 };
+
+// Low-end (mobile) tier: phones can't afford the full-screen bloom post chain + the detail-only surface
+// effects + the 3D life scatter on top of a large resident galaxy — diving froze. On coarse-pointer
+// devices the dived planet renders the CHEAP tier instead (no bloom, no scatter, detail=0 — same look the
+// in-map dive globes use), filling the slot directly. Detected once; desktop keeps the full look.
+const _LOW_END = (typeof window !== 'undefined' && window.matchMedia
+  && window.matchMedia('(pointer: coarse)').matches) || false;
 
 let _viewer = null;
 let _registered = false;
 
-// ── per-planet height-map textures (server terrain), lazy + LRU ─────────────────────
+// ── per-planet height maps — baked ON THE GPU (client-side), lazy + LRU ─────────────
+// Terrain is purely cosmetic (no server game-logic reads it), so the height field is generated on the
+// client GPU instead of fetched from the API: a one-time render pass per planet bakes the value-noise
+// terrain (ported 1:1 from the former server game/terrain.py) into an RGBA8 render target, packing the
+// 16-bit height into R/G exactly as the old PNG did — so the sampling shaders (HEIGHT_GLSL sampleH) are
+// unchanged. The bake is a single fullscreen pass (~sub-ms) and SYNCHRONOUS, so a globe is never "smooth
+// while loading", and there is no server CPU / network for terrain at all (scales to any galaxy size).
 const _heightCache = new Map();
-const _texLoader = new THREE.TextureLoader();
 const _blankHeight = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
 _blankHeight.needsUpdate = true;
-function _apiBase() {
-  const b = window.BALL_SERVER_URL ? window.BALL_SERVER_URL.replace(/\/$/, '') : window.location.origin;
-  return b + '/api';
+
+// On a WebGL context restore the baked render targets are gone (GPU memory was lost) — drop them so each
+// globe re-bakes a fresh one on its next render (the bake is synchronous, so no visible gap).
+onContextRestore(() => {
+  for (const e of _heightCache.values()) { try { e.rt && e.rt.dispose(); } catch (_) { /* best-effort */ } }
+  _heightCache.clear();
+});
+
+// The detail screen bakes the full 512x256 (unchanged from the old server default); the small in-map
+// globes bake a cheaper 256x128 (less texture memory; visually identical at their on-screen size).
+const DEFAULT_HMAP = { w: 512, h: 256 };
+const INMAP_HMAP = { w: 256, h: 128 };
+
+// GPU bake shader — GLSL3 (WebGL2) for exact 32-bit unsigned hashing, a 1:1 port of game/terrain.py
+// (_hash3 / _value_noise / _fractal / heightmap_equirect shaping). Output packs height into R/G like the
+// old PNG, so sampleH (HEIGHT_GLSL) decodes it unchanged.
+const _BAKE_VERT = `in vec3 position;
+in vec2 uv;
+out vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const _BAKE_FRAG = `precision highp float;
+precision highp int;
+in vec2 vUv;
+out vec4 fragColor;
+uniform int uSeed;
+uniform float period, sharpness, persistence, lacunarity;
+uniform vec3 uoff;
+const float PI = 3.141592653589793;
+uint hash3(int ix, int iy, int iz, uint s){
+  uint h = uint(ix)*374761393u + uint(iy)*668265263u + uint(iz)*1440662683u + s;
+  h ^= (h >> 13u); h *= 1274126177u; h ^= (h >> 16u);
+  return h;
 }
-function heightEntry(planetId) {
+float hf(int ix, int iy, int iz, uint s){ return float(hash3(ix,iy,iz,s)) / 4294967295.0; }
+float valueNoise(vec3 P, uint s){
+  vec3 i = floor(P); vec3 f = P - i; vec3 u = f*f*(3.0-2.0*f);
+  int ix=int(i.x), iy=int(i.y), iz=int(i.z);
+  float x00=mix(hf(ix,iy,iz,s),     hf(ix+1,iy,iz,s),     u.x);
+  float x10=mix(hf(ix,iy+1,iz,s),   hf(ix+1,iy+1,iz,s),   u.x);
+  float x01=mix(hf(ix,iy,iz+1,s),   hf(ix+1,iy,iz+1,s),   u.x);
+  float x11=mix(hf(ix,iy+1,iz+1,s), hf(ix+1,iy+1,iz+1,s), u.x);
+  float y0=mix(x00,x10,u.y); float y1=mix(x01,x11,u.y);
+  return mix(y0,y1,u.z)*2.0-1.0;
+}
+float fractal(vec3 P){
+  float total=0.0, amp=1.0, maxAmp=0.0, per=period;
+  uint s = uint(uSeed);
+  for(int o=0;o<5;o++){
+    total += amp * valueNoise(P/per, s + uint(o)*1013u);
+    maxAmp += amp; amp *= persistence; per /= lacunarity;
+  }
+  return maxAmp>0.0 ? total/maxAmp : total;
+}
+void main(){
+  // equirect → 3D direction. lat uses (1-vUv.y) because render-target textures are NOT flipped (flipY=false),
+  // whereas the old PNG was loaded with flipY=true — this keeps each planet's terrain identical to before.
+  float lon = vUv.x * 2.0 * PI; float lat = (1.0 - vUv.y) * PI;
+  vec3 dir = vec3(sin(lat)*cos(lon), cos(lat), sin(lat)*sin(lon));
+  float n = fractal(dir + uoff);
+  float h01 = clamp((n+1.0)*0.5, 0.0, 1.0);
+  h01 = clamp((h01-0.38)*1.7+0.38, 0.0, 1.0);                  // marked relief (same shaping as the server)
+  float h = pow(h01, 1.15 + (sharpness-2.0)*0.12);
+  float v = floor(clamp(h,0.0,1.0)*65535.0);                  // pack 16-bit height → R (high), G (low)
+  float hi = floor(v/256.0);
+  fragColor = vec4(hi/255.0, (v - hi*256.0)/255.0, 0.0, 1.0);
+}`;
+const _bakeScene = new THREE.Scene();
+const _bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const _bakeMat = new THREE.RawShaderMaterial({
+  glslVersion: THREE.GLSL3, vertexShader: _BAKE_VERT, fragmentShader: _BAKE_FRAG,
+  depthTest: false, depthWrite: false,
+  uniforms: {
+    uSeed: { value: 0 }, period: { value: 0.5 }, sharpness: { value: 2.0 },
+    persistence: { value: 0.5 }, lacunarity: { value: 1.8 }, uoff: { value: new THREE.Vector3() },
+  },
+});
+_bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), _bakeMat));
+
+// Render the planet's terrain into a fresh RGBA8 target once. Per-planet params mirror game/terrain.py
+// _seed_params + the uOff seed (float64 in JS as on the old server; float32 uniform truncation is
+// visually irrelevant). State (render target + scissor) is saved/restored — this runs mid-frame.
+function bakeHeightRT(planetId, w, h) {
+  const renderer = getRenderer();
+  const rt = new THREE.WebGLRenderTarget(w, h, {
+    depthBuffer: false, stencilBuffer: false, type: THREE.UnsignedByteType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
+  });
+  rt.texture.wrapS = THREE.RepeatWrapping;        // seamless in longitude, like the old PNG
+  rt.texture.wrapT = THREE.ClampToEdgeWrapping;
+  rt.texture.colorSpace = THREE.NoColorSpace;     // raw packed bytes, no sRGB transform
+  const sid = Math.abs(planetId | 0);
+  const u = _bakeMat.uniforms;
+  u.uSeed.value = sid & 0xFFFFFFFF;               // planet ids are well under 2^31 → fits the int uniform
+  u.period.value = 0.45 + ((sid * 0.217) % 0.35);
+  u.sharpness.value = 2.0 + ((sid * 0.113) % 1.2);
+  u.persistence.value = 0.40 + ((sid * 0.073) % 0.18);
+  u.lacunarity.value = 1.60 + ((sid * 0.051) % 0.60);
+  const s1000 = sid % 1000;
+  u.uoff.value.set((s1000 * 0.137) % 3.0, (s1000 * 0.251) % 3.0, (s1000 * 0.493) % 3.0);
+
+  const prevRT = renderer.getRenderTarget();
+  const prevScissor = renderer.getScissorTest();
+  renderer.setScissorTest(false);                 // bake covers the whole target (no leftover scissor box)
+  renderer.setRenderTarget(rt);
+  renderer.render(_bakeScene, _bakeCam);
+  renderer.setRenderTarget(prevRT);
+  renderer.setScissorTest(prevScissor);
+  return rt;
+}
+
+function heightEntry(planetId, res) {
   if (planetId == null) return null;
-  let e = _heightCache.get(planetId);
-  if (e) { _heightCache.delete(planetId); _heightCache.set(planetId, e); return e; }
-  e = { tex: null, loaded: false };
-  const tex = _texLoader.load(
-    `${_apiBase()}/planets/${planetId}/heightmap.png?v=${CFG.heightMapV}`,
-    () => { e.loaded = true; }, undefined, () => { e.loaded = false; },
-  );
-  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false; tex.colorSpace = THREE.NoColorSpace;
-  e.tex = tex;
-  _heightCache.set(planetId, e);
+  const dim = res || DEFAULT_HMAP;
+  const key = `${planetId}@${dim.w}x${dim.h}`;
+  let e = _heightCache.get(key);
+  if (e) { _heightCache.delete(key); _heightCache.set(key, e); return e; }
+  const rt = bakeHeightRT(planetId, dim.w, dim.h);
+  e = { rt, tex: rt.texture, loaded: true };       // GPU bake is synchronous → ready this frame
+  _heightCache.set(key, e);
   while (_heightCache.size > CFG.heightCacheMax) {
-    const k = _heightCache.keys().next().value; const old = _heightCache.get(k); _heightCache.delete(k); old.tex?.dispose?.();
+    const k = _heightCache.keys().next().value; const old = _heightCache.get(k); _heightCache.delete(k); old.rt?.dispose?.();
   }
   return e;
 }
-function bindHeight(u, planetId) {
-  const e = heightEntry(planetId);
+function bindHeight(u, planetId, res) {
+  const e = heightEntry(planetId, res);
   u.heightMap.value = (e && e.loaded) ? e.tex : _blankHeight;
   u.hasHeight.value = (e && e.loaded) ? 1.0 : 0.0;
 }
-export function prefetchHeightmap(planetId) { heightEntry(planetId); }
+export function prefetchHeightmap(planetId, res) { heightEntry(planetId, res); }
 
 // Copy the per-frame terrain/animation state from the surface uniforms into the water + scatter.
 function syncFrame(v, t) {
@@ -926,13 +1043,31 @@ export function renderPlanetAt(rect, alpha = 1, blend = false) {
   const v = _viewer; if (!v || !rect) return;
   v.controls.update();
   const t = v.clock.getElapsedTime();
+  const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+  // Low-end (mobile): cheap tier — no bloom RT chain, no scatter, detail=0 — so the dive doesn't freeze.
+  if (_LOW_END) {
+    v.u.detail.value = 0.0;
+    if (v.scatter) v.scatter.mesh.visible = false;
+    v.u.planetRotY.value = t * CFG.spinSpeed;
+    v.shells.clouds.rotation.y = t * CFG.cloudDrift;
+    bindHeight(v.u, v.planetId);
+    syncFrame(v, t);
+    v.u.uOpacity.value = a;
+    const asp = rect.height > 0 ? rect.width / rect.height : 1;
+    if (Math.abs(v.camera.aspect - asp) > 0.001) { v.camera.aspect = asp; v.camera.updateProjectionMatrix(); }
+    if (!setViewportRect(rect)) return;
+    if (!blend) { v.renderer.setClearColor(0x000000, 0); v.renderer.clear(true, false, false); }
+    v.renderer.clear(false, true, true);
+    v.renderer.render(v.discScene, v.discCam);
+    v.renderer.render(v.scene, v.camera);
+    return;
+  }
   v.u.detail.value = 1.0;
   v.u.planetRotY.value = t * CFG.spinSpeed;
   v.shells.clouds.rotation.y = t * CFG.cloudDrift;
   if (v.scatter) v.scatter.mesh.visible = !!v.scatter._hasLife;   // 3D life: full-screen only
   bindHeight(v.u, v.planetId);
   syncFrame(v, t);
-  const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
   v.u.uOpacity.value = a;
   const asp = rect.height > 0 ? rect.width / rect.height : 1;
   if (Math.abs(v.camera.aspect - asp) > 0.001) { v.camera.aspect = asp; v.camera.updateProjectionMatrix(); }
@@ -1041,7 +1176,7 @@ export function renderPlanetParamsAt(rect, params, alpha = 1) {
   v.u.planetRotY.value = t * CFG.spinSpeed;
   v.shells.clouds.rotation.y = t * CFG.cloudDrift;
   applyAppearance({ ...params }, a);
-  bindHeight(v.u, params.planetId);
+  bindHeight(v.u, params.planetId, INMAP_HMAP);   // small on-map globe → low-res map (fast to generate)
   syncFrame(v, t);
   v.u.uOpacity.value = a;
   const asp = rect.height > 0 ? rect.width / rect.height : 1;

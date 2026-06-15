@@ -712,15 +712,14 @@ async function getShipOrbitPlanet(ship) {
     }
   }
 
+  // Not in the loaded (windowed) set: ask the server for the single planet at the ship's node, instead of
+  // fetching the WHOLE galaxy (`/planets/`, up to 10k full rows) — that stalled the planet screen on large
+  // galaxies (stuck on LOADING). null = travelling / empty node.
   try {
-    const data = await api('GET', '/planets/');
-    S.planets = data.planets || [];
-    noteOwnerColors(S.planets);
-    const planet = S.planets.find(atNode);
-    if (!planet) return null;
-    const fresh = await api('GET', `/planets/${planet.id}`).catch(() => planet);
-    S.currentPlanet = fresh;
-    return fresh;
+    const planet = await api('GET', `/ships/${ship.id}/orbit-planet`);
+    if (!planet || planet.id == null) return null;
+    S.currentPlanet = planet;
+    return planet;
   } catch (e) {
     console.warn('getShipOrbitPlanet:', e);
     return null;

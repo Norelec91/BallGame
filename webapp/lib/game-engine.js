@@ -31,6 +31,7 @@ const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValu
 let scene = null;
 let inputEl = null;
 let raf = null;
+let _loopErrLogged = false;    // log a render-loop exception once (then keep the loop alive)
 let _starting = null;          // in-flight ensureEngine() promise (idempotent)
 let _mode = 'overview';        // 'overview' (galaxy) | 'planet' (the dived globe) — see dive()/surface()
 let _paused = false;           // freeze the galaxy while a non-spatial HUD screen is up (see route sub)
@@ -44,8 +45,13 @@ let _hudInset = 0;             // bottom px covered by the HUD panel; frame move
 // off app-core's import path — no cycle.
 storeOf('route').subscribe((route) => {
   if (!route) return;
-  const worldClear = route === 'map' || route === 'planet';
-  _paused = !worldClear;
+  // Only the MAP shows the live galaxy. The planet screen shows the dived globe (a separate stage view)
+  // through its transparent slot, so the canvas must stay visible there (worldClear) — but the galaxy
+  // itself must NOT render, or it shows behind the planet's loading/error states. Every other screen
+  // freezes the world and a CSS scrim dims it (body.world-dimmed); login fully hides it (world-hidden).
+  const showGalaxy = route === 'map';
+  const worldClear = route === 'map' || route === 'planet';   // canvas revealed (galaxy on map, globe on planet)
+  _paused = !showGalaxy;
   if (document.body) {
     document.body.classList.toggle('world-dimmed', !worldClear && route !== 'login');
     document.body.classList.toggle('world-hidden', route === 'login');
@@ -56,7 +62,10 @@ storeOf('route').subscribe((route) => {
     if (route !== 'map') document.body.classList.remove('world-interactive');
   }
   _syncLoop();
-  if (worldClear && scene) scene.redraw();
+  if (showGalaxy && scene) scene.redraw();
+  // Leaving the map: wipe the galaxy's last frame so it doesn't linger behind the planet globe / HUD
+  // (the planet stage view redraws its own slot on top; dimmed screens cover it anyway).
+  else if (scene && scene.clear) scene.clear();
 });
 
 // ── input surface ────────────────────────────────────────────────────────────
@@ -76,57 +85,59 @@ function _ensureInputLayer() {
 export function selectWorld(item) {
   S.worldSelection = item || null;
   _map.selected = item || null;
-  _map.dirty = true;
   if (item && !item.__shipKind) {
     const nodeId = item.node_id !== undefined ? item.node_id : item.id;
     _map.path = [];
     _map.pathRequestFor = nodeId;
     if (S.ship?.current_node_id && nodeId !== S.ship.current_node_id) {
       api('GET', `/ships/${S.ship.id}/path/${nodeId}`)
-        .then((r) => { if (_map.pathRequestFor === nodeId) { _map.path = r.path || []; _map.dirty = true; } })
+        .then((r) => { if (_map.pathRequestFor === nodeId) { _map.path = r.path || []; if (scene) scene.redrawPath(); } })
+        .catch(() => {});
+    }
+    // Local-graph planets carry no owner/level/ball_color, so fetch full detail for the HUD panel on select.
+    if (item.id != null && item.node_id !== undefined && item.owner === undefined) {
+      api('GET', `/planets/${item.id}`)
+        .then((full) => { if (_map.selected === item) { S.worldSelection = full; _map.selected = full; } })
         .catch(() => {});
     }
   } else {
     _map.path = [];
   }
-  if (scene) scene.redraw();
+  if (scene) scene.redrawPath();   // selection ring + route only — never rebuilds the static graph geometry
 }
 
 const selectShip = (ship, kind) =>
   ship ? selectWorld({ __shipKind: kind, ship, node_id: ship.current_node_id ?? null }) : selectWorld(null);
 
-// In-map dive globe: the map planet object lacks the appearance fields the 3D globe needs, so prefetch
-// + cache the planet detail on selection and expose it as viewer params the scene reads each frame
-// while diving (galaxy-scene.updateDiveGlobe → preparePlanet/renderPlanetAt).
-const _planetDetail = new Map();   // planet id -> detail (null = fetch in flight)
-const _diveParamsCache = new Map();   // planet id -> viewer params object (built once, reused per frame)
-function prefetchPlanetDetail(id) {
-  if (id == null || _planetDetail.has(id)) return;
-  _planetDetail.set(id, null);
-  api('GET', `/planets/${id}`).then((d) => _planetDetail.set(id, d)).catch(() => _planetDetail.delete(id));
-}
+// In-map dive globe appearance: built from the LOCAL appearance snapshot (_map.appearance, by node id),
+// never fetched per planet — fetching detail per visible planet flooded the server with hundreds of
+// GET /planets/{id} when zoomed in. Planets with no snapshot entry render barren (defaults). Cached per
+// planet id so it's a stable object (no per-frame allocation); busted on SSE/terraform.
+const _diveParamsCache = new Map();   // planet id -> viewer params object
 function diveParams(planet) {
   if (!planet || planet.id == null) return null;
-  prefetchPlanetDetail(planet.id);
   const cached = _diveParamsCache.get(planet.id);
-  if (cached) return cached;                      // stable object → no per-frame allocation
-  const d = _planetDetail.get(planet.id);
-  if (!d) return null;
-  const params = { planetId: d.id, atmosphere: d.atmosphere, temperature: d.temperature,
-    grass: d.grass || 0, plants: d.plants || 0, trees: d.trees || 0,
-    hue: d.hue ?? null };
+  if (cached) return cached;
+  const a = (_map.appearance && _map.appearance[planet.node_id]) || null;
+  const params = {
+    planetId: planet.id,
+    atmosphere: a ? a.atmosphere : 0, temperature: a ? a.temperature : 0,
+    grass: a ? a.grass : 0, plants: a ? a.plants : 0, trees: a ? a.trees : 0,
+    hue: a ? (a.hue ?? null) : null,
+  };
   _diveParamsCache.set(planet.id, params);
   return params;
 }
-// Refresh the in-map dive caches for one planet so its globe re-skins after a change (terraform / bio /
-// SSE update) without a page reload. Pass the viewer params ({ planetId, atmosphere, temperature, grass,
-// plants, trees, hue }); they overwrite both the cached params and the cached detail.
+// Refresh one planet's in-map globe after a change (terraform / bio / SSE) without a reload — overwrite
+// the cached viewer params. Pass { planetId, atmosphere, temperature, grass, plants, trees, hue }.
 export function updateDivePlanet(params) {
   const id = params && params.planetId;
   if (id == null) return;
   _diveParamsCache.set(id, { ...params });
-  _planetDetail.set(id, { id, ...params });
 }
+// Drop cached dive params so globes re-skin from the (updated) appearance snapshot — used when an SSE
+// appearance delta lands for a planet whose id we may not have on hand.
+export function clearDiveCache() { _diveParamsCache.clear(); }
 
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
 function handlePick(sx, sy) {
@@ -196,6 +207,8 @@ export function ensureEngine() {
   if (scene) return Promise.resolve(scene);
   if (_starting) return _starting;
   _starting = (async () => {
+    // Load the full galaxy graph (IndexedDB-cached + live ownership) and the ship. After this the whole
+    // galaxy is resident locally — pan/zoom never refetch.
     try { await Promise.all([reloadMapData(), loadShip()]); } catch (e) { console.warn('engine data load:', e); }
     // galaxy-scene.js is part of the loose three.js stage cluster (webapp/stage/), kept external by
     // vite.config and served loose. Resolve it at RUNTIME relative to the served bundle
@@ -251,9 +264,13 @@ const _onResize = () => { if (scene) scene.resize(); };
 function _stopLoop() { if (raf) { cancelAnimationFrame(raf); raf = null; } }
 function _syncLoop() { if (scene && _mode === 'overview' && !_paused) _startLoop(); else _stopLoop(); }
 
+// Ambient (need===1) render cadence: ship orbit / globe spin are slow, so ~30fps is imperceptible and
+// halves their per-frame cost vs full rAF. Full-rate (need===2) still renders every frame.
+const AMBIENT_RENDER_DT = 1 / 30;
+
 function _startLoop() {
   if (raf) return;
-  let last = performance.now(), lastPathRef = _map.path;
+  let last = performance.now(), lastPathRef = _map.path, sinceRender = 0, ambientAccum = 0;
   const frame = () => {
     if (!scene) { raf = null; return; }
     const now = performance.now(); const dt = (now - last) / 1000; last = now;
@@ -261,10 +278,24 @@ function _startLoop() {
     // a separate webgl-stage view with its own loop — owns the canvas; drawing the galaxy too would make
     // the two fight over the shared context.
     if (_mode === 'overview' && !_paused) {
-      if (_map.dirty) { _map.dirty = false; scene.redraw(); }
-      if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redraw(); }
-      scene.setInteractive(onboardingIsComplete());
-      scene.frame(dt);
+      // Guard the whole render block: a single throwing frame must NOT break the rAF chain (that left the
+      // galaxy frozen until a page reload). On error we log once and keep looping — the next good frame
+      // recovers, and the message points at the root cause.
+      try {
+        if (_map.dirty) { _map.dirty = false; scene.redraw(); }
+        if (_map.colorDirty) { _map.colorDirty = false; scene.recolor(); }   // ownership recolour (cheap, in-place)
+        if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redrawPath(); }
+        scene.setInteractive(onboardingIsComplete());
+        // P1 render governor: tick every rAF (cheap; advances camera + reports what's animating); render
+        // every frame at full-rate, ~30fps when only ambient (orbit/spin), and not at all when idle.
+        const need = scene.tick(dt);
+        sinceRender += dt;
+        let doRender = need >= 2;
+        if (!doRender && need === 1) { ambientAccum += dt; if (ambientAccum >= AMBIENT_RENDER_DT) doRender = true; }
+        if (doRender) { scene.render(sinceRender); sinceRender = 0; ambientAccum = 0; }
+      } catch (e) {
+        if (!_loopErrLogged) { _loopErrLogged = true; console.error('galaxy render frame error:', e); }
+      }
     }
     for (const cb of _frameCbs) { try { cb(dt); } catch (e) { console.warn('engine frame cb:', e); } }
     if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();

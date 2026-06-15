@@ -51,7 +51,10 @@ def get_engine():
     global _engine, _SessionLocal
     if _engine is None:
         ensure_database_exists()
-        _engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+        # pool_size/max_overflow raised above SQLAlchemy's 5/10 defaults: the map endpoints can hold a
+        # connection through their response, so a few concurrent map loads exhausted the default 15 and
+        # timed out (QueuePool limit reached). 10 + 20 = 30 max stays well under Postgres' default 100.
+        _engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=10, max_overflow=20)
         _SessionLocal = sessionmaker(bind=_engine)
     return _engine
 
