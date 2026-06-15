@@ -29,7 +29,7 @@ def _positions(ids, arms, swirl, jitter):
     arm_base = 2 * math.pi / arms
     out = {}
     for nid in ids:
-        a = (nid % arms) * arm_base + swirl * math.sqrt(nid)
+        a = (nid % arms) * arm_base + swirl * math.log(nid + 1.0)   # log spiral (matches node_positions)
         r = SPACING * math.sqrt(nid + 0.5)
         jx = (_hash01(nid * 2 + 1) - 0.5) * jitter * SPACING
         jy = (_hash01(nid * 2 + 5) - 0.5) * jitter * SPACING

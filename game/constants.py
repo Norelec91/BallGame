@@ -44,20 +44,21 @@ PLAYER_COLORS = [
 ]
 
 # --- Galaxy map geometry (the layout IS the gameplay) ---
-# A node's position is a pure, deterministic function of its id: a spiral-arm disk. Each id is
-# assigned to one of GALAXY_ARMS arms; its radius grows as SPACING*sqrt(id) (uniform disk fill)
-# and its angle is the arm's base angle plus GALAXY_SWIRL*sqrt(id), so the arms wind outward from
-# the center into a spiral galaxy with NO overlaps. The lowest ids land in the center, so the
-# Doronzo block is the galactic core. A cartesian jitter gives the arms thickness. Edges connect
-# each node to its nearest neighbors IN SPACE (not by id) and weigh by the drawn distance, so the
-# map a player sees matches the travel graph. These values are MIRRORED in webapp/app-map.js
-# (computeGraphLayout) and MUST stay in sync, or drawn distances stop matching wired edges.
-GALAXY_ARMS = 2              # number of spiral arms (2 = Milky-Way-like)
-GALAXY_SWIRL = 0.2           # how tightly arms wind: angle gains SWIRL*sqrt(id) (~1.5 turns at ~2k nodes)
+# A node's position is a pure, deterministic function of its id: a LOGARITHMIC spiral disk. Each id
+# is assigned to one of GALAXY_ARMS arms; its radius grows as SPACING*sqrt(id) (uniform disk fill)
+# and its angle is the arm's base angle plus GALAXY_SWIRL*ln(id), a log spiral with a constant pitch
+# — long, sweeping arms that look the same at ANY galaxy size (turns grow only as ln N, so it never
+# degenerates into concentric rings the way the old angle∝sqrt(id) Archimedean spiral did at scale).
+# The lowest ids land in the center, so the Doronzo block is the galactic core. A constant cartesian
+# jitter gives the arms thickness. Edges connect each node to its nearest neighbors IN SPACE (not by
+# id) and weigh by the drawn distance, so the map a player sees matches the travel graph. These values
+# (and the ln-spiral formula) are MIRRORED in webapp/lib/galaxy-layout.js (computeGraphLayout) and
+# MUST stay in sync, or drawn distances stop matching wired edges.
+GALAXY_ARMS = 4              # number of spiral arms
+GALAXY_SWIRL = 1.7           # log-spiral coefficient: angle gains SWIRL*ln(id) (higher = more wound)
 GALAXY_DISK_SPACING = 60.0   # radius coefficient: r = SPACING * sqrt(id)
-GALAXY_JITTER = 1.0          # arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled): keeps the
-                             # spiral's shape at any node count. Radius-scaled jitter grew with r and
-                             # collapsed the disk into noise past ~15k nodes. Tune for thicker/thinner arms.
+GALAXY_JITTER = 5.0          # arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled): keeps the
+                             # spiral's shape at any node count. Tune for thicker/thinner arms.
 
 # Bridge wiring. Each node links to a random 1..MAX of its nearest neighbors in space (total
 # degree is unbounded: incoming links add up). The one-time tools/rewire_galaxy.py rebuilds all

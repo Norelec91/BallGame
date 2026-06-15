@@ -13,10 +13,10 @@
  * and the map controller share one copy.
  */
 
-const GALAXY_ARMS = 2;            // must equal GALAXY_ARMS
-const GALAXY_SWIRL = 0.2;         // must equal GALAXY_SWIRL
+const GALAXY_ARMS = 4;            // must equal GALAXY_ARMS
+const GALAXY_SWIRL = 1.7;         // log-spiral coefficient: angle gains SWIRL*ln(id) — must equal GALAXY_SWIRL
 const GALAXY_DISK_SPACING = 60;   // radius coefficient: r = SPACING * sqrt(id)
-const GALAXY_JITTER = 1.0;        // arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled); must equal GALAXY_JITTER
+const GALAXY_JITTER = 5.0;        // arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled); must equal GALAXY_JITTER
 
 // Deterministic hash -> [0,1), so jittered positions are stable across sessions without being
 // stored. Pure function of an integer (node id).
@@ -34,7 +34,9 @@ function computeGraphLayout(nodeIds) {
   if (!nodeIds.length) return out;
   const armBase = 2 * Math.PI / GALAXY_ARMS;
   for (const id of nodeIds) {
-    const a = (id % GALAXY_ARMS) * armBase + GALAXY_SWIRL * Math.sqrt(id);
+    // Logarithmic spiral: angle ∝ ln(id) (constant pitch → long sweeping arms at any size). Radius
+    // stays ∝ sqrt(id) (uniform fill). MUST match game/galaxy_layout.node_positions.
+    const a = (id % GALAXY_ARMS) * armBase + GALAXY_SWIRL * Math.log(id + 1.0);
     const r = GALAXY_DISK_SPACING * Math.sqrt(id + 0.5);
     // Jitter scales with the (constant) disk spacing, NOT the radius — keeps arm thickness constant so
     // the spiral holds its shape at any node count (radius-scaled jitter collapsed the disk at scale).

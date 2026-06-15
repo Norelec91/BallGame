@@ -1,9 +1,10 @@
 """Deterministic galaxy map geometry — the layout IS the gameplay.
 
 There are no clusters here. A node's position is a pure, deterministic function of its id: a
-spiral-arm disk — id is assigned to one of GALAXY_ARMS arms, its radius grows as SPACING*sqrt(id)
-(uniform disk fill) and its angle is the arm base plus GALAXY_SWIRL*sqrt(id), so the arms wind
-outward into a spiral galaxy with NO overlaps. The lowest ids are in the center (the Doronzo
+logarithmic-spiral disk — id is assigned to one of GALAXY_ARMS arms, its radius grows as
+SPACING*sqrt(id) (uniform disk fill) and its angle is the arm base plus GALAXY_SWIRL*ln(id), a log
+spiral with constant pitch — long sweeping arms that look the same at ANY size (turns grow only as
+ln N, so it never degenerates into concentric rings the way angle∝sqrt(id) did). The lowest ids are in the center (the Doronzo
 core) and the galaxy grows outward by id. A jitter proportional to the (constant) disk spacing —
 NOT the radius — gives the arms a constant thickness, so the spiral keeps its shape at any node
 count (radius-scaled jitter grew with r and collapsed the disk into noise past ~15k nodes). Edges
@@ -55,7 +56,9 @@ def node_positions(node_ids) -> dict[int, tuple[float, float]]:
     out: dict[int, tuple[float, float]] = {}
     arm_base = 2.0 * math.pi / GALAXY_ARMS
     for nid in set(node_ids):
-        a = (nid % GALAXY_ARMS) * arm_base + GALAXY_SWIRL * math.sqrt(nid)
+        # Logarithmic spiral: angle ∝ ln(id) gives a constant pitch → long sweeping arms that keep the
+        # same look at any galaxy size (turns grow only as ln N). Radius stays ∝ sqrt(id) (uniform fill).
+        a = (nid % GALAXY_ARMS) * arm_base + GALAXY_SWIRL * math.log(nid + 1.0)
         r = GALAXY_DISK_SPACING * math.sqrt(nid + 0.5)
         # Jitter is a CONSTANT fraction of the disk spacing — NOT of the radius. The disk has uniform
         # density (r ∝ sqrt(id)), so the local node spacing is ~constant; a radius-scaled jitter grew
