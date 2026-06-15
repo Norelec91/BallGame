@@ -16,6 +16,7 @@ import random
 import time
 
 from sqlalchemy import text
+from sqlalchemy.orm import aliased
 
 from models import ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 
@@ -55,11 +56,26 @@ def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
     db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, weight)))
 
 
+# A new node always gets the largest id (MAX+1), so it sits on the outer rim and its nearest
+# neighbours IN SPACE are other rim nodes — i.e. the most-recent (highest) ids. Searching only the
+# last _WIRE_CANDIDATE_WINDOW ids instead of the whole galaxy keeps wiring O(1) per node (it was O(N),
+# which made registration O(N²) and crawled as the galaxy grew). The window is far larger than the
+# radial reach of the nearest neighbours (~2*sqrt(id)), so it always contains the true nearest — an
+# identical result to a full scan up to ~1M nodes (raise it if the galaxy ever gets that big).
+_WIRE_CANDIDATE_WINDOW = 2048
+
+
 def _wire_new_node(db, node: SpaceNode) -> None:
     """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbors
     IN SPACE, always including the single nearest so the node joins the connected graph. Edge
     weights scale with the drawn distance, so the map matches the travel graph."""
-    existing = [r[0] for r in db.query(SpaceNode.id).filter(SpaceNode.id != node.id).all()]
+    existing = [
+        r[0] for r in db.query(SpaceNode.id)
+        .filter(SpaceNode.id != node.id)
+        .order_by(SpaceNode.id.desc())
+        .limit(_WIRE_CANDIDATE_WINDOW)
+        .all()
+    ]
     if not existing:
         return  # very first node of the galaxy: nothing to link to yet
     pos = node_positions([node.id, *existing])
@@ -371,26 +387,21 @@ def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
     rather than handing out two far-apart planets. Only the two returned planets are locked
     (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the whole free set.
     """
-    free_nodes = {
-        nid for (nid,) in db.query(Planet.node_id).filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-        )
-    }
-    if len(free_nodes) < 2:
-        return None
-
-    # Free planets joined by a real edge, lightest (shortest hop) first, so the capital and the
-    # tutorial colony land a single nearest-neighbor hop apart on the map. Only the lightest few
-    # are fetched: the cheapest edge is almost always lockable, and capping the result keeps this
-    # bounded even if the free pool ever grows large (the IN scan rides the (node_a_id, node_b_id)
-    # PK index, so it touches only free nodes' edges, not the whole connections table).
+    # Lightest (shortest-hop) edges joining two public unclaimed planets, found entirely DB-side by
+    # joining a free Planet onto each endpoint — instead of pulling EVERY free node id into Python and
+    # passing them as a giant IN(...) list, which grew with the free pool (PLANETS_PER_PLAYER per
+    # player) and dominated registration time. Capped by LIMIT, so the capital + tutorial colony land
+    # a single nearest-neighbor hop apart and the query stays bounded no matter how big the galaxy is.
+    free_a = aliased(Planet)
+    free_b = aliased(Planet)
     candidate_pairs = [
         (a, b)
         for (a, b) in db.query(NodeConnection.node_a_id, NodeConnection.node_b_id)
+        .join(free_a, free_a.node_id == NodeConnection.node_a_id)
+        .join(free_b, free_b.node_id == NodeConnection.node_b_id)
         .filter(
-            NodeConnection.node_a_id.in_(free_nodes),
-            NodeConnection.node_b_id.in_(free_nodes),
+            free_a.owner_id.is_(None), free_a.tutorial_owner_id.is_(None),
+            free_b.owner_id.is_(None), free_b.tutorial_owner_id.is_(None),
         )
         .order_by(NodeConnection.weight.asc())
         .limit(_STARTER_PAIR_EDGE_CANDIDATES)
