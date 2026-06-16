@@ -165,6 +165,29 @@ def _place_new_node(db, node_id: int) -> tuple[float, float]:
             if _free(cx, cy):
                 sx, sy = cx, cy
                 break
+
+    # (3) Grow the disk: if the whole local window is saturated (no free spot near the seed — the
+    # growth frontier is full at this radius), march radially OUTWARD (away from the galaxy centre,
+    # keeping the arm angle) into the empty space beyond the current rim until ≥ md from all neighbours.
+    # New ids sit on the frontier, so a few steps reach open space; the galaxy just grows a touch larger
+    # rather than accepting an overlap. Re-fetches a small local window each step (it leaves the seed box).
+    if not _free(sx, sy):
+        rlen = math.hypot(seed_x, seed_y) or 1.0
+        ux, uy = seed_x / rlen, seed_y / rlen
+        cx, cy = seed_x, seed_y
+        win = md * 2.5
+        for _ in range(500):
+            cx += ux * (md * 0.5)
+            cy += uy * (md * 0.5)
+            local = db.query(SpaceNode.x, SpaceNode.y).filter(
+                SpaceNode.id != node_id,
+                SpaceNode.x.isnot(None),
+                SpaceNode.x >= cx - win, SpaceNode.x <= cx + win,
+                SpaceNode.y >= cy - win, SpaceNode.y <= cy + win,
+            ).all()
+            if all((cx - x) * (cx - x) + (cy - y) * (cy - y) >= md2 for (x, y) in local):
+                sx, sy = cx, cy
+                break
     return sx, sy
 
 

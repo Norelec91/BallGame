@@ -74,6 +74,8 @@ function createGalaxyControls(camera, dom, opts = {}) {
   let moved = 0;                       // accumulated |dx|+|dy| of the current drag
   let lastMoveT = 0;
   let vx = 0, vy = 0;                   // inertia velocity (world units/sec)
+  let panFresh = false;                 // first pan move after a pinch→pan handoff: skip the velocity
+                                        // sample (its dt is ~0, which would fling the inertia to the edge)
 
   // pinch / two-finger-tap tracking
   let pinchDist = 0, pinchStartT = 0, pinchMoved = 0, midMoved = 0;
@@ -270,6 +272,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
       }
       midMoved += Math.hypot(dmx, dmy); lastMid = { x: mx, y: my };
       pinchMoved += Math.abs(dist - pinchDist); pinchDist = dist;
+      vx = vy = 0;   // a two-finger gesture builds no coast inertia (avoids the midpoint-jump fling)
       return;
     }
     if (state === 'maybeQuick') {
@@ -290,8 +293,10 @@ function createGalaxyControls(camera, dom, opts = {}) {
       moved += Math.abs(dx) + Math.abs(dy);
       const z = camera.zoom;
       camera.position.x -= dx / z; camera.position.y += dy / z;
-      const now = performance.now(), dt = Math.max(1, now - lastMoveT) / 1000;
-      vx = (-dx / z) / dt; vy = (dy / z) / dt; lastMoveT = now;
+      const now = performance.now(), dt = Math.max(10, now - lastMoveT) / 1000;
+      if (panFresh) { vx = vy = 0; panFresh = false; }   // first move after a pinch handoff: no spike
+      else { vx = (-dx / z) / dt; vy = (dy / z) / dt; }
+      lastMoveT = now;
       fireChange();
       return;
     }
@@ -321,9 +326,12 @@ function createGalaxyControls(camera, dom, opts = {}) {
           twoTapPending = { mid: lastMid, until: performance.now() + TWO_TAP_GAP };
           state = 'idle';
         } else {
-          // Pinch→one-finger pan handoff: keep panning with the surviving finger.
+          // Pinch→one-finger pan handoff: keep panning with the surviving finger. Reset inertia and
+          // skip the next velocity sample — the midpoint→single-finger jump (with a ~0 dt) would
+          // otherwise produce a huge velocity and fling the map to the edge on release.
           const [id] = [...pointers.keys()];
           single = id; state = 'pan'; moved = 0; lastMoveT = performance.now();
+          vx = vy = 0; panFresh = true;
         }
         pinchDist = 0;
         return;

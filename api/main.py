@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
@@ -108,6 +109,11 @@ app.add_middleware(
     # webapp can read them when the API is served from a separate origin.
     expose_headers=["X-Auth-Token", "Date"],
 )
+
+# Gzip responses (the browser sends Accept-Encoding: gzip and decompresses transparently). The big win
+# is the full-galaxy /galaxy/graph payload — JSON text compresses ~5-10x, so the one-time map download
+# at scale drops from many MB to a fraction. minimum_size skips tiny responses where it isn't worth it.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # All HTTP API lives under /api so the webapp can own the site root.
 api_router = APIRouter(prefix="/api")
