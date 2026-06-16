@@ -703,6 +703,28 @@ def _m_0032_release_tutorial_colonies(db) -> None:
     db.execute(text("UPDATE planets SET tutorial_owner_id = NULL WHERE tutorial_owner_id IS NOT NULL"))
 
 
+def _m_0035_reposition_galaxy(db) -> None:
+    """Re-lay-out the WHOLE galaxy onto the current placement and rebuild every edge, in place. Needed
+    when the layout formula changed (the old 2-arm sqrt-spiral with no stored positions -> the 4-arm
+    log-spiral with stored, collision-free x/y): the existing edges were wired for the OLD positions, so
+    once 0033 adds x/y the map is inconsistent until repositioned + rewired — this does both atomically.
+    Preserves every node id / planet / ownership; snaps in-flight ships (their routes reference dropped
+    edges). HEAVY: at scale it runs for MINUTES at startup (one bbox query per node + a full rewire) —
+    rehearse on a copy of the database first. On a fresh create_all() DB the galaxy isn't seeded yet when
+    migrations run, so this is a no-op there; it does the work only on an existing (deployed) galaxy."""
+    from game.galaxy_generation import (
+        apply_galaxy_edges, build_galaxy_edges, galaxy_graph_connected, reposition_all_nodes,
+    )
+    reposition_all_nodes(db)
+    node_ids = [r[0] for r in db.execute(text("SELECT id FROM space_nodes")).fetchall()]
+    if not node_ids:
+        return
+    edges = build_galaxy_edges(db, node_ids)
+    if not galaxy_graph_connected(set(node_ids), edges):
+        raise RuntimeError("0035_reposition_galaxy: rebuilt graph is not fully connected — aborting")
+    apply_galaxy_edges(db, edges)
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -870,6 +892,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0034_space_node_xy_index",
         "Index space_nodes(x, y) for the spatial new-node placement bounding-box query",
         _m_0034_space_node_xy_index,
+    ),
+    (
+        "0035_reposition_galaxy",
+        "Re-lay-out the whole galaxy to the current placement (4-arm log-spiral, stored x/y) and rebuild all edges in place; preserves nodes/planets, snaps in-flight ships. Heavy — rehearse on a DB copy",
+        _m_0035_reposition_galaxy,
     ),
 ]
 

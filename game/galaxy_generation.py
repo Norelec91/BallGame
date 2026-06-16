@@ -11,10 +11,12 @@ any grouping. They are not auto-seeded or replenished: a planet lost to a player
 so the empire can only shrink over time.
 """
 
+import heapq
 import logging
 import math
 import random
 import time
+from collections import defaultdict, deque
 
 from sqlalchemy import text
 from sqlalchemy.orm import aliased
@@ -41,7 +43,7 @@ from .npc_players import (
     is_reserved_ship_name,
 )
 from .economy import apply_ship_upgrade, battery_capacity
-from .galaxy_layout import distance, edge_weight, node_positions
+from .galaxy_layout import _hash01, distance, edge_weight, node_positions
 from .planets import calculate_level
 from repositories.space_nodes import load_node_positions
 
@@ -92,6 +94,110 @@ def _wire_new_node(db, node: SpaceNode) -> None:
     own = (node.x, node.y)
     for (pid, px, py) in rows[:k]:  # always includes the single nearest
         _add_edge(db, node.id, pid, edge_weight(own, (px, py), node.id, pid))
+
+
+# ── Whole-galaxy rebuild (shared by tools/rewire_galaxy.py and the reposition migration) ──────────
+# These rebuild the ENTIRE galaxy in place — used to migrate an existing galaxy onto the current layout
+# (e.g. after the layout formula changes), preserving every node id / planet / ownership.
+
+def _deterministic_k(node_id: int) -> int:
+    """Reproducible link count in [MIN, MAX] for a node, so re-runs rebuild the same graph."""
+    span = BRIDGE_NEIGHBORS_MAX - BRIDGE_NEIGHBORS_MIN + 1
+    return BRIDGE_NEIGHBORS_MIN + int(_hash01(node_id * 2 + 3) * span)
+
+
+def _d2(pa, pb):
+    dx = pa[0] - pb[0]; dy = pa[1] - pb[1]
+    return dx * dx + dy * dy
+
+
+def _mst_pairs(pos, ids):
+    """Prim's MST over the node positions, so the rebuilt graph is guaranteed connected."""
+    if len(ids) < 2:
+        return []
+    root = ids[0]
+    best = {i: _d2(pos[i], pos[root]) for i in ids if i != root}
+    bestfrom = {i: root for i in best}
+    pairs = []
+    while best:
+        u = min(best, key=best.get)
+        pairs.append((bestfrom[u], u))
+        del best[u]
+        pu = pos[u]
+        for v in best:
+            d = _d2(pos[v], pu)
+            if d < best[v]:
+                best[v] = d; bestfrom[v] = u
+    return pairs
+
+
+def build_galaxy_edges(db, node_ids):
+    """Edge set following the stored positions: each node links to its _deterministic_k nearest
+    neighbours IN SPACE, plus an MST over the positions for guaranteed connectivity. Returns
+    [(a, b, weight)] with a < b. Weights scale with the drawn distance (edge_weight)."""
+    ids = sorted(node_ids)
+    pos = load_node_positions(db, ids)
+    pairs = set()
+    for nid in ids:
+        k = _deterministic_k(nid)
+        for peer in heapq.nsmallest(k + 1, ids, key=lambda o: _d2(pos[nid], pos[o])):
+            if peer == nid:
+                continue
+            pairs.add((nid, peer) if nid < peer else (peer, nid))
+    for a, b in _mst_pairs(pos, ids):
+        pairs.add((a, b) if a < b else (b, a))
+    return [(a, b, edge_weight(pos[a], pos[b], a, b)) for a, b in pairs]
+
+
+def galaxy_graph_connected(node_ids, edges) -> bool:
+    """BFS over the (a, b) edges; True if every node in node_ids is reachable from one root."""
+    adj = defaultdict(list)
+    for a, b, *_ in edges:
+        adj[a].append(b)
+        adj[b].append(a)
+    if not node_ids:
+        return True
+    root = next(iter(node_ids))
+    seen = {root}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in adj[u]:
+            if v not in seen:
+                seen.add(v)
+                q.append(v)
+    return len(seen) == len(node_ids)
+
+
+def apply_galaxy_edges(db, edges) -> int:
+    """Replace EVERY NodeConnection with `edges`, and snap in-flight ships (their routes reference the
+    dropped edges). Returns the number of ships snapped."""
+    db.query(NodeConnection).delete(synchronize_session=False)
+    for a, b, w in edges:
+        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, w)))
+    return db.query(Ship).filter(Ship.arrival_epoch_seconds != 0).update(
+        {
+            Ship.arrival_epoch_seconds: 0,
+            Ship.departure_epoch_seconds: 0,
+            Ship.final_arrival_epoch_seconds: 0,
+            Ship.next_hop_node_id: None,
+        },
+        synchronize_session=False,
+    )
+
+
+def reposition_all_nodes(db) -> int:
+    """Re-place EVERY existing node with the incremental collision-free placement (_place_new_node), in
+    id order — so an existing galaxy adopts the current layout exactly as a fresh build would, while
+    keeping every node id / planet / ownership. Clears x/y first, then each node is placed against the
+    already-repositioned lower-id nodes (the same growing-frontier process as live registration). HEAVY:
+    one bbox query per node. Returns the node count."""
+    db.execute(text("UPDATE space_nodes SET x = NULL, y = NULL"))
+    ids = [r[0] for r in db.query(SpaceNode.id).order_by(SpaceNode.id.asc()).all()]
+    for nid in ids:
+        x, y = _place_new_node(db, nid)
+        db.execute(text("UPDATE space_nodes SET x = :x, y = :y WHERE id = :id"), {"x": x, "y": y, "id": nid})
+    return len(ids)
 
 
 # Node ids drive the map position (r = sqrt(id) in game/galaxy_layout.py), so they must stay packed
