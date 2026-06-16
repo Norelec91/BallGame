@@ -77,7 +77,31 @@ function playUiSound(name = 'click') {
     a.play().catch(() => {});
   } catch (_) {}
 }
+function _isAppWrapped() {
+  // True when running as an installed PWA (standalone) or inside a Capacitor native wrapper, as opposed
+  // to a plain browser tab.
+  try {
+    const cap = window.Capacitor;
+    if (cap && (typeof cap.isNativePlatform !== 'function' || cap.isNativePlatform())) return true;
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+    if (window.navigator && window.navigator.standalone === true) return true;  // iOS home-screen webapp
+  } catch (_) {}
+  return false;
+}
+function _isMobile() {
+  try {
+    if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') return navigator.userAgentData.mobile;
+    return /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|BlackBerry|Opera Mini|IEMobile/i.test(navigator.userAgent || '');
+  } catch (_) {
+    return false;
+  }
+}
 function _gameHasAudioFocus() {
+  // Background music ONLY on a desktop browser tab: there the music keeps playing when the tab is hidden
+  // or the window loses focus (only the autoplay policy gates the first play, via the gesture-retry in
+  // _handleMusicPlayBlocked). On mobile browsers, in an installed PWA, or inside a Capacitor wrapper, keep
+  // the original behaviour and pause when hidden/blurred.
+  if (!_isAppWrapped() && !_isMobile()) return true;
   return document.visibilityState !== 'hidden' && document.hasFocus();
 }
 function _pauseMusic(reset = false) {
