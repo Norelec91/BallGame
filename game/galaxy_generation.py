@@ -41,7 +41,7 @@ from .npc_players import (
     is_reserved_ship_name,
 )
 from .economy import apply_ship_upgrade, battery_capacity
-from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
+from .galaxy_layout import distance, edge_weight, node_positions
 from .planets import calculate_level
 from repositories.space_nodes import load_node_positions
 
@@ -59,34 +59,39 @@ def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
     db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, weight)))
 
 
-# A new node always gets the largest id (MAX+1), so it sits on the outer rim and its nearest
-# neighbours IN SPACE are other rim nodes — i.e. the most-recent (highest) ids. Searching only the
-# last _WIRE_CANDIDATE_WINDOW ids instead of the whole galaxy keeps wiring O(1) per node (it was O(N),
-# which made registration O(N²) and crawled as the galaxy grew). The window is far larger than the
-# radial reach of the nearest neighbours (~2*sqrt(id)), so it always contains the true nearest — an
-# identical result to a full scan up to ~1M nodes (raise it if the galaxy ever gets that big).
-_WIRE_CANDIDATE_WINDOW = 2048
-
-
 def _wire_new_node(db, node: SpaceNode) -> None:
-    """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbors
-    IN SPACE, always including the single nearest so the node joins the connected graph. Edge
-    weights scale with the drawn distance, so the map matches the travel graph."""
-    existing = [
-        r[0] for r in db.query(SpaceNode.id)
-        .filter(SpaceNode.id != node.id)
-        .order_by(SpaceNode.id.desc())
-        .limit(_WIRE_CANDIDATE_WINDOW)
-        .all()
-    ]
-    if not existing:
+    """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbours
+    IN SPACE, always including the single nearest so the node joins the connected graph (every node
+    attaches to an earlier one, so the graph stays connected). Edge weights scale with the drawn
+    distance, so the map matches the travel graph.
+
+    Neighbours are found with a bounding-box query on the stored x/y (the ix_space_nodes_xy index),
+    not an id window: positions are stored now, so the true spatial neighbours are whatever sits near
+    this node regardless of id. The box starts a few × MIN_DIST wide and DOUBLES until it contains
+    enough candidates, so a node in a sparse region still finds (and connects to) its nearest — no
+    full-table read per node."""
+    if node.x is None or node.y is None:
+        return
+    md = GALAXY_MIN_NODE_DIST
+    rows = []
+    R = md * 4.0
+    for _ in range(8):
+        rows = db.query(SpaceNode.id, SpaceNode.x, SpaceNode.y).filter(
+            SpaceNode.id != node.id,
+            SpaceNode.x.isnot(None),
+            SpaceNode.x >= node.x - R, SpaceNode.x <= node.x + R,
+            SpaceNode.y >= node.y - R, SpaceNode.y <= node.y + R,
+        ).all()
+        if len(rows) >= BRIDGE_NEIGHBORS_MAX:
+            break
+        R *= 2.0
+    if not rows:
         return  # very first node of the galaxy: nothing to link to yet
-    pos = load_node_positions(db, [node.id, *existing])
-    candidates = nearest_nodes(pos, node.id, BRIDGE_NEIGHBORS_MAX, candidates=existing)
-    k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(candidates)))
-    peers = candidates[:k]  # sorted nearest-first, so peers always includes the nearest node
-    for pid in peers:
-        _add_edge(db, node.id, pid, edge_weight(pos[node.id], pos[pid], node.id, pid))
+    rows.sort(key=lambda r: (r[1] - node.x) ** 2 + (r[2] - node.y) ** 2)  # nearest first
+    k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(rows)))
+    own = (node.x, node.y)
+    for (pid, px, py) in rows[:k]:  # always includes the single nearest
+        _add_edge(db, node.id, pid, edge_weight(own, (px, py), node.id, pid))
 
 
 # Node ids drive the map position (r = sqrt(id) in game/galaxy_layout.py), so they must stay packed
