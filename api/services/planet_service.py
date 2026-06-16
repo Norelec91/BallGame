@@ -11,6 +11,7 @@ from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
 from game.galaxy_generation import is_reserved_planet_name
 from repositories.space_nodes import load_node_positions
+from game.galaxy_layout import node_positions
 
 
 def _planet_query(db: Session):
@@ -128,9 +129,11 @@ def galaxy_graph(db: Session, player) -> dict:
     pair. Positions are now stored (space_nodes.x/y, relaxed for non-overlap) and shipped so the client
     draws them directly instead of recomputing the id formula. Edge weight is omitted (unused client-side)."""
     node_rows = db.query(SpaceNode.id, SpaceNode.name, SpaceNode.x, SpaceNode.y).all()
-    # Stored positions, with the formula fallback applied once for any node still missing x/y (pre-relax
-    # or freshly minted) so every node ships with a concrete point.
-    node_pos = load_node_positions(db, [i for (i, _nm, _x, _y) in node_rows])
+    # Stored x/y come straight from this query; only nodes still missing a position (pre-relax / not yet
+    # placed) need the arm-formula fallback, computed just for those ids — never re-query x/y for the
+    # whole galaxy (an IN-list over every node id was the slow part).
+    _missing = [i for (i, _nm, x, y) in node_rows if x is None or y is None]
+    _fallback = node_positions(_missing) if _missing else {}
     # Planet info per node. A node with no planet renders as a plain node, not a coloured planet. `pid` =
     # planet id
     # (for /planets/{id} detail on selection); `ap` = [atmosphere, temperature, grass, plants, trees, hue]
@@ -144,10 +147,11 @@ def galaxy_graph(db: Session, player) -> dict:
         ).all()
     }
     nodes = []
-    for (i, nm, _x, _y) in node_rows:
+    for (i, nm, x, y) in node_rows:
         info = pinfo.get(i)
-        px, py = node_pos[i]
-        n = {"id": i, "name": nm, "x": px, "y": py, "p": 1 if info else 0, "c": 1 if (info and info[1]) else 0}
+        if x is None or y is None:
+            x, y = _fallback[i]
+        n = {"id": i, "name": nm, "x": x, "y": y, "p": 1 if info else 0, "c": 1 if (info and info[1]) else 0}
         if info:
             n["pid"] = info[0]
             n["ap"] = info[2]
