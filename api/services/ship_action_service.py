@@ -167,20 +167,31 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
     speed = max(1, engine_speed(db, ship))
 
     if f < 0.01:
-        ship.arrival_epoch_seconds = 0
-        ship.final_arrival_epoch_seconds = 0
-        ship.initial_departure_epoch_seconds = 0
-        ship.next_hop_node_id = None
+        # The ship has barely left origin → treat it as still AT origin and (re)start the journey from
+        # there NOW. Previously this zeroed the route and waited for the tick to launch it, which left
+        # the ship idle with NO ETA until the next tick / the next node (the "no ETA on Move-here while
+        # moving" bug). Starting immediately mirrors a normal move from a docked ship.
+        ship.current_node_id = origin_id
         ship.destination_node_id = final_dest_id
         if final_dest_id == origin_id:
-            server_path = [origin_id]
-            onward_eta = 0
-        else:
-            server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
-            onward_eta = _path_eta_seconds(db, server_path, speed)
-        # The ship is effectively still at the origin; the tick starts the onward journey, but
-        # report the real ETA to the final destination so the message isn't misleading.
-        return MoveResult(final_dest_id, origin_id, 0, 0, 0, onward_eta, ship.departure_epoch_seconds, 0, 0,
+            ship.next_hop_node_id = None
+            ship.departure_epoch_seconds = 0
+            ship.arrival_epoch_seconds = 0
+            ship.final_arrival_epoch_seconds = 0
+            ship.initial_departure_epoch_seconds = 0
+            return MoveResult(final_dest_id, None, 0, 0, 0, 0, 0, 0, 0,
+                              current_node_id=origin_id, path=[origin_id])
+        server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
+        onward_eta = _path_eta_seconds(db, server_path, speed)
+        next_hop_id = server_path[1] if len(server_path) > 1 else origin_id
+        first_eta = hop_travel_seconds(edge_weight(db, origin_id, next_hop_id) or 1, speed)
+        ship.next_hop_node_id = next_hop_id
+        ship.departure_epoch_seconds = now
+        ship.arrival_epoch_seconds = now + first_eta
+        ship.final_arrival_epoch_seconds = now + onward_eta
+        ship.initial_departure_epoch_seconds = now
+        return MoveResult(final_dest_id, next_hop_id, len(server_path) - 1, 0, first_eta, onward_eta,
+                          now, now + first_eta, now + onward_eta,
                           current_node_id=origin_id, path=server_path)
 
     # Returning to the origin re-covers the same fraction f of the hop at the same
