@@ -24,11 +24,9 @@ function onSSEEvent(event, fn) {
 const _hooks = {
   playUiSound: () => {},
   showTopAlert: () => {},
-  refreshMissionObjective: () => Promise.resolve(),
   syncShipTravelAnimation: (ship) => ship,
   anchorShipEnergy: () => {},
   updateStoredPlayer: () => {},
-  onboardingIsComplete: () => true,
 };
 function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
 
@@ -69,7 +67,6 @@ function startSSE() {
     if (idx !== -1) Object.assign(S.planets[idx], data);
     if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
     (_sseHandlers['planet'] || []).forEach(fn => fn(data));
-    if (S.missionObjective) _hooks.refreshMissionObjective().catch(() => {});
   });
   // Named event: ship state change from tick
   src.addEventListener('ship', (e) => {
@@ -78,21 +75,15 @@ function startSSE() {
       S.ship = _hooks.syncShipTravelAnimation({ ...S.ship, ...data });
       _hooks.anchorShipEnergy();
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
-      if (S.missionObjective) _hooks.refreshMissionObjective().catch(() => {});
     } else {
       (_sseHandlers['foreign_ship'] || []).forEach(fn => fn(data));
     }
   });
-  // Named event: player profile / onboarding state updated.
+  // Named event: player profile state updated.
   src.addEventListener('player', (e) => {
     const data = JSON.parse(e.data);
-    const wasOnboardingComplete = _hooks.onboardingIsComplete();
     if (S.player?.id === data.id) _hooks.updateStoredPlayer(data);
     (_sseHandlers['player'] || []).forEach(fn => fn(data));
-    const onboardingChanged = Object.keys(data || {}).some(k => k.startsWith('onboarding_'));
-    if ((!wasOnboardingComplete && _hooks.onboardingIsComplete()) || (onboardingChanged && S.missionObjective)) {
-      _hooks.refreshMissionObjective().catch(() => {});
-    }
   });
   // Named event: new planets added to galaxy
   src.addEventListener('galaxy_updated', () => {

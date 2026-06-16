@@ -1,5 +1,5 @@
 import json
-from sqlalchemy import Column, BigInteger, Integer, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint, Index, text
+from sqlalchemy import Column, BigInteger, Integer, Float, String, Boolean, Text, UniqueConstraint, ForeignKey, CheckConstraint, Index, text
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -59,13 +59,20 @@ class SpaceNode(Base):
             unique=True,
             postgresql_where=text("name <> ''"),
         ),
+        # Spatial range scans for collision-free new-node placement (_place_new_node bounding-box query
+        # on x/y) instead of a full-table read per minted node.
+        Index("ix_space_nodes_xy", "x", "y"),
     )
 
     id      = Column(BigInteger, primary_key=True, autoincrement=True)
     type    = Column(String(32),  nullable=False)   # "planet"
     name    = Column(String(32), nullable=False)
-    # The galaxy is a pure graph (no geometry, no clusters): the map layout is a deterministic
-    # function of the node id (spiral-arm disk), computed on the client.
+    # Stored map position. The layout was historically a pure function of the node id (spiral-arm disk),
+    # but a random jitter occasionally dropped two nodes (near-)coincident. Positions are now persisted:
+    # seeded from the arm formula (game/galaxy_layout.node_positions) then relaxed to a guaranteed minimum
+    # separation (tools/relax_positions.py). NULL falls back to the formula (see load_node_positions).
+    x       = Column(Float, nullable=True)
+    y       = Column(Float, nullable=True)
     planet  = relationship("Planet", back_populates="node", uselist=False)
 
 

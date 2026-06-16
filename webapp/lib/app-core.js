@@ -22,7 +22,7 @@ import { onSSEEvent, startSSE, setSseHooks } from './sse.js';
 import { PLAYER_COLORS, noteOwnerColors, playerColor } from './palette.js';
 // Audio (UI sounds + ambient music) — leaf module; pref persistence injected below.
 import {
-  playUiSound, stopMusic, startGameMusic,
+  playUiSound, stopMusic, startGameMusic, nextMusic,
   toggleSound, toggleMusic, setAudioHooks,
 } from './audio.js';
 // Static game enums (biosphere types, ship module slots) — leaf module.
@@ -36,29 +36,16 @@ import { ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, r
 // Combat-stance labels (the combat-preview modal labels the ship's stance) — leaf module. The stance
 // button + toggle now live in ui/StanceButton.svelte, which imports the rest of the model directly.
 import { DEFAULT_STANCE, STANCE_LABELS } from './stance.js';
-// Onboarding objective model — tuning constants + pure climate/biosphere step helpers — leaf module.
-import {
-  firstObjectiveState, setObjectiveHooks,
-  onboardingStep, onboardingRouteForAction,
-} from './onboarding-objectives.js';
 // Combat-preview math (Monte-Carlo win chance + effective/garrison stats) — pure leaf module.
 import { shipCombatPreviewStats, planetGarrisonStats, attackSuccessPreview } from './combat-preview.js';
-// Onboarding beat-modal flow (the climate/bio/harvest/claim teaching modals + first-voyage finale) —
-// leaf module; its localStorage/GAME couplings are injected via setOnboardingFlowHooks below.
-import {
-  setOnboardingFlowHooks, maybeCelebrateOnboardingComplete, closeOnboardingViewModalsOutsideRoute,
-  queueOnboardingModalAfterGesture,
-} from './onboarding-flow.js';
 
 // Wire the leaf modules' app couplings (injected so api.js/sse.js/audio.js stay DOM-free leaves).
 setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('auth_token', t) });
 setSseHooks({
-  playUiSound, showTopAlert, refreshMissionObjective,
-  syncShipTravelAnimation, anchorShipEnergy, updateStoredPlayer, onboardingIsComplete,
+  playUiSound, showTopAlert,
+  syncShipTravelAnimation, anchorShipEnergy, updateStoredPlayer,
 });
 setAudioHooks({ persistPref: (k, v) => safeSetItem(k, v) });
-setObjectiveHooks({ getGame: () => GAME, onboardingFlags, firstVoyageDestination });
-setOnboardingFlowHooks({ persist: (k, v) => safeSetItem(k, v), getGame: () => GAME });
 
 // ── Safe storage ────────────────────────────────────────────────────────────────
 // localStorage writes can throw QuotaExceededError when storage is full or blocked
@@ -82,7 +69,6 @@ function safeSetItem(key, value) {
 
 // ── Game constants ────────────────────────────────────────────────────────────
 // BIO_TYPES/LABELS/OPTIONS and SHIP_SLOTS/LABELS/OPTIONS moved to game-enums.js (imported above).
-// FIRST_OBJECTIVE_* constants moved to onboarding-objectives.js (imported above).
 // PLAYER_COLORS, noteOwnerColors, playerColor moved to palette.js (imported above).
 
 // Cost/balance constants. The backend (game/constants.py) is the source of truth
@@ -295,8 +281,6 @@ function logout() {
   S.token = null;
   S.player = null;
   S.ship = null;
-  S.missionObjective = null;
-  S.missionTargetPlanet = null;
   S.mapCamera = null;  // don't carry the previous account's map framing into the next login
   localStorage.removeItem('auth_token');
   localStorage.removeItem('player');
@@ -307,8 +291,7 @@ function logout() {
 
 // updateAccountMenu / updateHeaderControls / closeAccountMenu removed: the account menu, bell and
 // sound/music controls are now owned reactively by AppHeader.svelte (from $player/$unreadCount/
-// $soundEnabled/$musicEnabled). Their only non-DOM effect — re-applying the onboarding gate — is done
-// directly via applyOnboardingGate() at the navigation/auth sites.
+// $soundEnabled/$musicEnabled).
 
 function sortPlanets(planets) {
   return [...planets].sort((a, b) => (b.is_capital ? 1 : 0) - (a.is_capital ? 1 : 0) || a.name.localeCompare(b.name));
@@ -317,14 +300,6 @@ function sortPlanets(planets) {
 const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'forge', 'myplanets', 'login']);
 
 function _doNavigate(route, params) {
-  // Authoritative onboarding route guard (see isOnboardingRouteBlocked): the scripted
-  // tutorial gates Forge, My Planets, and the early Space Map. Hiding/disabling tabs is
-  // cosmetic; this blocks every path — programmatic navigate(), async buttons, browser
-  // history — from jumping ahead to a progression screen before its beat.
-  if (isOnboardingRouteBlocked(route)) {
-    route = onboardingSafeRoute();
-    params = undefined;
-  }
   if (RT.screenAbort) RT.screenAbort.abort();
   RT.screenAbort = new AbortController();
   if (RT.etaInterval) { clearInterval(RT.etaInterval); RT.etaInterval = null; }
@@ -332,13 +307,11 @@ function _doNavigate(route, params) {
   S.navParams = params || null;
   S.navSeq = (S.navSeq || 0) + 1;   // bumps every navigation so the Svelte Router remounts the screen
   S.route = route;
-  closeOnboardingViewModalsOutsideRoute(route);
   // The Svelte Router (mounted into #main) renders the active screen reactively from S.route/S.navSeq;
   // _doNavigate no longer calls a registered render fn. The vanilla tab-bar chrome below stays for now.
   el('tab-bar').style.display = route === 'login' ? 'none' : 'flex';
   const topBar = el('top-bar');
   if (topBar) topBar.style.display = route === 'login' ? 'none' : 'flex';
-  applyOnboardingGate();
 }
 
 // (The topbar hull/energy display is now Topbar.svelte, which reads S.ship reactively and projects
@@ -480,163 +453,9 @@ function openNotifDrawer() {
   S.notifOpen = true;
 }
 
-// Re-apply onboarding gating after relevant state changes. (The old objective-bar DOM clearing it also
-// did is gone — that bar is owned reactively now; see applyOnboardingGate.)
-function refreshOnboardingChrome() {
-  applyOnboardingGate();
-}
-
-function onboardingIsComplete() {
-  return !!(S.player?.onboarding_completed_at || S.player?.onboarding_claim_complete);
-}
-
-function onboardingFlags() {
-  return {
-    complete: onboardingIsComplete(),
-    home: !!S.player?.onboarding_home_complete,
-    cargo: !!S.player?.onboarding_cargo_complete,
-    voyage: !!S.player?.onboarding_voyage_complete,
-    claim: !!S.player?.onboarding_claim_complete,
-  };
-}
-
-// onboardingStep / isOnboardingObjective and the action->route helpers moved to onboarding-objectives.js
-// (pure predicates, imported above). The hard-gate they drive (hide Forge/My Planets/early Space Map
-// until the 4-beat onboarding completes) is enforced here and in TabBar.svelte.
-function applyOnboardingGate() {
-  // Tab visibility and the rankings button are now reactive (TabBar.svelte / AppHeader.svelte). The
-  // only remaining bit is closing the leaderboard drawer (LeaderboardDrawer.svelte) during onboarding.
-  if (onboardingStep()) S.leaderboardOpen = false;
-}
-
-// True when the scripted onboarding must not let the player reach `route` yet.
-// Mirrors the tab-visibility rules in applyOnboardingGate, but is enforced in the
-// router so programmatic navigation cannot bypass it. Profile/player-profile and
-// other non-progression routes stay reachable.
-function isOnboardingRouteBlocked(route) {
-  const step = onboardingStep();
-  if (!step || route === 'login') return false;
-  if (route === 'forge' || route === 'myplanets') return true;
-  if (route === 'map') {
-    const actionKind = String(S.missionObjective?.action || '').split(':')[0];
-    return !(step === '4/4' || actionKind === 'map');
-  }
-  return false;
-}
-
-// The route to fall back to when a blocked navigation is intercepted: the current
-// onboarding beat's route, else the current screen, else the planet home.
-function onboardingSafeRoute() {
-  const actionRoute = S.missionObjective?.action
-    ? onboardingRouteForAction(S.missionObjective.action)
-    : null;
-  if (actionRoute && !isOnboardingRouteBlocked(actionRoute)) return actionRoute;
-  if (S.route && S.route !== 'login' && !isOnboardingRouteBlocked(S.route)) return S.route;
-  return 'planet';
-}
-
-// maybeCelebrateOnboardingComplete moved to onboarding-flow.js (imported above). The legacy
-// renderMissionObjectiveBar/clearInlineOnboardingObjective DOM clearers were removed: onboarding focus
-// is reactive (the Svelte screens' `use:onbFocus` actions + Map.svelte's marker) and the
-// #mission-objective-bar is left empty.
-
-// onboardingRouteForAction, onboardingModalRouteForObjective, onboardingObjectivesMatch and
-// onboardingModalCanOpen moved to onboarding-objectives.js; closeOnboardingViewModalsOutsideRoute moved
-// to onboarding-flow.js (both imported above).
-
 // ballColorName, ballQty, ballItemId moved to ball-utils.js (imported above).
 
-function distanceBetweenNodes(a, b) {
-  const dx = Number(a?.x || 0) - Number(b?.x || 0);
-  const dy = Number(a?.y || 0) - Number(b?.y || 0);
-  const dz = Number(a?.z || 0) - Number(b?.z || 0);
-  return Math.hypot(dx, dy, dz);
-}
-
-function firstVoyageDestination(home, planets = S.planets) {
-  if (!home?.node_id) return null;
-  const notHome = p => p?.node_id && p.node_id !== home.node_id;
-  const remembered = S.firstVoyageTargetNodeId
-    ? (planets || []).find(p => notHome(p) && Number(p.node_id) === Number(S.firstVoyageTargetNodeId))
-    : null;
-  if (remembered) return remembered;
-
-  const shipTargetNodeId = S.ship?.destination_node_id && Number(S.ship.destination_node_id) !== Number(home.node_id)
-    ? S.ship.destination_node_id
-    : ((!shipAtNode(S.ship, home.node_id) && S.ship?.current_node_id && Number(S.ship.current_node_id) !== Number(home.node_id))
-      ? S.ship.current_node_id
-      : null);
-  const shipTarget = shipTargetNodeId
-    ? (planets || []).find(p => notHome(p) && Number(p.node_id) === Number(shipTargetNodeId))
-    : null;
-  if (shipTarget) {
-    S.firstVoyageTargetNodeId = shipTarget.node_id;
-    return shipTarget;
-  }
-
-  const unclaimed = (planets || []).filter(p => notHome(p) && !p.owner_id);
-  const fallback = (planets || []).filter(p => notHome(p) && p.owner_id !== S.player?.id);
-  const candidates = unclaimed.length ? unclaimed : fallback;
-  const target = candidates
-    .slice()
-    .sort((a, b) => distanceBetweenNodes(home, a) - distanceBetweenNodes(home, b))[0] || null;
-  if (target?.node_id) S.firstVoyageTargetNodeId = target.node_id;
-  return target;
-}
-
 // ballEtaToAfford moved to ball-utils.js (imported above).
-
-// Scripted onboarding: one clear win across four beats — (1) make Homeworld produce
-// more, (2) load balls, (3) reach the private colony target, (4) claim it.
-// No forge, modules, combat, or further colonies; those come after the finale.
-// climateAttributeLabel, firstObjectiveClimateAdjustment, firstObjectiveBioBody,
-// firstObjectiveMissingBioStep moved to onboarding-objectives.js (imported above).
-
-// firstObjectiveState moved to onboarding-objectives.js (imported above); its GAME / onboardingFlags /
-// firstVoyageDestination couplings are injected via setObjectiveHooks at init.
-
-async function refreshMissionObjective() {
-  if (!S.player) {
-    S.missionObjective = null;
-    S.missionTargetPlanet = null;
-    refreshOnboardingChrome();
-    return null;
-  }
-  if (onboardingIsComplete()) {
-    S.missionObjective = null;
-    S.missionTargetPlanet = null;
-    maybeCelebrateOnboardingComplete();
-    refreshOnboardingChrome();
-    return null;
-  }
-
-  const data = await api('GET', '/planets/');
-  S.planets = data.planets || [];
-  noteOwnerColors(S.planets);
-  const owned = S.planets.filter(p => p.owner_id === S.player?.id);
-  if (owned.length === 0) {
-    S.missionObjective = null;
-    S.missionTargetPlanet = null;
-    refreshOnboardingChrome();
-    return null;
-  }
-
-  const base = owned.find(p => p.is_capital) || owned[0];
-  const planet = await api('GET', `/planets/${base.id}`).catch(() => base);
-  const shipHere = shipAtPlanet(S.ship, planet);
-  const [planetItems, shipItems] = await Promise.all([
-    getPlanetInventory(planet.id),
-    S.ship?.id ? getShipInventory(S.ship.id) : Promise.resolve([]),
-  ]);
-  S.missionTargetPlanet = planet;
-  S.missionObjective = firstObjectiveState(planet, shipHere, planetItems, shipItems);
-
-  startGameMusic();
-  maybeCelebrateOnboardingComplete();
-  refreshOnboardingChrome();
-  queueOnboardingModalAfterGesture(S.missionObjective);
-  return S.missionObjective;
-}
 
 function closeNotifDrawer() {
   S.notifOpen = false;
@@ -657,18 +476,12 @@ async function afterLogin({ showCapital = false } = {}) {
   await loadShip();
   const capital = await getShipOrbitPlanet(S.ship);
   await loadNotifications();
-  await refreshMissionObjective().catch(e => console.warn('refreshMissionObjective:', e));
   startGameMusic();
   startSSE();
   registerPush();
-  // During scripted onboarding the Space Map is gated (applyOnboardingGate hides
-  // it until the voyage beat), so a reload should land on the current orbit screen.
-  const onboarding = !!onboardingStep();
-  if ((showCapital || onboarding) && capital) {
+  if (showCapital && capital) {
     S.currentPlanet = capital;
     navigate('planet', { planet: capital });
-  } else if (onboarding) {
-    navigate('ship');
   } else {
     navigate('map');
   }
@@ -823,10 +636,6 @@ function openCombatResultModal({ title = 'BATTLE RESULT', tone = 'even', outcome
   S.combatResult = { title, tone, outcomeLabel, rows, loot, action };
 }
 
-// The onboarding beat-modal builders (openOnboarding{Climate,Bio,Harvest,Claim,Complete}Modal), their
-// maybeShow* one-time gates, showQueuedOnboardingModal and queueOnboardingModalAfterGesture moved to
-// onboarding-flow.js (imported above).
-
 function openAttackResultModal(r, targetName = 'target') {
   const won = r.attacker_wins;
   const rows = [
@@ -921,7 +730,7 @@ function syncShipTravelAnimation(ship) {
 }
 
 // Only what the Svelte components (incl. the map's Map.svelte / map-logic) actually consume. Engine
-// internals (combat math, onboarding gating, transfer endpoints, audio toggles, …) stay module-private.
+// internals (combat math, transfer endpoints, audio toggles, …) stay module-private.
 export {
   S, RT, api, errorMessage, serverNowEpoch, shipEtaSecs, fmtNumber, ts, eta, clamp01,
   refreshShipHop, shipVisuallyArrived,
@@ -929,11 +738,10 @@ export {
   activeTravelAnim, travelAnimComplete, startEtaTimer, shipDestName,
   ownerName, ownerLabel, row, etaRow, capitalBadge,
   withBtn, playerColor, noteOwnerColors, el, main,
-  esc, alert_, showTopAlert, clearTopAlert, playUiSound, toggleSound, toggleMusic,
+  esc, alert_, showTopAlert, clearTopAlert, playUiSound, toggleSound, toggleMusic, nextMusic,
   saveAuth, refreshCurrentPlayer, logout,
   sortPlanets, navigate, navigateBack,
   openNotifDrawer, closeNotifDrawer, markAllRead,
-  refreshMissionObjective,
   afterLogin, loadShip, getShipOrbitPlanet,
   getShipInventory, getPlanetInventory, getDetectedShips, getVisibleShips, getShip,
   openAttackPreviewModal, openConquerPreviewModal,
@@ -942,5 +750,4 @@ export {
   BIO_TYPE_LABELS, SHIP_SLOT_OPTIONS,
   GAME, loadGameConfig, PLAYER_COLORS,
   rtsIcon, ballColorSwatch, ballColorEmoji, BALL_COLORS, ballQty,
-  onboardingIsComplete, onboardingStep,
 };

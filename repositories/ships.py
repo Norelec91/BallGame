@@ -3,8 +3,8 @@ from typing import Optional
 from sqlalchemy import or_
 
 from game.economy import detection_tier, effective_cloaking, effective_sensors
+from game.graph import nodes_within_hops
 from models import Planet, Ship, Item, Player, SpaceNode
-from repositories.players import onboarding_owner_ids
 
 
 def ship_for_user(db, player: Player) -> Optional[Ship]:
@@ -33,7 +33,6 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
     if ship.arrival_epoch_seconds != 0:
         return []
     sensors = effective_sensors(db, ship)
-    hidden_owner_ids = onboarding_owner_ids(db)
     rows = []
     for s in db.query(Ship).all():
         if s.id == ship.id:
@@ -45,8 +44,6 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
         if s.owner_id == ship.owner_id:
             tier = "intel"
         else:
-            if s.owner_id in hidden_owner_ids:
-                continue
             tier = detection_tier(sensors, effective_cloaking(db, s))
             if tier == "hidden":
                 continue
@@ -55,27 +52,32 @@ def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
 
 
 def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
-    """Every other player's ship the observer can detect anywhere on the map, with its
-    detection tier ('intel' or 'contact'); 'hidden' ones are excluded.
+    """Every other player's ship the observer can detect, with its detection tier ('intel' or
+    'contact'); 'hidden' ones are excluded.
 
-    Unlike ships_in_orbit_with_tier this ignores co-orbit/range entirely (the only gate is
-    sensors vs cloaking) and includes ships that are travelling, so the map can show enemy
+    Detection is gated by SENSOR RANGE on the graph: a ship is only detectable when its node is
+    within `effective_sensors` graph-hops of the observer's node (BFS; sensors 0 / unpowered → only
+    the observer's own node). Within range the tier is the usual sensors-vs-cloaking duel. Range
+    replaces the old whole-map scan, so the candidate set is the small reachable neighbourhood
+    instead of every ship on the map.
+
+    Includes ships that are travelling (gated by their current node), so the map can show enemy
     movement. The observer's own ships are skipped (the client draws those itself). Parked NPC
-    garrisons are excluded too — they are the bulk of the markers and make the map laggy; a
-    moving NPC raider still shows. This is a pure read: it relies on the tick to keep travelling
-    ships' hop state current rather than refreshing it on every poll.
+    garrisons are excluded too — a moving NPC raider still shows. This is a pure read: it relies on
+    the tick to keep travelling ships' hop state current rather than refreshing it on every poll.
     """
+    if observer_ship.current_node_id is None:
+        return []
     sensors = effective_sensors(db, observer_ship)
-    hidden_owner_ids = onboarding_owner_ids(db)
+    reach = nodes_within_hops(db, observer_ship.current_node_id, sensors)
     rows = []
-    # Hide parked NPC garrisons from the map (owner_id < 0, arrival_epoch_seconds == 0); a moving
-    # NPC raider (arrival_epoch_seconds != 0) and every human-player ship still show.
+    # Only ships sitting at a reachable node are candidates — a small, range-bounded set. A moving
+    # ship is gated by its current node; parked NPC garrisons (owner_id < 0, not travelling) stay hidden.
     for s in db.query(Ship).filter(
-        or_(Ship.owner_id >= 0, Ship.arrival_epoch_seconds != 0)
+        Ship.current_node_id.in_(reach),
+        or_(Ship.owner_id >= 0, Ship.arrival_epoch_seconds != 0),
     ).all():
         if s.owner_id == observer_ship.owner_id:
-            continue
-        if s.owner_id in hidden_owner_ids:
             continue
         tier = detection_tier(sensors, effective_cloaking(db, s))
         if tier == "hidden":

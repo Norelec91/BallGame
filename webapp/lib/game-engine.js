@@ -18,10 +18,10 @@
 
 import {
   S, api, playerColor, serverNowEpoch,
-  travelAnimComplete, refreshShipHop, onboardingIsComplete, loadShip,
+  travelAnimComplete, refreshShipHop, loadShip,
 } from './app-core.js';
 import {
-  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, mapOnboardingNodeId,
+  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
 } from './map-logic.js';
 import { storeOf } from './app-state.js';
@@ -142,19 +142,6 @@ export function clearDiveCache() { _diveParamsCache.clear(); }
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
 function handlePick(sx, sy) {
   if (!scene) return;
-  // While onboarding is incomplete the map is in guided mode: the camera is locked (taps still pass
-  // through, see controls) and only the current target planet is selectable — taps elsewhere are
-  // ignored so the flow stays on rails.
-  if (!onboardingIsComplete()) {
-    const onbId = mapOnboardingNodeId();
-    if (onbId == null) return;
-    const ni = scene.nodeIndex.find((n) => n && n.id === onbId);
-    if (!ni) return;
-    const p = scene.projectWorld(ni.x, ni.y);
-    const rr = Math.max(mapPickRadii().planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
-    if ((p.x - sx) ** 2 + (p.y - sy) ** 2 <= rr * rr) { selectWorld(ni.ref); scene.redraw(); }
-    return;
-  }
   const r = mapPickRadii();
   // When zoomed in the planet is drawn as a globe far larger than the dot — let the pick radius grow with it.
   const planetPickR = Math.max(r.planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
@@ -229,26 +216,18 @@ export function ensureEngine() {
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },
-      // The pulsing 3D onboarding marker (galaxy-scene overlay) tracks this node while a guided map
-      // beat is active; null hides it. Tap is handled by handlePick (gated above to this node).
-      onboardingTarget: () => (onboardingIsComplete() ? null : mapOnboardingNodeId()),
       onPick: handlePick, onDive: handleDive, onDoubleTap: handleDoubleTap,
     });
     scene.redraw();
-    const saved = onboardingIsComplete() ? S.mapCamera3 : null;
+    const saved = S.mapCamera3;
     if (saved) scene.setCamera(saved);
     else {
       scene.fit();
-      // During onboarding the camera is locked (only the target is tappable), so keep the fit() framing —
-      // which, with the restricted onboarding map, shows the capital AND the tutorial colony — instead of
-      // zooming into the ship, or the colony would sit off-screen and unreachable. Post-onboarding, zoom
-      // to the ship as the default framing.
-      if (onboardingIsComplete()) {
-        const sn = S.ship && _map.nodeCoords[S.ship.current_node_id];
-        if (sn) scene.setView(sn.x, sn.y, 8);
-      }
+      // Default framing: zoom to the player's ship.
+      const sn = S.ship && _map.nodeCoords[S.ship.current_node_id];
+      if (sn) scene.setView(sn.x, sn.y, 300);
     }
-    scene.setInteractive(onboardingIsComplete());
+    scene.setInteractive(true);
     window.addEventListener('resize', _onResize);
     _syncLoop();
     return scene;
@@ -265,53 +244,60 @@ function _stopLoop() { if (raf) { cancelAnimationFrame(raf); raf = null; } }
 function _syncLoop() { if (scene && _mode === 'overview' && !_paused) _startLoop(); else _stopLoop(); }
 
 // Ambient (need===1) render cadence: ship orbit / globe spin are slow, so ~30fps is imperceptible and
-// halves their per-frame cost vs full rAF. Full-rate (need===2) still renders every frame.
+// halves their per-frame cost vs full rAF.
 const AMBIENT_RENDER_DT = 1 / 30;
 
 function _startLoop() {
   if (raf) return;
-  let last = performance.now(), lastPathRef = _map.path, sinceRender = 0, ambientAccum = 0;
+  let last = performance.now(), lastPathRef = _map.path, sinceRender = 0;
   const frame = () => {
     if (!scene) { raf = null; return; }
-    const now = performance.now(); const dt = (now - last) / 1000; last = now;
-    // Draw the galaxy only in overview mode. While a planet is dived (mode 'planet'), the planet view —
-    // a separate webgl-stage view with its own loop — owns the canvas; drawing the galaxy too would make
-    // the two fight over the shared context.
-    if (_mode === 'overview' && !_paused) {
-      // Guard the whole render block: a single throwing frame must NOT break the rAF chain (that left the
-      // galaxy frozen until a page reload). On error we log once and keep looping — the next good frame
-      // recovers, and the message points at the root cause.
-      try {
-        if (_map.dirty) { _map.dirty = false; scene.redraw(); }
-        if (_map.colorDirty) { _map.colorDirty = false; scene.recolor(); }   // ownership recolour (cheap, in-place)
-        if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redrawPath(); }
-        scene.setInteractive(onboardingIsComplete());
-        // P1 render governor: tick every rAF (cheap; advances camera + reports what's animating); render
-        // every frame at full-rate, ~30fps when only ambient (orbit/spin), and not at all when idle.
-        const need = scene.tick(dt);
-        sinceRender += dt;
-        let doRender = need >= 2;
-        if (!doRender && need === 1) { ambientAccum += dt; if (ambientAccum >= AMBIENT_RENDER_DT) doRender = true; }
-        if (doRender) { scene.render(sinceRender); sinceRender = 0; ambientAccum = 0; }
-      } catch (e) {
-        if (!_loopErrLogged) { _loopErrLogged = true; console.error('galaxy render frame error:', e); }
+    // Wrap the ENTIRE frame body in try/finally and re-arm the rAF in the finally: a throw ANYWHERE in
+    // here (render, a frame callback, refreshVisibleShips, the ship-arrival check) must never break the
+    // rAF chain. A broken chain left the galaxy permanently frozen on a black screen with no recovery
+    // until a page reload — the inner try only covered the render block, so a throw in the tail killed it.
+    try {
+      const now = performance.now(); const dt = (now - last) / 1000; last = now;
+      // Draw the galaxy only in overview mode. While a planet is dived (mode 'planet'), the planet view —
+      // a separate webgl-stage view with its own loop — owns the canvas; drawing the galaxy too would make
+      // the two fight over the shared context.
+      if (_mode === 'overview' && !_paused) {
+        try {
+          if (_map.dirty) { _map.dirty = false; scene.redraw(); }
+          if (_map.colorDirty) { _map.colorDirty = false; scene.recolor(); }   // ownership recolour (cheap, in-place)
+          if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redrawPath(); }
+          // P1 render governor: tick every rAF (cheap; advances camera + reports what's animating); render
+          // every rAF at full-rate (panning etc.), ~30fps when only ambient (orbit/spin), and not at all
+          // when idle. sinceRender (time since the last draw) is the dt passed to render and gates ambient.
+          const need = scene.tick(dt);
+          sinceRender += dt;
+          let doRender = false;
+          if (need >= 2) doRender = true;                                  // full-rate: every rAF (uncapped)
+          else if (need === 1) doRender = sinceRender >= AMBIENT_RENDER_DT; // ambient ~30fps
+          if (doRender) { scene.render(sinceRender); sinceRender = 0; }
+        } catch (e) {
+          if (!_loopErrLogged) { _loopErrLogged = true; console.error('galaxy render frame error:', e); }
+        }
       }
+      for (const cb of _frameCbs) { try { cb(dt); } catch (e) { console.warn('engine frame cb:', e); } }
+      if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();
+      if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
+          (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) && !_map.shipArrivalRefreshing) {
+        _map.shipArrivalRefreshing = true; const prev = S.ship;
+        refreshShipHop(prev).finally(() => { _map.shipArrivalRefreshing = false; });
+      }
+    } catch (e) {
+      if (!_loopErrLogged) { _loopErrLogged = true; console.error('galaxy loop frame error:', e); }
+    } finally {
+      raf = requestAnimationFrame(frame);   // ALWAYS re-arm — no exception may kill the loop
     }
-    for (const cb of _frameCbs) { try { cb(dt); } catch (e) { console.warn('engine frame cb:', e); } }
-    if (Date.now() - (_map.visibleShipsFetchedAt || 0) >= MAP_VISIBLE_SHIPS_INTERVAL_MS) refreshVisibleShips();
-    if (S.ship && S.ship.arrival_epoch_seconds > 0 && !S.ship.paused_epoch_seconds &&
-        (travelAnimComplete(S.ship) || serverNowEpoch() >= S.ship.arrival_epoch_seconds) && !_map.shipArrivalRefreshing) {
-      _map.shipArrivalRefreshing = true; const prev = S.ship;
-      refreshShipHop(prev).finally(() => { _map.shipArrivalRefreshing = false; });
-    }
-    raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
 }
 
 // Persist the camera (call on logout / before teardown). The world otherwise stays alive for the app's
 // lifetime — that's the whole point of the persistent engine.
-export function saveCamera() { if (onboardingIsComplete() && scene) S.mapCamera3 = scene.getCamera(); }
+export function saveCamera() { if (scene) S.mapCamera3 = scene.getCamera(); }
 
 // ── planet dive (the world's "planet" mode) ──────────────────────────────────
 // Entering a planet pauses the galaxy and shows the 3D globe (planet-viewer.js, a webgl-stage view).

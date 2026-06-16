@@ -48,7 +48,6 @@ from api.notification_messages import (
     ship_stranded,
 )
 from api.services.mining_service import apply_planet_mining
-from api.services.onboarding_service import mark_onboarding_voyage_if_arrived
 
 logger = logging.getLogger(__name__)
 _NO_TICK_LOCK = object()
@@ -221,7 +220,6 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
         broadcast_after_commit(db, "galaxy_updated", {})
 
     arriving_cloaking = effective_cloaking(db, ship)
-    mark_onboarding_voyage_if_arrived(db, ship)
     ship_payload = _ship_payload(db, ship)
     for watcher in db.query(Ship).all():
         if (

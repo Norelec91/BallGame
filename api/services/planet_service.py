@@ -2,7 +2,7 @@
 import threading
 from collections import OrderedDict
 from typing import Optional, List
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 from models import NodeConnection, Planet, Ship, SpaceNode
@@ -10,8 +10,7 @@ from api.services import crud
 from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
 from game.galaxy_generation import is_reserved_planet_name
-from game.galaxy_layout import node_positions
-from repositories.players import onboarding_owner_ids
+from repositories.space_nodes import load_node_positions
 
 
 def _planet_query(db: Session):
@@ -39,61 +38,10 @@ def get_all_planets(db: Session, skip: int = 0, limit: int = 10000) -> List[Plan
     return _planet_query(db).offset(skip).limit(limit).all()
 
 
-def _can_see_all(player) -> bool:
-    return bool(getattr(player, "is_admin", False) or getattr(player, "is_owner", False))
-
-
-def _player_id(player_or_id) -> int:
-    return int(getattr(player_or_id, "id", player_or_id))
-
-
-def restricted_tutorial_node_ids(db: Session, player_or_id) -> Optional[set[int]]:
-    player_id = _player_id(player_or_id)
-    tutorial_node_ids = [
-        row[0] for row in db.query(Planet.node_id)
-        .filter(
-            Planet.tutorial_owner_id == player_id,
-            Planet.owner_id.is_(None),
-        )
-        .all()
-    ]
-    if not tutorial_node_ids:
-        return None
-
-    owned_node_ids = [
-        row[0] for row in db.query(Planet.node_id)
-        .filter(Planet.owner_id == player_id)
-        .all()
-    ]
-    if len(owned_node_ids) > 1:
-        return None
-    return set(owned_node_ids) | set(tutorial_node_ids)
-
-
 def visible_planets_query(db: Session, player) -> object:
-    query = _planet_query(db)
-    if _can_see_all(player):
-        return query
-
-    player_id = _player_id(player)
-    restricted = restricted_tutorial_node_ids(db, player_id)
-    if restricted is not None:
-        return query.filter(Planet.node_id.in_(restricted))
-
-    query = query.filter(or_(
-        Planet.tutorial_owner_id.is_(None),
-        Planet.tutorial_owner_id == player_id,
-        Planet.owner_id == player_id,
-    ))
-    # Hide the capital of players still in onboarding (their unclaimed tutorial colony is already
-    # hidden above); it goes public once they finish onboarding. The viewer keeps their own capital.
-    hidden_owner_ids = onboarding_owner_ids(db) - {player_id}
-    if hidden_owner_ids:
-        query = query.filter(or_(
-            Planet.owner_id.is_(None),
-            Planet.owner_id.notin_(hidden_owner_ids),
-        ))
-    return query
+    """All planets are visible to every player (no per-player hiding). The `player` arg is kept for
+    call-site compatibility."""
+    return _planet_query(db)
 
 
 def get_visible_planets(db: Session, player, skip: int = 0, limit: int = 10000) -> List[Planet]:
@@ -122,27 +70,8 @@ def get_visible_planet_by_name(db: Session, name: str, player) -> Optional[Plane
 
 
 def visible_node_ids(db: Session, player) -> set[int]:
-    if _can_see_all(player):
-        return {row[0] for row in db.query(SpaceNode.id).all()}
-
-    player_id = _player_id(player)
-    restricted = restricted_tutorial_node_ids(db, player_id)
-    if restricted is not None:
-        return restricted
-
-    hidden_tutorial_nodes = {
-        row[0] for row in db.query(Planet.node_id)
-        .filter(
-            Planet.tutorial_owner_id.isnot(None),
-            Planet.tutorial_owner_id != player_id,
-            or_(Planet.owner_id.is_(None), Planet.owner_id != player_id),
-        )
-        .all()
-    }
-    return {
-        row[0] for row in db.query(SpaceNode.id).all()
-        if row[0] not in hidden_tutorial_nodes
-    }
+    """All node ids are visible (full topology)."""
+    return {row[0] for row in db.query(SpaceNode.id).all()}
 
 
 def visible_nodes(db: Session, player) -> List[SpaceNode]:
@@ -157,39 +86,18 @@ def can_player_see_node(db: Session, node_id: int, player) -> bool:
 
 
 def map_edges(db: Session, player) -> list:
-    """Edges to render on the map. Normal players get the full graph topology, so the drawn
-    map is always a single connected component even though hidden tutorial colonies sit on
-    connecting paths (those colonies stay non-interactive via the planet list, which is what
-    actually enforces privacy — the map skeleton is not sensitive). Onboarding players keep
-    their restricted view: only edges fully inside their deliberately small node set."""
-    q = db.query(NodeConnection.node_a_id, NodeConnection.node_b_id, NodeConnection.weight)
-    restricted = restricted_tutorial_node_ids(db, player)
-    if restricted is not None:
-        if not restricted:
-            return []
-        q = q.filter(NodeConnection.node_a_id.in_(restricted), NodeConnection.node_b_id.in_(restricted))
-    return q.all()
+    """Edges to render on the map: the full graph topology (node id pairs + weight)."""
+    return db.query(NodeConnection.node_a_id, NodeConnection.node_b_id, NodeConnection.weight).all()
 
 
 def map_node_ids(db: Session, player) -> set[int]:
-    """Nodes to render. Normal players see the full node topology (so every edge is anchored
-    and the map stays connected); onboarding players keep their restricted set."""
-    restricted = restricted_tutorial_node_ids(db, player)
-    if restricted is not None:
-        return set(restricted)
+    """All node ids (full topology)."""
     return {row[0] for row in db.query(SpaceNode.id).all()}
 
 
 def map_nodes(db: Session, player) -> List[SpaceNode]:
-    """Nodes to render. Normal players get the full node topology in a single SELECT, instead of
-    fetching every id and re-querying with a giant IN (slow on a galaxy of thousands of nodes);
-    onboarding players keep their small restricted set."""
-    restricted = restricted_tutorial_node_ids(db, player)
-    if restricted is None:
-        return db.query(SpaceNode).all()
-    if not restricted:
-        return []
-    return db.query(SpaceNode).filter(SpaceNode.id.in_(restricted)).all()
+    """All nodes (full topology), in a single SELECT."""
+    return db.query(SpaceNode).all()
 
 
 def map_planets(db: Session, player) -> List[Planet]:
@@ -201,16 +109,13 @@ def map_planets(db: Session, player) -> List[Planet]:
 
 # Bump when the /galaxy/graph PAYLOAD SHAPE changes (new per-node fields, etc.) so clients drop their
 # IndexedDB-cached graph even when the topology counts are unchanged.
-_GRAPH_SCHEMA = "g2"
+_GRAPH_SCHEMA = "g3"  # bumped: graph now carries stored node positions (x/y) — clients refetch once
 
 
 def galaxy_version(db: Session, player) -> str:
     """Cheap signature of the galaxy TOPOLOGY (+ graph schema) the client polls to know whether its cached
     graph is stale. Changes when nodes/edges are added/removed (registration grows the galaxy) or the graph
-    schema bumps. Onboarding players get a per-restricted-set version so it invalidates when onboarding ends."""
-    restricted = restricted_tutorial_node_ids(db, player)
-    if restricted is not None:
-        return f"{_GRAPH_SCHEMA}:onb:" + ",".join(str(x) for x in sorted(restricted))
+    schema bumps."""
     n = db.query(func.count(SpaceNode.id)).scalar() or 0
     mx = db.query(func.max(SpaceNode.id)).scalar() or 0
     e = db.query(func.count(NodeConnection.node_a_id)).scalar() or 0
@@ -218,18 +123,16 @@ def galaxy_version(db: Session, player) -> str:
 
 
 def galaxy_graph(db: Session, player) -> dict:
-    """STATIC galaxy topology for full-local map rendering: every visible node (id + name + whether it
-    carries a visible planet + capital flag) and every edge as an (a, b) pair. Positions are NOT included
-    (the client derives them from the id). Edge weight is omitted (unused client-side)."""
-    restricted = restricted_tutorial_node_ids(db, player)
-    nq = db.query(SpaceNode.id, SpaceNode.name)
-    if restricted is not None:
-        if not restricted:
-            return {"nodes": [], "edges": []}
-        nq = nq.filter(SpaceNode.id.in_(restricted))
-    node_rows = nq.all()
-    # Planet info from the VISIBLE planet set (hides onboarding capitals etc.); a node whose planet is
-    # hidden stays in the topology but renders as a plain node, not a coloured planet. `pid` = planet id
+    """STATIC galaxy topology for full-local map rendering: every visible node (id + name + stored
+    map position x/y + whether it carries a visible planet + capital flag) and every edge as an (a, b)
+    pair. Positions are now stored (space_nodes.x/y, relaxed for non-overlap) and shipped so the client
+    draws them directly instead of recomputing the id formula. Edge weight is omitted (unused client-side)."""
+    node_rows = db.query(SpaceNode.id, SpaceNode.name, SpaceNode.x, SpaceNode.y).all()
+    # Stored positions, with the formula fallback applied once for any node still missing x/y (pre-relax
+    # or freshly minted) so every node ships with a concrete point.
+    node_pos = load_node_positions(db, [i for (i, _nm, _x, _y) in node_rows])
+    # Planet info per node. A node with no planet renders as a plain node, not a coloured planet. `pid` =
+    # planet id
     # (for /planets/{id} detail on selection); `ap` = [atmosphere, temperature, grass, plants, trees, hue]
     # so the in-map 3D globes skin locally with NO per-planet detail fetch. Appearance rides in the cached
     # graph (cosmetic; the owner's live terraforms update via SSE, others' are eventual until a re-download).
@@ -241,9 +144,10 @@ def galaxy_graph(db: Session, player) -> dict:
         ).all()
     }
     nodes = []
-    for (i, nm) in node_rows:
+    for (i, nm, _x, _y) in node_rows:
         info = pinfo.get(i)
-        n = {"id": i, "name": nm, "p": 1 if info else 0, "c": 1 if (info and info[1]) else 0}
+        px, py = node_pos[i]
+        n = {"id": i, "name": nm, "x": px, "y": py, "p": 1 if info else 0, "c": 1 if (info and info[1]) else 0}
         if info:
             n["pid"] = info[0]
             n["ap"] = info[2]
@@ -261,10 +165,10 @@ def galaxy_ownership(db: Session, player) -> dict:
 
 
 
-# Map positions are a pure function of the node-id SET (game.galaxy_layout.node_positions), and that set
-# changes only when the galaxy grows. Recomputing node_positions to derive the galaxy bounds on every
-# /nodes request (O(N) trig/hash over the whole galaxy) held the request's DB connection long enough to
-# exhaust the pool under concurrent map loads — so cache positions + bounds per node-set signature.
+# Map positions are now stored (space_nodes.x/y) and change only on a one-time relax (which coincides
+# with a redeploy/restart that clears this cache), so caching bounds per node-set signature stays valid.
+# Loading every node's position to derive the galaxy bounds on each /nodes request held the request's DB
+# connection long enough to exhaust the pool under concurrent map loads — so cache positions + bounds.
 _positions_lock = threading.Lock()
 _positions_cache: "OrderedDict[tuple, dict]" = OrderedDict()
 _POSITIONS_CACHE_MAX = 8
@@ -279,16 +183,17 @@ def _node_set_sig(ids: set[int]) -> tuple:
     return (len(ids), max(ids), min(ids), sum(ids))
 
 
-def _positions_and_bounds(ids: set[int]) -> dict:
-    """Cached {positions, bounds} for a visible node-id set. node_positions + the full extent are pure
-    functions of the ids, so they are computed once per distinct set and reused across requests."""
+def _positions_and_bounds(db: Session, ids: set[int]) -> dict:
+    """Cached {positions, bounds} for a visible node-id set, read from the stored space_nodes.x/y (with
+    the formula fallback for any node missing a stored position). Computed once per distinct set and
+    reused across requests; invalidated naturally by the restart that follows a relax."""
     sig = _node_set_sig(ids)
     with _positions_lock:
         hit = _positions_cache.get(sig)
         if hit is not None:
             _positions_cache.move_to_end(sig)
             return hit
-    positions = node_positions(ids)
+    positions = load_node_positions(db, ids)
     bounds = None
     if positions:
         xs = [p[0] for p in positions.values()]
@@ -311,7 +216,7 @@ def _positions_and_bounds(ids: set[int]) -> dict:
 def galaxy_bounds(db: Session, player) -> Optional[dict]:
     """Full-galaxy extent over all visible nodes, in the shape the client's computeLayoutBounds
     produces, so the map can fit() / frame the whole galaxy even when only a window is loaded."""
-    return _positions_and_bounds(visible_node_ids(db, player))["bounds"]
+    return _positions_and_bounds(db, visible_node_ids(db, player))["bounds"]
 
 
 def create_planet(db: Session, planet_data: dict) -> Planet:
@@ -359,9 +264,8 @@ def count_planets(db: Session) -> int:
 
 def planet_detected_ships(db: Session, planet: Planet) -> List[tuple[Ship, str]]:
     """Co-orbiting ships visible from the planet. Non-cloaked ships are always contact-visible.
-    Ships belonging to the planet owner are excluded, as are ships of players still in onboarding.
+    Ships belonging to the planet owner are excluded.
     """
-    hidden_owner_ids = onboarding_owner_ids(db)
     ships = (
         db.query(Ship)
         .options(selectinload(Ship.owner))
@@ -375,8 +279,6 @@ def planet_detected_ships(db: Session, planet: Planet) -> List[tuple[Ship, str]]
     rows = []
     for s in ships:
         if s.owner_id == planet.owner_id:
-            continue
-        if s.owner_id in hidden_owner_ids:
             continue
         tier = detection_tier(0, effective_cloaking(db, s))
         if tier == "hidden":

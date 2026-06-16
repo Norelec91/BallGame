@@ -73,7 +73,7 @@ if (mainHost) {
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('button, [role="button"]');
   if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
-  if (btn.id === 'sound-menu-btn' || btn.id === 'music-menu-btn') return;
+  if (btn.id === 'sound-menu-btn' || btn.id === 'music-menu-btn' || btn.id === 'next-music-btn') return;
   const strongAction = btn.matches('.btn-primary, #ship-upgrade, .module-upgrade, #claim-btn, #empty-move-btn, #profile-save, #do-login, #do-register');
   const dangerAction = btn.matches('.btn-danger');
   playUiSound(dangerAction ? 'conquest' : strongAction ? 'confirm' : 'click');

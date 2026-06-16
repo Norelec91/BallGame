@@ -150,6 +150,19 @@ function stopMusic() {
   _musicResumeAfterFocus = false;
   _pauseMusic(true);
 }
+// Skip to the next track in the rotation immediately (same advance as the natural `onended`).
+function nextMusic() {
+  if (!S.musicEnabled) return;
+  if (!_ambientTracks) {
+    _loadAmbientTracks().then(() => { if (S.musicEnabled) nextMusic(); });
+    return;
+  }
+  if (_ambientTracks.length === 0) return;
+  if (!_ambientMusic) { playMusic(); return; }   // not started yet → just start the rotation
+  _ambientTrackIndex = (_ambientTrackIndex + 1) % _ambientTracks.length;
+  _ambientMusic.src = _soundUrl('music/' + _ambientTracks[_ambientTrackIndex]);
+  _playMusicAudio(_ambientMusic);
+}
 function startGameMusic() {
   if (!S.musicEnabled) {
     stopMusic();
@@ -212,6 +225,6 @@ function toggleMusic() {
 }
 
 export {
-  playUiSound, playMusic, stopMusic, startGameMusic,
+  playUiSound, playMusic, stopMusic, startGameMusic, nextMusic,
   updateSoundButton, updateMusicButton, toggleSound, toggleMusic, setAudioHooks,
 };

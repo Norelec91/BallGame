@@ -1,20 +1,18 @@
 <script>
   // Galaxy map screen — the declarative Svelte port of app-map.js. All the DOM (selection panel,
   // sensors, DM, ETA/recenter chrome) is reactive markup; the galaxy itself — nodes, ships, route,
-  // labels, selection ring and the onboarding target marker — is all drawn in the persistent three.js
+  // labels and the selection ring — is all drawn in the persistent three.js
   // engine behind this HUD. The per-frame hooks here only drive a few reactive HUD vars (ETA text,
-  // recenter button, onboarding focus class). Map logic (data load, moveShipTo, pick math) is reused
+  // recenter button). Map logic (data load, moveShipTo, pick math) is reused
   // from lib/map-logic.js. Being a bundled component, it imports the engine directly — no __ENGINE bridge.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
     S, RT, api, eta, ownerLabel, ownerName, navigate, loadShip, shipAtNode, shipEtaSecs,
     shipVisuallyTraveling, shipVisuallyArrived, travelAnimComplete, serverNowEpoch, playerColor,
     withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
-    onboardingIsComplete,
   } from '../lib/app-core.js';
   import {
     _map, applyOwnership, applyAppearance, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
-    mapOnboardingNodeId, mapOnboardingPlanet, blocksOnboardingReturnToCapital,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
   } from '../lib/map-logic.js';
   // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
@@ -45,7 +43,7 @@
   let _lastFramedSel = null;
   $: frameSelection(selected);
   function frameSelection(sel) {
-    if (!onboardingIsComplete() || !hasScene() || !sel || sel.__shipKind) { _lastFramedSel = null; return; }
+    if (!hasScene() || !sel || sel.__shipKind) { _lastFramedSel = null; return; }
     const nodeId = sel.node_id ?? sel.id;
     if (nodeId === _lastFramedSel) return;
     _lastFramedSel = nodeId;
@@ -67,7 +65,6 @@
   let dmText = '';
   let dmHistoryEl;
   let etaText = '';
-  let moveBtnFocus = false;
   let recenter = { hidden: true, bottom: 12 };
   let panelDy = 0, panelSwiping = false;
 
@@ -87,9 +84,7 @@
       const here = shipAtNode(S.ship, nodeId);
       const dest = S.ship && !shipVisuallyArrived(S.ship) && S.ship.destination_node_id === nodeId;
       if (S.ship && !here && !dest) {
-        const blocked = blocksOnboardingReturnToCapital(item);
         a.push({ cls: 'btn-primary', icon: 'ship', label: 'Move Here', move: true,
-          disabled: blocked, title: blocked ? 'Finish the guided route before returning home.' : null,
           fn: (e) => moveShipTo(item, e.currentTarget) });
       }
     };
@@ -173,7 +168,7 @@
   // ── recenter / swipe ──
   function recenterOnShip() {
     const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
-    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 8, true); }
+    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
     else showTopAlert('info', 'No ship to center on.');
   }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
@@ -190,29 +185,8 @@
     if (t !== etaText) etaText = t;
   }
   function updateRecenter() {
-    const hidden = !onboardingIsComplete();
     const bottom = panelEl ? panelEl.offsetHeight + 12 : 12;
-    if (recenter.hidden !== hidden || recenter.bottom !== bottom) recenter = { hidden, bottom };
-  }
-  function updateMarker() {
-    const targetNodeId = mapOnboardingNodeId();
-    const planet = mapOnboardingPlanet();
-    const nodeId = planet?.node_id ? Number(planet.node_id) : null;
-    const selNode = _map.selected ? Number(_map.selected.node_id ?? _map.selected.id) : null;
-    const traveling = nodeId && Number(S.ship?.destination_node_id) === nodeId && shipVisuallyTraveling(S.ship);
-    const c = nodeId ? _map.nodeCoords[nodeId] : null;
-    // The target marker itself is now drawn in three.js (galaxy-scene overlay); here we only drive the
-    // onboarding focus-mode body class and the "Move here" button glow.
-    const eligible = !!(planet && hasScene() && c && selNode !== nodeId && !traveling);
-    const showMove = !!(targetNodeId && planet && !eligible && selNode === nodeId);
-    if (moveBtnFocus !== showMove) moveBtnFocus = showMove;
-    // Global onboarding focus-mode flag (the body class the dim/lock CSS keys off); only the map owns it
-    // on a targeted map beat — non-map beats are left to svelte/actions/onboarding.js.
-    if (targetNodeId) {
-      const on = eligible || showMove;
-      document.body.classList.toggle('onboarding-focus-active', on);
-      if (on) document.body.dataset.onboardingFocus = 'map'; else delete document.body.dataset.onboardingFocus;
-    }
+    if (recenter.hidden !== false || recenter.bottom !== bottom) recenter = { hidden: false, bottom };
   }
 
   // ── lifecycle ──
@@ -236,7 +210,7 @@
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
-    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateMarker(); });
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); });
     offHandlers = [
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
@@ -257,8 +231,6 @@
     if (reloadTimer) clearTimeout(reloadTimer);
     offHandlers.forEach((o) => o && o());
     document.body.classList.remove('world-interactive');
-    document.body.classList.remove('onboarding-focus-active');
-    delete document.body.dataset.onboardingFocus;
   });
 </script>
 
@@ -363,7 +335,7 @@
         </div>
         <div id="map-actions">
           {#each actions as a}
-            <button class="btn {a.cls} btn-full map-context-btn" class:onboarding-focus-target={a.move && moveBtnFocus}
+            <button class="btn {a.cls} btn-full map-context-btn"
               disabled={a.disabled} title={a.title} aria-disabled={a.disabled ? 'true' : undefined} on:click={a.fn}>
               <Icon name={a.icon} /> {a.label}
             </button>

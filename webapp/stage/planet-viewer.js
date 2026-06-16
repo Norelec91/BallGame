@@ -873,10 +873,11 @@ onContextRestore(() => {
   _heightCache.clear();
 });
 
-// The detail screen bakes the full 512x256 (unchanged from the old server default); the small in-map
-// globes bake a cheaper 256x128 (less texture memory; visually identical at their on-screen size).
+// Both the detail screen and the in-map globes bake the full 512x256 height map: at 256x128 the on-map
+// globes looked under-defined. Same resolution ⇒ they SHARE the per-planet cache entry (keyed by id+res),
+// so a planet is baked once and reused by both — no extra bakes.
 const DEFAULT_HMAP = { w: 512, h: 256 };
-const INMAP_HMAP = { w: 256, h: 128 };
+const INMAP_HMAP = { w: 512, h: 256 };
 
 // GPU bake shader — GLSL3 (WebGL2) for exact 32-bit unsigned hashing, a 1:1 port of game/terrain.py
 // (_hash3 / _value_noise / _fractal / heightmap_equirect shaping). Output packs height into R/G like the
@@ -1077,7 +1078,8 @@ export function renderPlanetAt(rect, alpha = 1, blend = false) {
 
 function planetFrame() {
   const v = _viewer; if (!v) return;
-  v._fc++; if (v._fc % 2 !== 0) return;
+  // Render every frame (full rate) — half-rate made dragging-to-rotate the planet judder on high-refresh
+  // displays. Kept aligned with the galaxy (which also renders at the display rate).
   const br = v.slotEl.getBoundingClientRect();
   const left = br.left + v.slotEl.clientLeft, top = br.top + v.slotEl.clientTop;
   const width = v.slotEl.clientWidth, height = v.slotEl.clientHeight;
@@ -1171,12 +1173,12 @@ export function renderPlanetParamsAt(rect, params, alpha = 1) {
   }
   const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
   const t = v.clock.getElapsedTime();
-  v.u.detail.value = 0.0;                     // in-map: skip the full-screen-only effects
-  if (v.scatter) v.scatter.mesh.visible = false;
+  v.u.detail.value = 1.0;                     // full surface detail (cloud shadows, water ripples) like full-screen
+  if (v.scatter) v.scatter.mesh.visible = false;   // 3D vegetation scatter stays off in-map (geometry-heavy)
   v.u.planetRotY.value = t * CFG.spinSpeed;
   v.shells.clouds.rotation.y = t * CFG.cloudDrift;
   applyAppearance({ ...params }, a);
-  bindHeight(v.u, params.planetId, INMAP_HMAP);   // small on-map globe → low-res map (fast to generate)
+  bindHeight(v.u, params.planetId, INMAP_HMAP);   // full-res (512x256) height map, shared with the detail screen
   syncFrame(v, t);
   v.u.uOpacity.value = a;
   const asp = rect.height > 0 ? rect.width / rect.height : 1;

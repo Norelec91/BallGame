@@ -12,14 +12,13 @@
     syncShipTravelAnimation,
     openConquerPreviewModal, openConquerResultModal,
     showTopAlert, BIO_TYPE_LABELS, onSSEEvent,
-    refreshMissionObjective, refreshCurrentPlayer, ballQty, BALL_COLORS, playUiSound, GAME, fmtNumber,
+    refreshCurrentPlayer, ballQty, BALL_COLORS, playUiSound, GAME, fmtNumber,
   } from '../lib/app-core.js';
   import { projectPlanetNativeBalls } from '../lib/projection.js';
   import { inventoryItemBallColor } from '../lib/inventory-format.js';
   // Phase B: the engine owns the planet globe (it pauses the galaxy while a planet is dived). The HUD
   // drives it through dive()/updatePlanet()/surface() instead of the window.*PlanetViewer API directly.
   import { dive, updatePlanet, updateDivePlanet, surface } from '../lib/game-engine.js';
-  import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -280,7 +279,6 @@
       const items = await refreshDeposit();
       seedBallTimer(S.currentPlanet, items);
       if (S.ship?.id) await loadShip();
-      await refreshMissionObjective().catch(() => {});
       gateTick++;
     };
   }
@@ -321,7 +319,6 @@
   }
   function closeDeposit() {
     depositOpen = false;
-    if (S.missionObjective) refreshMissionObjective().catch(() => {});
   }
 
   // ── sensory feedback (level/stability burst) — declarative: an {#if burst} block in #planet-command.
@@ -353,7 +350,6 @@
       if (nextLevel > prevLevel) sensory('level', nextLevel - prevLevel);
       updatePlanet({ atmosphere: fresh.atmosphere, temperature: fresh.temperature, grass: fresh.grass || 0, plants: fresh.plants || 0, trees: fresh.trees || 0 });
       updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
-      await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   async function doBuyBio(type) {
@@ -376,7 +372,6 @@
       updatePlanet({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
       updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
       if (S.ship?.id) await loadShip();
-      await refreshMissionObjective().catch(() => {});
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   async function doClaim() {
@@ -386,7 +381,6 @@
       await api('POST', `/planets/${p.id}/claim`, { ship_id: S.ship.id, name });
       await refreshCurrentPlayer().catch(() => {});
       await loadShip();
-      await refreshMissionObjective().catch(() => {});
       const fresh = await api('GET', `/planets/${p.id}`);
       S.currentPlanet = fresh;
       navigate('planet', { planet: fresh });
@@ -400,7 +394,6 @@
       if (r?.success === false) { openConquerResultModal(r, p.name || 'planet'); }
       else {
         await refreshCurrentPlayer().catch(() => {});
-        await refreshMissionObjective().catch(() => {});
         const fresh = await api('GET', `/planets/${p.id}`);
         S.currentPlanet = fresh;
         navigate('planet', { planet: fresh });
@@ -439,7 +432,6 @@
     updatePlanet({ atmosphere: data.atmosphere, temperature: data.temperature, grass: data.grass || 0, plants: data.plants || 0, trees: data.trees || 0 });
     updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
     refreshDeposit().then((items) => { if (isOwner) seedBallTimer(p, items); }).catch(() => {});
-    refreshMissionObjective().catch(() => {});
   });
   const offShip = onSSEEvent('ship', () => { if (p) gateTick++; });
 
@@ -516,7 +508,7 @@
 
     {#if isOwner}
       <div class="planet-owner-stockpile">
-        <button type="button" class="vitals-step vitals-hold-card planet-hold-card is-{depositTone}" id="planet-hold-card" aria-haspopup="dialog" aria-label="Manage deposit" use:onbFocus={'deposit'} on:click={openDeposit}>
+        <button type="button" class="vitals-step vitals-hold-card planet-hold-card is-{depositTone}" id="planet-hold-card" aria-haspopup="dialog" aria-label="Manage deposit" on:click={openDeposit}>
           <div class="hold-card-shell"><div class="hold-card-main">
             <div class="bio-health-top"><span><Icon name="unload" /> Deposit</span></div>
             <div class="bio-health-count{depositSummary.total > depositCapacity ? ' hold-over' : ''}">{f(depositSummary.total)} / {f(depositCapacity)} units</div>
@@ -534,7 +526,7 @@
         <label for="claim-name">Planet name</label>
         <input type="text" id="claim-name" maxlength="32" bind:value={claimName}>
       </div>
-      <button class="btn btn-primary btn-full" id="claim-btn" use:onbFocus={'claim'} on:click={doClaim}>
+      <button class="btn btn-primary btn-full" id="claim-btn" on:click={doClaim}>
         Claim
         {#if claimHaveRed >= claimCost}
           <span class="action-cost">({f(claimCost)} <BallSwatch color="red" cls="cost-ball" />)</span>
@@ -572,7 +564,7 @@
                     {#each terraformRows[attr] as tp}
                       <button class="btn btn-ghost btn-sm terraform-btn terraform-preview-btn terraform-preview-{tp.tone}"
                         title={tp.title} aria-label={tp.title} disabled={tp.disabled}
-                        use:onbFocus={`terraform:${tp.attribute}:${tp.increase ? '1' : '0'}`} on:click={() => doTerraform(tp.attribute, tp.increase)}>
+                        on:click={() => doTerraform(tp.attribute, tp.increase)}>
                         <span class="terraform-btn-sign">{tp.sign}</span>
                         <span class="terraform-btn-energy">({f(GAME.TERRAFORM_ENERGY_COST)} <Icon name="battery" />)</span>
                       </button>
@@ -592,7 +584,7 @@
                 {#if !bs.action.hidden}
                   <button type="button" class="btn btn-ghost btn-sm bio-add-btn{bs.action.recommended ? ' is-recommended' : ''}"
                     title={bs.action.title} aria-label={bs.action.title} disabled={bs.action.disabled}
-                    use:onbFocus={`bio:${bs.step.type}`} on:click={() => doBuyBio(bs.step.type)}>
+                    on:click={() => doBuyBio(bs.step.type)}>
                     <span>{bs.action.label}</span>
                     <strong>({f(GAME.BIO_ENERGY_COST)} <Icon name="battery" />)</strong>
                   </button>

@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep
 from api.services.planet_service import galaxy_graph, galaxy_ownership, galaxy_version
-from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
 
 router = APIRouter(prefix="/galaxy", tags=["galaxy"])
 
@@ -25,7 +24,6 @@ def read_galaxy_version(db: Session = Depends(get_db), current_player=Depends(ge
 @router.get("/graph")
 def read_galaxy_graph(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
     """Static topology (nodes + edges) the client caches in IndexedDB. Includes the current version."""
-    ensure_tutorial_colony_planet(db, current_player)
     g = galaxy_graph(db, current_player)
     g["version"] = galaxy_version(db, current_player)
     return g
@@ -34,5 +32,4 @@ def read_galaxy_graph(db: Session = Depends(get_db), current_player=Depends(get_
 @router.get("/ownership")
 def read_galaxy_ownership(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
     """Live ownership snapshot (node_id → owner_id) for colouring; refreshed via SSE after the boot fetch."""
-    ensure_tutorial_colony_planet(db, current_player)
     return galaxy_ownership(db, current_player)

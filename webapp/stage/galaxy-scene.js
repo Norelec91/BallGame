@@ -29,7 +29,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { createGalaxyControls } from './galaxy-controls.js';
 import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
 import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
-import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage, onContextRestore } from './webgl-stage.js';
+import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage, onContextRestore, getContextStats } from './webgl-stage.js';
 
 // Scale tiers for zoom-gating. getScale() returns zoom / fitZoom, where "1.0 == whole-galaxy fit",
 // so these thresholds are independent of pixel size.
@@ -37,22 +37,28 @@ const NODE_PX = 7;               // dot diameter in CSS px — uniform, soft-edg
 const EDGE_FAINT = 0.08;         // unowned / cross-owner edges (faint base)
 const EDGE_OWNED = 0.45;         // both endpoints same owner — owner-coloured "territory" arcs
 const ORBIT_RADIUS_PX = 11;      // ship orbit offset from a node centre (px)
+const ORBIT_LINEAR_PXPS = 20;    // target on-screen orbit speed (px/s): angular speed = this / orbit-radius-px,
+                                 // so ships orbit slowly when zoomed in (big orbit) and quickly when zoomed out.
 const SHIP_HIT_PX = 22;          // tap radius for ship markers (px)
 const NAME_SCALE = 6;            // show ALL names at/after this scale (old MAP_NAME_MIN_SCALE)
 const OWNED_SCALE = 1.3;         // show owned/capital/ship-here planet names at/after this scale
 const LABEL_FLOOR_SCALE = 0.97;  // below this no node label can ramp in (OWNED_SCALE's fade start) → skip the pass
 const MAX_NODE_LABELS = 100;     // cap candidates fed to the O(n²) declutter (only ~dozens ever show) — a
                                  // dense viewport can hold thousands of owned planets, which stuttered the pan
-const DIVE_START = 10;           // scale where the billboard starts cross-fading into the 3D globe
+const DIVE_START = 6;            // scale where the dot starts cross-fading into the 3D globe (lower = globes
+                                 // appear at a wider/smaller zoom). Tunable.
 const DIVE_FULL = 52;            // scale where the globe is fully grown (wide band = gradual, no jump)
 const MIN_OUT_SCALE = 0.7;       // furthest zoom-out: camera.zoom floor = fitZoom * this (1.0 == fit)
-const DIVE_FADE = 0.7;           // dive progress over which the globe cross-fades in (fully opaque by 0.7)
-const DIVE_MAX_FRAC = 0.45;      // globe's max on-map size as a fraction of min(viewport W,H)
+const DIVE_MAX_FRAC = 0.25;      // globe's max on-map size as a fraction of min(viewport W,H)
+const MIN_GLOBE_SPACING = 16;    // node-spacing threshold (WORLD units) the globe diameter is capped to (× zoom):
+                                 // two nodes ≥ this far apart never overlap. Lower = no-overlap for more (closer)
+                                 // pairs but smaller globes; higher = bigger globes but more overlap in dense spots.
 const DIVE_WARM = DIVE_START * 0.8;   // pre-fetch + pre-build the globe below this scale (before it shows)
 const GRID_CELL = 320;           // world units per spatial-grid cell (P2): buckets nodes for viewport queries
 const EDGE_DRAW_MIN_SCALE = 2.5; // below this map scale the (local) edges are hidden — a blur when zoomed out
-const MAX_GLOBES = 20;           // cap live globes drawn per frame — each is a full sphere render; the O(cand²)
-                                 // cross-fade + per-globe draw stuttered the zoom when hundreds were in view
+const MAX_GLOBES = 12;           // max live 3D globes drawn per frame (nearest the viewport centre). Each is a
+                                 // full sphere-shader render, so an uncapped dense view tanks drawDiveGlobes;
+                                 // the rest keep their flat dots. Tunable.
 
 function createGalaxyScene(deps) {
   const playerColor = deps.playerColor;
@@ -80,14 +86,18 @@ function createGalaxyScene(deps) {
     const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   })();
 
-  // Overlay scene: labels (text sprites), the selection ring and the onboarding marker render here in a
+  // Overlay scene: labels (text sprites) and the selection ring render here in a
   // pass AFTER the dive globes (all depthTest:false), so they sit on top of the globes. Being inside the
   // WebGL canvas they also sit behind the opaque DOM HUD panels naturally — no z-index juggling.
   const overlayScene = new THREE.Scene();
   const FADE_RATE = 13;            // opacity easing speed (per second)
 
-  // Text → CanvasTexture cache: drawn once per text+style at DPR (crisp), reused every frame.
+  // Text → CanvasTexture cache: drawn once per text+style at DPR (crisp), reused every frame. LRU-capped:
+  // a huge galaxy has thousands of distinct names, so without a cap these GPU textures grew unbounded as
+  // you panned, eventually exhausting mobile GPU memory → WebGL context loss (black screen + white flashes).
   const _texCache = new Map();
+  const _TEX_CACHE_MAX = 600;   // > the most labels ever on screen at once (MAX_NODE_LABELS + ships), so the
+                                // LRU only ever evicts off-screen entries (visible ones are touched each frame)
   function roundRectPath(g, x, y, w, h, r) {
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r);
     g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
@@ -95,7 +105,7 @@ function createGalaxyScene(deps) {
   function textTexture(text, color, weight, fontPx, badge) {
     const key = `${badge ? 'b' : 't'}|${fontPx}|${weight}|${color}|${text}`;
     let e = _texCache.get(key);
-    if (e) return e;
+    if (e) { _texCache.delete(key); _texCache.set(key, e); return e; }   // LRU touch (re-insert = most recent)
     const font = `${weight === 'bold' ? '700 ' : ''}${fontPx}px Consolas,"Lucida Console",Monaco,monospace`;
     const meas = document.createElement('canvas').getContext('2d');
     meas.font = font;
@@ -117,6 +127,12 @@ function createGalaxyScene(deps) {
     tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
     e = { tex, w, h };
     _texCache.set(key, e);
+    if (_texCache.size > _TEX_CACHE_MAX) {                 // evict least-recently-used (Map preserves insert order)
+      const oldKey = _texCache.keys().next().value;
+      const old = _texCache.get(oldKey);
+      _texCache.delete(oldKey);
+      old.tex.dispose();
+    }
     return e;
   }
 
@@ -140,20 +156,22 @@ function createGalaxyScene(deps) {
   let _nodeMat = null;             // the Points ShaderMaterial — created ONCE, reused across rebuilds
   let nodeIndex = [];              // parallel to point order: {id, x, y, kind, ownerId, selectable}
   let _nodeGrid = null;            // P2: Map<"cx,cy", number[]> of nodeIndex slots → viewport queries (O(visible))
-  let _nodeById = null;            // node id → nodeIndex entry, for O(1) lookups (sel ring / onboarding marker)
-  let edgesOwned = null, edgesFaint = null;   // two LineSegments2 (fat lines)
+  let _nodeById = null;            // node id → nodeIndex entry, for O(1) lookups (sel ring / focusSelected)
+  let edgesOwned = null, edgesFaint = null;   // two LineSegments (1px GL lines), VIEWPORT-CULLED
+  // Edge culling: the geometry only ever holds the edges currently on screen, not all 62k. `_edgesByNode`
+  // maps a node id → its incident edge indices; `_allEdges` is the [a,b] pairs. Built once on redraw; the
+  // visible subset is rebuilt only when panning into new grid cells (or on recolor), via the node grid.
+  let _edgesByNode = null, _allEdges = null, _edgeViewKey = null, _edgesDirty = false;
   let pathLine = null;             // selected ship/route path
   // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
   // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
   const _lineMaterials = [];
   const RING_LINE_PX = 1.8, PATH_LINE_PX = 2.2, ROUTE_LINE_PX = 2.2, EDGE_LINE_PX = 1.2;
   function registerLineMaterial(m) { m.resolution.set(Math.max(1, W), Math.max(1, H)); _lineMaterials.push(m); return m; }
-  // Selection/onboarding rings are smooth, constant-width fat-line circles (Line2), not 1px GL line
-  // loops — no aliasing or joint gaps at any size. Scaled per frame to the planet's on-screen radius.
+  // The selection ring is a smooth, constant-width fat-line circle (Line2), not a 1px GL line
+  // loop — no aliasing or joint gaps at any size. Scaled per frame to the planet's on-screen radius.
   const selRing = makeFatCircle(0x00b4d8);
   selRing.visible = false; overlayScene.add(selRing);
-  const onbRing = makeFatCircle(0xd69a2d);
-  onbRing.visible = false; overlayScene.add(onbRing);
 
   function makeRing(color) {
     const g = new THREE.RingGeometry(0.82, 1.0, 32);
@@ -198,9 +216,15 @@ function createGalaxyScene(deps) {
   const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; scene.add(shipSelRing);
 
   let shipHits = [], clusterHits = [];
+  let _orbitPhase = 0, _orbitLastT = 0;   // integrated orbit angle + last sample time (zoom-aware orbit speed)
   let _labelsFading = false;       // P1: any label opacity still easing this frame → keep rendering full-rate
   let _dirtyRender = true;         // P1: a one-off redraw/resize happened → force one render even if idle
   const shipNodeIds = new Set();   // nodes that currently host a ship (for "ship-here" label gating)
+  // Spatial grid of visible ships, bucketed by their node's world cell, so the per-frame ship pass visits
+  // only the viewport cells instead of scanning every ship on the map. Rebuilt only when the ship LIST
+  // changes (its array ref; ~every 4s / on SSE), not per frame — the per-frame scan over the whole fleet
+  // was what grew with fleet size and stuttered the pan.
+  let _shipGrid = null, _shipGridRef = null;
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _sc = new THREE.Vector3();
 
   function makeShipGeometry() {
@@ -212,6 +236,8 @@ function createGalaxyScene(deps) {
   }
 
   function setShip(i, wx, wy, angle, sizePx, hex) {
+    if (i >= SHIP_MAX) return;   // never write past the instance buffer — overrunning it (count > capacity)
+                                 // faults the GPU on mobile → renderer crash / white screen
     const s = sizePx / camera.zoom;
     _p.set(wx, wy, 0); _e.set(0, 0, angle); _q.setFromEuler(_e); _sc.set(s, s, 1);
     _m.compose(_p, _q, _sc);
@@ -239,30 +265,63 @@ function createGalaxyScene(deps) {
     routeLine.visible = true;
   }
 
+  // Bucket the ship list into the same world-cell grid as the nodes (keyed by each ship's current node's
+  // coords). Called only when the list ref changes, so the cost is O(fleet) once per refresh, not per frame.
+  function rebuildShipGrid(ships, nc) {
+    _shipGrid = new Map();
+    for (const m of ships) {
+      const c = nc[m.current_node_id]; if (!c) continue;
+      const key = Math.floor(c.x / GRID_CELL) + ',' + Math.floor(c.y / GRID_CELL);
+      let b = _shipGrid.get(key); if (!b) { b = []; _shipGrid.set(key, b); }
+      b.push(m);
+    }
+    _shipGridRef = ships;
+  }
+
   function updateShips() {
     const st = deps.getState(); if (!st) { shipMesh.count = 0; return; }
     const nc = st.nodeCoords;
     const now = deps.now ? deps.now() : Date.now() / 1000;
-    const phase = Date.now() / 1200;                 // shared orbit phase
     const ownHex = deps.ownColor ? deps.ownColor() : '#00b4d8';
     const clusterMin = clusterMinForScale(getScale(), deps.clusterMin || 4);   // dissolves as you zoom in
     // Orbit just outside the drawn globe so a zoomed-in planet doesn't swallow its orbiting ships.
-    const radius = Math.max(ORBIT_RADIUS_PX, diveGlobeRadiusPx() + 6) / camera.zoom;
+    const radiusPx = Math.max(ORBIT_RADIUS_PX, diveGlobeRadiusPx() + 6);   // on-screen orbit radius
+    const radius = radiusPx / camera.zoom;                                // world units
+    // Zoom-aware orbit speed: integrate the shared angle with an angular velocity ∝ 1/radius, so the LINEAR
+    // on-screen motion stays ~constant — ships orbit slowly when zoomed in (big orbit) and quickly when
+    // zoomed out (tiny orbit). dt is clamped so a paused/backgrounded loop doesn't make the angle jump.
+    const _tnow = Date.now();
+    const _dtOrb = _orbitLastT ? Math.min(0.1, (_tnow - _orbitLastT) / 1000) : 0;
+    _orbitLastT = _tnow;
+    _orbitPhase += (ORBIT_LINEAR_PXPS / radiusPx) * _dtOrb;
+    const phase = _orbitPhase;                       // shared orbit angle (rad)
     shipHits = []; clusterHits = [];
     shipNodeIds.clear();
-    for (const m of (st.visibleShips || [])) if (m.current_node_id != null) shipNodeIds.add(m.current_node_id);
     if (st.ship && st.ship.current_node_id != null) shipNodeIds.add(st.ship.current_node_id);
     let i = 0;
 
-    // Foreign ships: group stationary by node, separate travellers.
+    // Cull foreign ships to the viewport (+ margin) via the ship grid: a stress galaxy holds far more ships
+    // than the instance budget (and than we can process per frame), so only the on-screen ones are
+    // grouped/drawn. shipNodeIds (label "ship-here" gating) is built here too — only visible nodes get
+    // labels, so off-screen is moot. The grid is rebuilt only when the ship list ref changes (below).
+    const ships = st.visibleShips || [];
+    if (ships !== _shipGridRef) rebuildShipGrid(ships, nc);
+    const vb = _viewBounds(120);
+    const cx0 = Math.floor(vb.x0 / GRID_CELL), cx1 = Math.floor(vb.x1 / GRID_CELL);
+    const cy0 = Math.floor(vb.y0 / GRID_CELL), cy1 = Math.floor(vb.y1 / GRID_CELL);
     const groups = new Map(), traveling = [];
-    for (const m of (st.visibleShips || [])) {
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+      const bucket = _shipGrid.get(cx + ',' + cy); if (!bucket) continue;
+      for (const m of bucket) {
       const cur = nc[m.current_node_id]; if (!cur) continue;
+      if (cur.x < vb.x0 || cur.x > vb.x1 || cur.y < vb.y0 || cur.y > vb.y1) continue;   // off-screen → skip
+      shipNodeIds.add(m.current_node_id);
       const next = (m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null) ? nc[m.next_hop_node_id] : null;
       if (next) { traveling.push({ m, cur, next }); continue; }
       const k = String(m.current_node_id);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(m);
+      }
     }
     for (const { m, cur, next } of traveling) {
       const hex = (m.tier === 'intel' && m.owner_id != null) ? playerColor(m.owner_id) : '#7aaabb';
@@ -324,7 +383,7 @@ function createGalaxyScene(deps) {
       routeLine.visible = false;
     }
 
-    shipMesh.count = i;
+    shipMesh.count = Math.min(i, SHIP_MAX);   // never exceed buffer capacity (drawing more faults the GPU)
     shipMesh.instanceMatrix.needsUpdate = true;
     if (shipMesh.instanceColor) shipMesh.instanceColor.needsUpdate = true;
     updateShipSelection(st);
@@ -385,7 +444,11 @@ function createGalaxyScene(deps) {
           const ni = nc.ni;
           const text = ni.ref.name || (ni.kind === 'node' ? (ni.ref.type || `node ${ni.id}`) : '');
           if (!text) continue;   // unnamed planet → no label
-          const t = textTexture(text, nc.selected ? '#d0eaf8' : '#7aaabb', nc.selected ? 'bold' : '', nc.selected ? 10 : 9, false);
+          // Owned-planet labels take the owner's colour (matches the dot); selected stays the bright
+          // highlight, unowned planets / plain nodes stay muted.
+          const labelColor = nc.selected ? '#d0eaf8'
+            : (ni.kind === 'planet' && ni.ownerId > 0 ? playerColor(ni.ownerId) : '#7aaabb');
+          const t = textTexture(text, labelColor, nc.selected ? 'bold' : '', nc.selected ? 10 : 9, false);
           const dy = ni.kind === 'planet' ? Math.max(7, globeR + 4) : 7;   // below the globe for planets
           cands.push({ key: 'n' + ni.id, t, wx: ni.x, wy: ni.y, gap: dy, badge: false, priority: nc.priority, zo: nc.zo, cx: nc.cx, cy: nc.cy + dy });
         }
@@ -430,9 +493,15 @@ function createGalaxyScene(deps) {
     for (const [key, s] of labels) {                                 // fade out labels gone this frame
       if (seen.has(key)) continue;
       s.op = opacityToward(s.op, 0, dt, FADE_RATE);
-      if (s.op !== 0) fading = true;
       s.spr.material.opacity = s.op;
-      s.spr.visible = s.op > 0.01;
+      if (s.op > 0.01) { s.spr.visible = true; fading = true; continue; }
+      // Fully faded and not shown this frame → release it. Without this the pool kept a Sprite+material per
+      // node ever visited (unbounded on a 35k galaxy: GPU-memory leak + an ever-growing per-frame loop). The
+      // shared text texture lives in _texCache (LRU), so only the material is disposed here, not the texture.
+      s.spr.visible = false;
+      overlayScene.remove(s.spr);
+      s.spr.material.dispose();
+      labels.delete(key);
     }
     _labelsFading = fading;
   }
@@ -445,7 +514,7 @@ function createGalaxyScene(deps) {
     const st = deps.getState();
     if (!st) return;
     buildNodes(st);
-    buildEdges(st);
+    buildEdgeIndex(st);    // index edges by node; the visible subset is built lazily in render() when shown
     buildPath(st);
     _dirtyRender = true;   // P1: geometry changed → force a render even if otherwise idle
   }
@@ -472,7 +541,7 @@ function createGalaxyScene(deps) {
         colAttr.needsUpdate = true;
       }
     }
-    buildEdges(st);   // territory edge colours follow ownership
+    _edgesDirty = true;   // territory edge colours follow ownership → rebuild the visible edges in render()
     _dirtyRender = true;
   }
 
@@ -504,7 +573,7 @@ function createGalaxyScene(deps) {
 
     // P2: bucket nodes into a world-cell grid so the per-frame label/globe/pick passes query only the
     // cells overlapping the viewport (O(visible)) instead of scanning the whole nodeIndex (O(galaxy)).
-    // Same loop also indexes nodes by id (_nodeById) so the sel-ring / onboarding-marker / focusSelected
+    // Same loop also indexes nodes by id (_nodeById) so the sel-ring / focusSelected
     // lookups are O(1) instead of a per-frame nodeIndex.find scan over the whole 35k-node galaxy.
     _nodeGrid = new Map();
     _nodeById = new Map();
@@ -547,13 +616,20 @@ function createGalaxyScene(deps) {
     }
   }
 
+  // Visible-world rectangle (+ margin px) in world units — shared by the node-grid query and ship culling.
+  function _viewBounds(marginPx) {
+    const mw = (W / 2 + marginPx) / camera.zoom, mh = (H / 2 + marginPx) / camera.zoom;
+    return {
+      x0: camera.position.x - mw, x1: camera.position.x + mw,
+      y0: camera.position.y - mh, y1: camera.position.y + mh,
+    };
+  }
+
   // P2: visit every node whose cell overlaps the viewport (+ margin px), calling cb(slot) with the
   // nodeIndex slot index. Replaces full-nodeIndex scans in the per-frame label/globe passes.
   function forEachNodeInView(marginPx, cb) {
     if (!_nodeGrid) return;
-    const mw = (W / 2 + marginPx) / camera.zoom, mh = (H / 2 + marginPx) / camera.zoom;
-    const x0 = camera.position.x - mw, x1 = camera.position.x + mw;
-    const y0 = camera.position.y - mh, y1 = camera.position.y + mh;
+    const { x0, x1, y0, y1 } = _viewBounds(marginPx);
     const cx0 = Math.floor(x0 / GRID_CELL), cx1 = Math.floor(x1 / GRID_CELL);
     const cy0 = Math.floor(y0 / GRID_CELL), cy1 = Math.floor(y1 / GRID_CELL);
     for (let cx = cx0; cx <= cx1; cx++) {
@@ -564,25 +640,60 @@ function createGalaxyScene(deps) {
     }
   }
 
-  function buildEdges(st) {
+  // Build-once: index every edge by its endpoint node ids so the in-view subset can be gathered through
+  // the node grid without scanning all 62k edges each pan.
+  function buildEdgeIndex(st) {
     const edges = st.edges || [];
+    _allEdges = new Array(edges.length);
+    _edgesByNode = new Map();
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      const a = Array.isArray(e) ? e[0] : (e.a_id ?? e.a), b = Array.isArray(e) ? e[1] : (e.b_id ?? e.b);
+      _allEdges[i] = [a, b];
+      let la = _edgesByNode.get(a); if (!la) { la = []; _edgesByNode.set(a, la); } la.push(i);
+      let lb = _edgesByNode.get(b); if (!lb) { lb = []; _edgesByNode.set(b, lb); } lb.push(i);
+    }
+    _edgesDirty = true; _edgeViewKey = null;
+  }
+
+  // Viewport cell-range signature — when it changes, the on-screen edge set has changed and needs a rebuild.
+  function _edgeCellKey() {
+    const { x0, x1, y0, y1 } = _viewBounds(120);
+    return Math.floor(x0 / GRID_CELL) + ',' + Math.floor(x1 / GRID_CELL) + ',' +
+           Math.floor(y0 / GRID_CELL) + ',' + Math.floor(y1 / GRID_CELL);
+  }
+
+  // Rebuild the edge geometry from ONLY the edges incident to nodes currently in the viewport — so drawing
+  // edges costs O(visible) instead of all 62k. Gathered via the node grid; deduped (an edge with both
+  // endpoints in view would otherwise be added twice). Drawing all edges when zoomed in tanked the GPU.
+  function buildEdgesInView(st) {
+    if (!_edgesByNode || !_allEdges) { _edgesDirty = false; return; }
     const nc = st.nodeCoords, owner = st.ownerMap || {};
     const ownedPos = [], faintPos = [], ownedCol = [];
-    for (const e of edges) {
-      const a = Array.isArray(e) ? e[0] : (e.a_id ?? e.a), b = Array.isArray(e) ? e[1] : (e.b_id ?? e.b);
-      const ca = nc[a], cb = nc[b];
-      if (!ca || !cb) continue;
-      const oa = owner[a], ob = owner[b];
-      if (oa && oa === ob) {                            // same-owner: colour the arc as territory
-        ownedPos.push(ca.x, ca.y, 0, cb.x, cb.y, 0);
-        col.set(playerColor(oa));
-        ownedCol.push(col.r, col.g, col.b, col.r, col.g, col.b);
-      } else {
-        faintPos.push(ca.x, ca.y, 0, cb.x, cb.y, 0);
+    const seen = new Set();
+    forEachNodeInView(120, (slot) => {
+      const ni = nodeIndex[slot]; if (!ni) return;
+      const list = _edgesByNode.get(ni.id); if (!list) return;
+      for (let k = 0; k < list.length; k++) {
+        const ei = list[k];
+        if (seen.has(ei)) continue; seen.add(ei);
+        const e = _allEdges[ei]; const a = e[0], b = e[1];
+        const ca = nc[a], cb = nc[b];
+        if (!ca || !cb) continue;
+        const oa = owner[a], ob = owner[b];
+        if (oa && oa === ob) {                          // same-owner: colour the arc as territory
+          ownedPos.push(ca.x, ca.y, 0, cb.x, cb.y, 0);
+          col.set(playerColor(oa));
+          ownedCol.push(col.r, col.g, col.b, col.r, col.g, col.b);
+        } else {
+          faintPos.push(ca.x, ca.y, 0, cb.x, cb.y, 0);
+        }
       }
-    }
+    });
     edgesOwned = replaceLines(edgesOwned, ownedPos, ownedCol, null, EDGE_OWNED);
     edgesFaint = replaceLines(edgesFaint, faintPos, null, 0xffffff, EDGE_FAINT);
+    _edgeViewKey = _edgeCellKey();
+    _edgesDirty = false;
   }
 
   function replaceLines(prev, posArr, colArr, color, opacity) {
@@ -635,28 +746,16 @@ function createGalaxyScene(deps) {
     const selId = selectedNodeId(st && st.selected);
     const ni = (selId != null && _nodeById) ? _nodeById.get(selId) : null;
     if (!ni) { selRing.visible = false; return; }
-    const p = clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START));
-    const dia = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3) + 8;
+    // Follow the planet's CURRENT drawn size: a dot (NODE_PX) when no globe is shown for it, growing to the
+    // live globe size as it fades in. _diveState carries the shared globe diameter (side) + fade-in opacity
+    // (op); it's null when zoomed out (everything is a dot). Non-planet nodes are always dots.
+    const gs = (ni.kind === 'planet' && _diveState && _diveState.side) ? _diveState : null;
+    const dia = (gs ? NODE_PX + (gs.side - NODE_PX) * gs.op : NODE_PX) + 8;
     const r = (dia / 2) / camera.zoom;   // world radius (unit circle scaled)
     selRing.position.set(ni.x, ni.y, 1);
     selRing.scale.set(r, r, 1);
     selRing.material.color.set(deps.routeColor ? deps.routeColor() : '#00b4d8');
     selRing.visible = true;
-  }
-
-  // Onboarding target marker (3D pulsing outline) at the guided planet, shown when the host reports a
-  // map onboarding beat (deps.onboardingTarget). The tap is handled by the engine's pick.
-  function updateOnbMarker() {
-    const id = deps.onboardingTarget ? deps.onboardingTarget() : null;
-    const ni = (id != null && _nodeById) ? _nodeById.get(id) : null;
-    if (!ni) { onbRing.visible = false; return; }
-    const t = deps.now ? deps.now() : Date.now() / 1000;
-    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
-    const r = ((NODE_PX + 14) + pulse * 10) / camera.zoom;
-    onbRing.position.set(ni.x, ni.y, 1);
-    onbRing.scale.set(r, r, 1);
-    onbRing.material.opacity = 0.45 + 0.5 * pulse;
-    onbRing.visible = true;
   }
 
   function selectedNodeId(sel) {
@@ -696,15 +795,14 @@ function createGalaxyScene(deps) {
   function getCamera() { return { x: camera.position.x, y: camera.position.y, zoom: camera.zoom }; }
 
   // ── dot → live 3D globe (in-map dive) ────────────────────────────────────────────
-  // GENERAL ZOOM RULE: past DIVE_START, EVERY visible planet's flat dot cross-fades into its LIVE 3D globe
-  // (grown by zoom), fully opaque by DIVE_FADE and fully grown by DIVE_FULL. One shared globe viewer is
+  // GENERAL ZOOM RULE: past DIVE_START, EVERY visible planet's flat dot cross-fades into its LIVE 3D globe,
+  // grown/faded in by the available ROOM (so globes never collide) up to DIVE_FULL. One shared globe viewer is
   // re-skinned per planet (planet-viewer.renderPlanetParamsAt) and drawn into that planet's scissor rect,
   // right after the galaxy in the same frame — real 3D on the map, no billboards. Planets just outside the
   // viewport are preloaded (deps.diveParams triggers the prefetch) so they're ready when they scroll in.
   // NOTE: this renders the full globe scene once PER visible planet, so it scales with how many are in view.
-  const _diveCand = [];   // reused per frame: on-screen globe candidates { sx, sy, params, idx, fade }
+  const _diveCand = [];   // reused per frame: on-screen globe candidates { sx, sy, params, idx }
   let _diveState = null;   // { side, alpha } carried from prep → draw within a frame
-  const FADE_BAND = 0.35;  // band over which a globe cross-fades in once neighbours separate
 
   // Phase 1 (BEFORE the scene render): gather visible planets, compute each globe's cross-fade, and write the
   // per-node dot opacity (aFade) so each planet's DOT fades out exactly as its GLOBE fades in (and back).
@@ -716,9 +814,13 @@ function createGalaxyScene(deps) {
     if (scale < DIVE_WARM) { if (aFade) aFade.needsUpdate = true; return; }
     ensurePlanetField();                                     // build the shared globe viewer once (idempotent)
     const p = clamp01((scale - DIVE_START) / (DIVE_FULL - DIVE_START));
-    const alpha = clamp01(p / DIVE_FADE);
-    const side = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3);
     const z = camera.zoom, px = camera.position.x, py = camera.position.y;
+    // Globe size = the threshold node-spacing PROJECTED to screen (MIN_GLOBE_SPACING world units × px-per-world
+    // zoom), capped at DIVE_MAX_FRAC of the viewport. So the on-screen diameter equals the on-screen distance
+    // of two MIN_GLOBE_SPACING-apart nodes ⇒ nodes that far apart never overlap, and it grows smoothly with
+    // zoom (no per-frame neighbour gap → no stepping). Pairs closer than the threshold still touch (the jitter
+    // makes a perfect guarantee impossible without microscopic globes), but those are a small minority.
+    const side = Math.min(Math.min(W, H) * DIVE_MAX_FRAC, MIN_GLOBE_SPACING * z);
     const mX = W * 0.5, mY = H * 0.5;                         // preload margin
     // P2: only iterate planets whose cell overlaps the viewport (+ preload band) instead of all nodes.
     forEachNodeInView(Math.max(W, H), (idx) => {
@@ -729,50 +831,41 @@ function createGalaxyScene(deps) {
       const params = deps.diveParams ? deps.diveParams(ni.ref) : null;    // triggers prefetch + cached params
       if (!params || p <= 0) return;                           // not fetched yet, or not diving (preload only)
       if (sx < -side || sx > W + side || sy < -side || sy > H + side) return;   // off-screen → preloaded only
-      _diveCand.push({ sx, sy, params, idx, fade: 0 });
+      _diveCand.push({ sx, sy, params, idx });
     });
-    // Cap to the globes nearest the viewport centre: each survivor is a full sphere render and the
-    // cross-fade below is O(cand²), so an unbounded candidate set (hundreds at wide-but-past-DIVE_WARM
-    // zoom) stuttered. The nearest MAX_GLOBES are the ones the player is actually looking at; the rest
-    // keep their dots (aFade defaulted to 1 above, untouched here).
+    // Render cap (perf): draw at most the nearest-centre MAX_GLOBES as live 3D globes; the rest keep their
+    // flat dots. Each globe is a full sphere render, so a dense view would otherwise tank the frame.
     if (_diveCand.length > MAX_GLOBES) {
       const mx = W / 2, my = H / 2;
       _diveCand.sort((a, b) => ((a.sx - mx) ** 2 + (a.sy - my) ** 2) - ((b.sx - mx) ** 2 + (b.sy - my) ** 2));
       _diveCand.length = MAX_GLOBES;
     }
-    // Cross-fade each globe in only once it won't touch a neighbour (centre gap > diameter), over FADE_BAND;
-    // the matching dot does the opposite (aFade = 1 - globe fade).
-    for (const g of _diveCand) {
-      let dmin2 = Infinity;
-      for (const o of _diveCand) {
-        if (o === g) continue;
-        const dx = o.sx - g.sx, dy = o.sy - g.sy, d2 = dx * dx + dy * dy;
-        if (d2 < dmin2) dmin2 = d2;
-      }
-      const sep = Math.sqrt(dmin2) / side - 1.0;            // 0 at touching, grows as they separate
-      g.fade = sep <= 0 ? 0 : sep >= FADE_BAND ? 1 : sep / FADE_BAND;
-      if (aFade) aFade.array[g.idx] = 1 - g.fade;           // dot fades out as the globe fades in
-    }
+    // Shared globe size = the pure zoom curve (`side`): smooth and monotonic in zoom, stable on pan. Globes
+    // may overlap in dense regions; opacity ramps as the size grows past the dot.
+    const drawSide = side;
+    const op = clamp01((drawSide - NODE_PX * 1.4) / (NODE_PX * 2));
+    if (aFade && op > 0) for (const g of _diveCand) aFade.array[g.idx] = 1 - op;
     if (aFade) aFade.needsUpdate = true;
-    _diveState = { side, alpha };
+    _diveState = { side: drawSide, op };
   }
 
-  // Phase 2 (AFTER the scene render): draw each globe into its scissor rect with the cross-fade alpha.
+  // Phase 2 (AFTER the scene render): draw every globe at the shared collision-free size, faded in by room.
   function drawDiveGlobes() {
     if (!_diveState) return;
-    const { side, alpha } = _diveState;
+    const { side, op } = _diveState;
+    if (!side || op <= 0.01) return;
     for (const g of _diveCand) {
-      if (g.fade <= 0) continue;
-      renderPlanetParamsAt({ left: g.sx - side / 2, top: g.sy - side / 2, width: side, height: side }, g.params, alpha * g.fade);
+      renderPlanetParamsAt({ left: g.sx - side / 2, top: g.sy - side / 2, width: side, height: side }, g.params, op);
     }
   }
 
-  // Current on-map globe RADIUS in CSS px (half the drawn `side`), for hit-testing: while zoomed in the
-  // globe is far bigger than the dot, so picking must grow with it. Matches updateDiveGlobes' `side`.
+  // Current on-screen planet RADIUS in CSS px: a dot when no globe is shown, growing to the live
+  // (gap-limited) globe size as it fades in — the SAME size the globes are drawn at, so the selection
+  // ring, the ship orbit and hit-testing all track the real planet. From _diveState (set each render);
+  // null when zoomed out ⇒ dot. (Previously this used the theoretical zoom curve, ignoring the gap.)
   function diveGlobeRadiusPx() {
-    const p = clamp01((getScale() - DIVE_START) / (DIVE_FULL - DIVE_START));
-    const side = NODE_PX + (Math.min(W, H) * DIVE_MAX_FRAC - NODE_PX) * Math.pow(p, 1.3);
-    return side / 2;
+    const dia = (_diveState && _diveState.side) ? NODE_PX + (_diveState.side - NODE_PX) * _diveState.op : NODE_PX;
+    return dia / 2;
   }
 
   // Centre the camera on a world point at fitZoom * scale (1 == whole-galaxy fit). Used for the
@@ -787,7 +880,7 @@ function createGalaxyScene(deps) {
     else { camera.position.set(cx, cyAdj, 10); camera.zoom = zoom; camera.updateProjectionMatrix(); }
   }
 
-  // Enable/disable gestures (the onboarding camera lock).
+  // Enable/disable pan/zoom gestures.
   function setInteractive(b) { if (b) controls.enable(); else controls.disable(); }
 
   // Centre the camera on the selected node at fitZoom * scaleMul. Pass { animate:true, dur? } to ease.
@@ -806,12 +899,64 @@ function createGalaxyScene(deps) {
   // cross-fade once getScale() crosses DIVE_FULL). Used by the double-tap-on-selected-planet gesture.
   function diveToSelected() { return focusSelected(DIVE_FULL, { animate: true }); }
 
+  // ── optional FPS counter overlay (enabled with ?fps in the URL, or localStorage ballfps=1) ─────────
+  // Self-contained dev badge: a fixed DOM element updated from tick() with a smoothed (EMA) frame rate.
+  // tick() runs every animation frame while the map loop is active, so this reflects the real cadence
+  // during pan/zoom (the P1 governor renders every frame at need===2). No-op unless explicitly enabled.
+  const _fpsOn = (() => {
+    try { return /[?&]fps\b/.test(location.search) || localStorage.getItem('ballfps') === '1'; }
+    catch { return false; }
+  })();
+  let _fpsEl = null, _fpsTimer = null, _tickCount = 0, _lastTickSample = 0, _renderCount = 0, _lastRenderSample = 0;
+  // Per-phase render profiler (only when ?fps): sums ms spent in each render sub-step, averaged per frame
+  // by the overlay timer, so the bottleneck shows as a number instead of a guess. NOTE: GPU work is async,
+  // so the renderer.render() timings capture CPU command submission (incl. per-globe draw calls), not GPU
+  // execution — a big number is CPU/draw-call bound; all-small-but-low-fps points at GPU fill/vertex.
+  const _prof = { ships: 0, labels: 0, rings: 0, globes: 0, edges: 0, scene: 0, glb: 0, ov: 0, n: 0 };
+  let _profT = 0;
+  function _lap(k) { if (!_fpsOn) return; const n = performance.now(); _prof[k] += n - _profT; _profT = n; }
+  if (_fpsOn) {
+    _fpsEl = document.createElement('div');
+    _fpsEl.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;padding:3px 7px;border-radius:4px;' +
+      'background:rgba(3,8,10,.78);color:#7aaabb;font:12px/1.2 Consolas,"Lucida Console",monospace;pointer-events:none;';
+    _fpsEl.textContent = '— fps';
+    document.body.appendChild(_fpsEl);
+    // Drive the overlay from a TIMER, not the rAF loop, so it KEEPS REPORTING even if the galaxy render
+    // loop dies/stalls. (A frozen fps number was itself the clue the loop had stopped — but an in-loop
+    // counter can't surface that, nor the ctx counter, because it's frozen with it.) We sample tick()'s
+    // heartbeat: no advance over the window ⇒ the loop is stopped, so show LOOP STOPPED instead of a stale fps.
+    _fpsTimer = setInterval(() => {
+      const dticks = _tickCount - _lastTickSample; _lastTickSample = _tickCount;
+      const drend = _renderCount - _lastRenderSample; _lastRenderSample = _renderCount;
+      const cs = getContextStats();
+      const ctx = cs.lost ? `  ctx L${cs.lost}/R${cs.restored}` : '';
+      // Two numbers: DRAW fps (renders/s — this is what stutters; drops below the loop rate when a frame is
+      // heavy or the governor throttles to ambient ~30) and the LOOP rate (ticks/s ≈ display refresh, ~60;
+      // if it reads 0 the rAF loop itself has stopped). draw < loop ⇒ render-bound; both low ⇒ loop starved.
+      // Per-phase avg ms/frame over the window — the biggest number is the bottleneck (sh=ships, lb=labels,
+      // gl=globe prep, ed=edges, R=scene render, Gb=globe draw, ov=overlay). Reset each sample.
+      let prof = '';
+      if (_prof.n > 0) {
+        const a = (k) => Math.round((_prof[k] / _prof.n) * 10) / 10;
+        prof = ` | sh${a('ships')} lb${a('labels')} gl${a('globes')} ed${a('edges')} R${a('scene')} Gb${a('glb')} ov${a('ov')}`;
+        _prof.ships = _prof.labels = _prof.rings = _prof.globes = _prof.edges = _prof.scene = _prof.glb = _prof.ov = _prof.n = 0;
+      }
+      const zoomTxt = `  z${Math.round(getScale())}`;   // current map scale (1 == whole-galaxy fit)
+      _fpsEl.textContent = (dticks === 0
+        ? 'LOOP STOPPED'
+        : `${Math.round(drend / 0.5)} fps draw · ${Math.round(dticks / 0.5)} loop`) + zoomTxt + ctx + prof;
+    }, 500);
+  }
+  function _updateFps() { _tickCount++; }   // loop heartbeat: once per tick(); the timer samples the rate
+  function _markRender() { _renderCount++; }  // once per actual scene render(); the timer derives DRAW fps
+
   // ── frame loop hook (host drives requestAnimationFrame) ──────────────────────
   // Split into tick (cheap, every rAF) + render (heavy, gated by the host's P1 governor). tick advances
   // the camera (anim/inertia) and the frustum sync, then returns a "need" level: 2 = full-rate (camera
   // moving, a ship travelling, labels still fading, or geometry just changed), 1 = ambient (ships present
   // → orbit, or globes visible → spin; fine at ~30fps), 0 = nothing animating (skip rendering entirely).
   function tick(dt) {
+    _updateFps();                                // optional ?fps overlay heartbeat (sampled by its own timer)
     // Keep the camera frustum synced to the live map-area rect (handles panel/resize without waiting
     // for a resize event), so projectWorld and the scissor render stay aligned.
     const r = _rect();
@@ -838,40 +983,49 @@ function createGalaxyScene(deps) {
     const moved = controls.consumeMoved();
     let need = (_dirtyRender || moved || _labelsFading) ? 2 : 0;
     const st = deps.getState();
-    if (need < 2 && st) {
-      const own = st.ship;
-      const traveling = (own && own.arrival_epoch_seconds > 0)
-        || (st.visibleShips || []).some(m => m.arrival_epoch_seconds > 0 && m.next_hop_node_id != null);
-      if (traveling) need = 2;
-    }
-    if (need < 1) {
-      const shipsPresent = !!(st && (st.ship || (st.visibleShips && st.visibleShips.length)));
-      if (shipsPresent || getScale() >= DIVE_WARM) need = 1;   // ambient: ship orbit / globe spin
-    }
+    // Any ship present (own ship orbiting/docked, or foreign ships orbiting/travelling) → FULL rate. Ships
+    // are constantly in motion (orbit, travel), and showing that motion at the ambient 30fps ghosts/doubles
+    // on high-refresh phones (eye-straining). The orbit is the moving element, so render it at display rate.
+    if (need < 2 && st && (st.ship || (st.visibleShips && st.visibleShips.length))) need = 2;
+    // Globes visible (zoomed in) → also full rate, so nothing animates at the old ambient 30fps — everything
+    // renders at the display rate (aligned). Truly idle (zoomed out, no ships) still returns 0 → no render.
+    if (need < 2 && getScale() >= DIVE_WARM) need = 2;
     return need;
   }
 
   function render(dt) {
     const r = _rect();
-    updateShips();
-    updateLabels(dt || 0);                       // updates the overlay label sprites (+ sets _labelsFading)
-    updateSelRing();                             // updates the overlay selection ring
-    updateOnbMarker();                           // updates the overlay onboarding marker
-    prepDiveGlobes();                            // globe cross-fades + per-dot opacity (before the dots draw)
-    // Wide-zoom edge LOD (render-only now that the whole graph is local): below this scale the connection
-    // lines are an unreadable criss-cross, so just hide them — no rebuild, the geometry stays resident.
+    if (_fpsOn) _profT = performance.now();
+    prepDiveGlobes();                            _lap('globes');    // globe size/opacity (_diveState) FIRST, so
+    updateShips();                               _lap('ships');     // the ship orbit, labels and selection ring
+    updateLabels(dt || 0);                       _lap('labels');    // all track the real planet size this frame
+    updateSelRing();                             _lap('rings');     // (reads _diveState via diveGlobeRadiusPx / shared size)
+    // Wide-zoom edge LOD: below this scale the connection lines are an unreadable criss-cross, so hide
+    // them. Above it, (re)build the VISIBLE edge subset only when the on-screen cell range changed (panned
+    // into new cells) or ownership/topology is dirty — so we never draw or even gather all 62k edges.
     const showEdges = getScale() >= EDGE_DRAW_MIN_SCALE;
-    if (edgesOwned) edgesOwned.visible = showEdges;
-    if (edgesFaint) edgesFaint.visible = showEdges;
+    if (showEdges) {
+      // (Re)build the visible subset when panning into new cells or when dirty; otherwise keep the last
+      // build. Visibility of each mesh is set by replaceLines (a mesh is hidden when its subset is empty).
+      const stE = deps.getState();
+      if (stE && (_edgesDirty || _edgeCellKey() !== _edgeViewKey)) buildEdgesInView(stE);
+    } else {
+      if (edgesOwned) edgesOwned.visible = false;
+      if (edgesFaint) edgesFaint.visible = false;
+      _edgeViewKey = null;   // force a rebuild (→ correct visibility) next time edges are shown
+    }
+    _lap('edges');
     if (!setViewportRect(r)) return;             // map area off-screen — retry next render (keep _dirtyRender)
     _dirtyRender = false;
+    _markRender();                               // count an actual draw (DRAW fps in the ?fps overlay)
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 0);         // galaxy stays transparent (the planet view sets it opaque)
     renderer.clear(true, true, true);            // clear just this scissor box
-    renderer.render(scene, camera);              // graph (nodes / edges / ships / route) — dots faded per globe
-    drawDiveGlobes();                            // live 3D globes, scissored per planet (on top of graph)
+    renderer.render(scene, camera);              _lap('scene');   // graph (nodes/edges/ships/route)
+    drawDiveGlobes();                            _lap('glb');     // live 3D globes, scissored per planet
     setViewportRect(r);                          // reset the full scissor for the overlay pass
-    renderer.render(overlayScene, camera);       // labels + selection ring + marker, on top of globes
+    renderer.render(overlayScene, camera);       _lap('ov');      // labels + selection ring + marker
+    if (_fpsOn) _prof.n++;
   }
 
   function resize() {
@@ -887,8 +1041,10 @@ function createGalaxyScene(deps) {
 
   function destroy() {
     _offRestore();
+    if (_fpsTimer) clearInterval(_fpsTimer);
+    if (_fpsEl && _fpsEl.parentNode) _fpsEl.parentNode.removeChild(_fpsEl);
     controls.dispose();
-    [nodePoints, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing, onbRing].forEach(o => {
+    [nodePoints, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
       if (!o) return; scene.remove(o); overlayScene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
     for (const s of labels.values()) { overlayScene.remove(s.spr); s.spr.material.dispose(); }

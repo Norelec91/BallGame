@@ -33,8 +33,9 @@ load_dotenv()
 
 from database import get_db
 from models import NodeConnection, Ship, SpaceNode
-from game.galaxy_layout import _hash01, edge_weight, node_positions
+from game.galaxy_layout import _hash01, edge_weight
 from game.constants import BRIDGE_NEIGHBORS_MAX, BRIDGE_NEIGHBORS_MIN
+from repositories.space_nodes import load_node_positions
 
 
 def _deterministic_k(node_id: int) -> int:
@@ -68,12 +69,12 @@ def _mst_pairs(pos, ids):
     return pairs
 
 
-def _build_edges(node_ids):
-    """Edge set (sorted id pairs) following the phyllotaxis disk: per-node nearest-neighbor (in
+def _build_edges(db, node_ids):
+    """Edge set (sorted id pairs) following the stored map positions: per-node nearest-neighbor (in
     space) links plus an MST over the positions for guaranteed connectivity. Returns
     [(a, b, weight)]."""
     ids = sorted(node_ids)
-    pos = node_positions(ids)
+    pos = load_node_positions(db, ids)
     pairs = set()
     for nid in ids:
         k = _deterministic_k(nid)
@@ -114,7 +115,7 @@ def main():
         node_set = set(node_ids)
         existing_count = db.query(NodeConnection).count()
 
-        new_edges = _build_edges(node_ids)
+        new_edges = _build_edges(db, node_ids)
         connected = _is_connected(node_set, new_edges)
 
         weights = [w for _, _, w in new_edges]

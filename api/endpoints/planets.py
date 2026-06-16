@@ -28,7 +28,6 @@ from api.services.planet_service import (
     planet_detected_ships,
 )
 from api.services.mining_service import apply_planet_mining
-from api.services.tutorial_colony_service import ensure_tutorial_colony_planet
 from game.graph import neighbors
 from sqlalchemy.orm import Session
 from models import Item, Ship
@@ -48,7 +47,6 @@ def list_planets(
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
 ):
-    ensure_tutorial_colony_planet(db, current_player)
     if owner_id is not None:
         planets = get_visible_planets_by_owner(db, owner_id, current_player)
         total = len(planets)
@@ -63,9 +61,7 @@ def graph_connections(
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
 ):
-    """Graph edges (node id pairs + weight) for client-side map layout: any edge with at
-    least one visible endpoint, so hidden tutorial colonies don't fragment the drawn map."""
-    ensure_tutorial_colony_planet(db, current_player)
+    """Graph edges (node id pairs + weight) for client-side map layout: the full topology."""
     rows = map_edges(db, current_player)
     return {"edges": [{"a_id": r[0], "b_id": r[1], "weight": r[2]} for r in rows]}
 
@@ -79,7 +75,6 @@ def list_map_planets(
     capital flag, level, stability, ball color), with no biosphere/terraform payload and no COUNT
     query — the map ignores both. The detail screen re-fetches the full planet by id, so nothing is
     lost."""
-    ensure_tutorial_colony_planet(db, current_player)
     planets = map_planets(db, current_player)
     return {"planets": planets, "count": len(planets)}
 

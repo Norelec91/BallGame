@@ -23,12 +23,16 @@ let _renderer = null;
 let _W = 0, _H = 0;
 const _views = new Map();   // name -> { frame, active }
 let _raf = null;
-// Cap the WebGL drawing-buffer resolution. Lower than the device DPR trades a little sharpness for a big
-// fragment/fill saving — the galaxy is dots/lines/globes (not crisp text), so it tolerates it well, and it
-// smooths the pan on HiDPI phones. Tunable: 1.0 = max perf (softer), 2.0 = sharp (heavier).
-const MAX_PIXEL_RATIO = 1.5;
-const _pixelRatio = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+// Use the device's native pixel ratio for both desktop and mobile (no cap). The full-screen buffer scales
+// with ratio², the single largest GPU allocation — so if mobile OOM/context-loss returns, re-introduce a
+// Math.min(window.devicePixelRatio, CAP) here (e.g. 1.5 on touch) to trade a little sharpness for memory.
+const _pixelRatio = () => window.devicePixelRatio || 1;
 const _onRestore = new Set();   // callbacks run after a WebGL context is restored (rebuild GPU resources)
+const _ctxStats = { lost: 0, restored: 0 };   // diagnostic counters (surfaced by the ?fps overlay)
+
+// Running count of WebGL context loss/restore events, for the dev FPS overlay to confirm whether the
+// black-screen / white-flash thrash is context loss (rather than guessing).
+export function getContextStats() { return _ctxStats; }
 
 // Register a handler to run when the WebGL context is restored after a loss (re-upload/rebuild GPU-side
 // resources the host owns — baked render targets, etc.). Returns an unsubscribe.
@@ -46,6 +50,8 @@ function _mount() {
   app.insertBefore(_canvas, app.firstChild);
 
   // stencil: true is required for the planet's circular clip (planet-viewer.js); r163+ defaults it off.
+  // antialias on for crisp thin GL-line edges. NOTE: the full-screen MSAA renderbuffer is ~4× the canvas
+  // and a chunk of GPU memory — if mobile OOM/context-loss returns, the lean lever is turning it off on touch.
   _renderer = new THREE.WebGLRenderer({ canvas: _canvas, antialias: true, alpha: true, stencil: true });
   _renderer.setPixelRatio(_pixelRatio());
   _renderer.setClearColor(0x000000, 0);
@@ -58,10 +64,12 @@ function _mount() {
   // (baked height maps, geometry), then resume the loop — so a loss self-heals instead of forcing a reload.
   _canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    _ctxStats.lost++;
     if (_raf) { cancelAnimationFrame(_raf); _raf = null; }
     console.warn('[webgl-stage] context lost — will attempt restore');
   }, false);
   _canvas.addEventListener('webglcontextrestored', () => {
+    _ctxStats.restored++;
     console.warn('[webgl-stage] context restored — rebuilding');
     try {
       _renderer.setPixelRatio(_pixelRatio());

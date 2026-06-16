@@ -4,7 +4,7 @@
   // 'planet' → load) and the ship hold (source 'ship' → unload/equip/use). Cargo transfers and destroy
   // go straight to the API; after a transfer it calls S.onTransferComplete (the parent's refresh hook,
   // unchanged contract). Rows keep the data-* hooks (data-ball-color/-item-id/-transfer-direction) the
-  // planet ball-production timer + onboarding still rely on. Only one row is expanded at a time.
+  // planet ball-production timer still relies on. Only one row is expanded at a time.
   import { S, api, errorMessage, showTopAlert, fmtNumber, getPlanetInventory, getShipInventory } from '../lib/app-core.js';
   import { inventoryItemBallColor, inventoryItemDisplay } from '../lib/inventory-format.js';
   import Icon from './ui/Icon.svelte';
@@ -40,18 +40,6 @@
   const blockedReason = () => source === 'planet'
     ? (S.shipHoldTransferReady === false ? 'Cargo unavailable' : 'Cargo full')
     : (S.planetInventoryTransferReady === false ? 'Deposit unavailable' : 'Deposit full');
-
-  // Onboarding load-balls target row: the guided beat needs the FULL harvest loaded (CLAIM_RED_BALL_COST)
-  // for the objective to advance, so the transfer panel is pre-filled to the max — a single Load completes it.
-  function isLoadTargetRow(item) {
-    const o = S.missionObjective;
-    if (!o || source !== 'planet' || typeof o.step !== 'string' || !o.step.endsWith('/4')) return false;
-    const [kind, itemId, color] = String(o.action || '').split(':');
-    if (kind !== 'load-balls') return false;
-    return (!!itemId && String(item?.item_id) === itemId)
-      || (!!color && inventoryItemBallColor(item?.name) === color)
-      || (!itemId && !color);
-  }
 
   function meta(item) {
     const tMax = transferMax(item);
@@ -97,15 +85,11 @@
   function toggleRow(item, m) {
     if (openId === item.id) { openId = null; panel = null; return; }
     openId = item.id; panel = null;
-    // Onboarding load-balls: jump straight into the transfer panel on the guided row.
-    if (isLoadTargetRow(item) && m.canTransfer) openTransfer(item, m);
   }
   function openTransfer(item, m) {
     if (!m.canTransfer) return;
     openId = item.id; panel = 'transfer';
-    // Onboarding load-balls: pre-fill the FULL amount so one Load reaches the claim target and the
-    // objective advances (otherwise the player loads a token amount and onboarding appears stuck).
-    tQty = String(isLoadTargetRow(item) ? Math.max(1, m.tMax || 1) : Math.max(1, Math.min(5, m.tMax || 1)));
+    tQty = String(Math.max(1, Math.min(5, m.tMax || 1)));
   }
   function openDestroy(item, m) {
     if (!m.canDestroy) return;

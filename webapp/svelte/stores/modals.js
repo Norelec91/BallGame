@@ -9,7 +9,6 @@ export const transferModal = mk();        // { direction, itemId, itemName, max,
 export const attackPreviewModal = mk();   // { target, onConfirm }
 export const conquerPreviewModal = mk();  // { planet, onConfirm }
 export const combatResultModal = mk();    // { result, name, kind: 'attack' | 'conquer' }
-export const onboardingModal = mk();      // { kind: 'climate'|'bio'|'harvest'|'claim'|'complete', data }
 
-const all = [transferModal, attackPreviewModal, conquerPreviewModal, combatResultModal, onboardingModal];
+const all = [transferModal, attackPreviewModal, conquerPreviewModal, combatResultModal];
 export function closeAllModals() { all.forEach((s) => s.set(null)); }

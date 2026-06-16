@@ -5,11 +5,10 @@
   // account menu (profile / sound / music / logout). Reads state reactively from the shared stores.
   // (Named AppHeader to avoid a case-only filename clash with Topbar.svelte on case-insensitive FS.)
   import {
-    S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, onboardingStep, fmtNumber,
+    S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, nextMusic, fmtNumber,
   } from '../lib/app-core.js';
   import { sStore } from './store.js';
   import { route } from './stores/route.js';
-  import { missionObjective } from './stores/onboarding.js';
   import { clickOutside } from './actions/clickOutside.js';
   import Topbar from './Topbar.svelte';
   import Icon from './ui/Icon.svelte';
@@ -21,13 +20,15 @@
 
   let accountOpen = false;
   $: bellShown = !!$player && $route !== 'login';
-  $: rankingsShown = ($missionObjective, !onboardingStep());   // hidden during scripted onboarding
+  $: rankingsShown = !!$player && $route !== 'login';
   $: hasUnread = ($unreadCount || 0) > 0;
   $: countLabel = ($unreadCount || 0) > 99 ? '99+' : fmtNumber($unreadCount || 0);
 
   function openRankings() { accountOpen = false; S.leaderboardOpen = true; }
   function openBell() { accountOpen = false; openNotifDrawer(); }
   function goProfile() { accountOpen = false; navigate('profile'); }
+  // Close the menu FIRST, then skip the track — so even if nextMusic() throws the menu still closes.
+  function skipMusic() { accountOpen = false; nextMusic(); }
 </script>
 
 <div class="topbar-brand" id="topbar-ship-status" aria-label="Ship status"><Topbar /></div>
@@ -50,6 +51,7 @@
     <button type="button" id="profile-btn" on:click={goProfile}>Manage profile</button>
     <button type="button" id="sound-menu-btn" class:sound-off={!$soundEnabled} on:click={toggleSound}>Sound: {$soundEnabled ? 'On' : 'Off'}</button>
     <button type="button" id="music-menu-btn" class:music-off={!$musicEnabled} on:click={toggleMusic}>Music: {$musicEnabled ? 'On' : 'Off'}</button>
+    <button type="button" id="next-music-btn" on:click={skipMusic}>Next music</button>
     <button type="button" id="logout-btn" on:click={logout}>Exit</button>
   </div>
 </div>

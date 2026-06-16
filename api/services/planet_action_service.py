@@ -79,11 +79,6 @@ from api.services.combat_helpers import (
     require_ready_to_fight,
     require_target_attackable,
 )
-from api.services.onboarding_service import (
-    mark_onboarding_cargo_if_ready,
-    mark_onboarding_home_if_ready,
-    mark_onboarding_step_complete,
-)
 
 
 @dataclass
@@ -232,7 +227,6 @@ def terraform(
             pass
 
     record_event(db, ship.owner_id, "first_terraform")
-    mark_onboarding_home_if_ready(db, ship, planet)
 
     return TerraformResult(
         attribute=attribute,
@@ -307,7 +301,6 @@ def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> Lo
     """Move items from planet to ship hold."""
     result = _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
     record_event(db, ship.owner_id, "first_cargo_load")
-    mark_onboarding_cargo_if_ready(db, ship)
     return result
 
 
@@ -586,8 +579,6 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     except Exception:
         pass
 
-    mark_onboarding_step_complete(db, ship.owner_id, "claim")
-
     owner = db.get(Player, ship.owner_id)
     announce(db, planet_claimed(owner.username if owner else "A commander", node.name))
 
@@ -676,8 +667,6 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
             publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
         except Exception:
             pass
-
-    mark_onboarding_home_if_ready(db, ship, planet)
 
     return BuyBioResult(
         bio_type=bio_type,

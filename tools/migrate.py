@@ -15,6 +15,11 @@ import sys
 # Allow running as a plain script (`python tools/migrate.py`) from the repo root.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Load DB credentials from .env (mirrors tools/rewire_galaxy.py / relax_positions.py); without this the
+# DB_* settings fall back to the defaults in database.py (postgres/password) and auth fails.
+from dotenv import load_dotenv
+load_dotenv()
+
 from database import create_tables, get_db
 from migrations import MIGRATIONS, applied_ids, run_migrations
 

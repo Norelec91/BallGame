@@ -1,6 +1,10 @@
 ﻿'use strict';
 
-const CACHE = 'ballgame-v267';
+// Fixed cache name (no more version "burster"): the fetch handler always goes to the network with
+// `cache: 'no-store'`, so code changes are live on the next reload without bumping anything. This cache is
+// only an OFFLINE fallback, refreshed on every successful online fetch. `activate` purges any old
+// versioned caches (ballgame-vNNN) left from the previous scheme.
+const CACHE = 'ballgame';
 
 const STATIC = [
   '/',
@@ -85,8 +89,10 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // Always go to the network bypassing the browser HTTP cache (no-store) → the served files are never
+  // stale, so no cache-busting/version bump is needed. Store a copy for the OFFLINE fallback only.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-store' })
       .then(response => {
         const copy = response.clone();
         caches.open(CACHE).then(cache => cache.put(e.request, copy));

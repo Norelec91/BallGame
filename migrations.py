@@ -678,6 +678,31 @@ def _m_0031_drop_planet_extra_hues(db) -> None:
     db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS hue3"))
 
 
+def _m_0034_space_node_xy_index(db) -> None:
+    """Index space_nodes(x, y) so the collision-free new-node placement (_place_new_node) can find a
+    candidate's spatial neighbours with a cheap range scan instead of a full-table read per minted node.
+    Idempotent via IF NOT EXISTS; matches the ix_space_nodes_xy index in models.py."""
+    db.execute(text("CREATE INDEX IF NOT EXISTS ix_space_nodes_xy ON space_nodes (x, y)"))
+
+
+def _m_0033_space_node_positions(db) -> None:
+    """Add space_nodes.x / space_nodes.y (stored map position). The layout was a pure function of the
+    node id (spiral-arm disk) computed on the client; positions are now persisted so they can be relaxed
+    to a guaranteed minimum separation (no overlapping globes). Nullable: NULL falls back to the formula
+    (load_node_positions), and tools/relax_positions.py populates them. Idempotent via IF NOT EXISTS; a
+    no-op on a fresh DB whose create_all() already made the columns."""
+    db.execute(text("ALTER TABLE space_nodes ADD COLUMN IF NOT EXISTS x DOUBLE PRECISION"))
+    db.execute(text("ALTER TABLE space_nodes ADD COLUMN IF NOT EXISTS y DOUBLE PRECISION"))
+
+
+def _m_0032_release_tutorial_colonies(db) -> None:
+    """Release every reserved onboarding/tutorial colony back to a plain neutral planet now that the
+    onboarding system is gone: clear planets.tutorial_owner_id so the colonies become publicly
+    visible like any other unclaimed planet. The column is kept (dead but harmless); this only
+    blanks the reservation. Idempotent: the WHERE filter makes a re-run a no-op."""
+    db.execute(text("UPDATE planets SET tutorial_owner_id = NULL WHERE tutorial_owner_id IS NOT NULL"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -830,6 +855,21 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0031_drop_planet_extra_hues",
         "Drop planets.hue2 / planets.hue3 (viewer now derives land/atmosphere hues from the single hue)",
         _m_0031_drop_planet_extra_hues,
+    ),
+    (
+        "0032_release_tutorial_colonies",
+        "Release reserved tutorial colonies (clear planets.tutorial_owner_id) now that onboarding is removed; keeps the column",
+        _m_0032_release_tutorial_colonies,
+    ),
+    (
+        "0033_space_node_positions",
+        "Add space_nodes.x / space_nodes.y (stored, relaxed map positions; NULL falls back to the id formula)",
+        _m_0033_space_node_positions,
+    ),
+    (
+        "0034_space_node_xy_index",
+        "Index space_nodes(x, y) for the spatial new-node placement bounding-box query",
+        _m_0034_space_node_xy_index,
     ),
 ]
 

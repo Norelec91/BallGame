@@ -12,6 +12,7 @@ so the empire can only shrink over time.
 """
 
 import logging
+import math
 import random
 import time
 
@@ -26,6 +27,7 @@ from .constants import (
     BALL_COLOR_WEIGHTS,
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
+    GALAXY_MIN_NODE_DIST,
     MAX_PLANET_LEVEL,
     PLANETS_PER_PLAYER,
 )
@@ -41,6 +43,7 @@ from .npc_players import (
 from .economy import apply_ship_upgrade, battery_capacity
 from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
 from .planets import calculate_level
+from repositories.space_nodes import load_node_positions
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +81,7 @@ def _wire_new_node(db, node: SpaceNode) -> None:
     ]
     if not existing:
         return  # very first node of the galaxy: nothing to link to yet
-    pos = node_positions([node.id, *existing])
+    pos = load_node_positions(db, [node.id, *existing])
     candidates = nearest_nodes(pos, node.id, BRIDGE_NEIGHBORS_MAX, candidates=existing)
     k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(candidates)))
     peers = candidates[:k]  # sorted nearest-first, so peers always includes the nearest node
@@ -97,12 +100,53 @@ def _wire_new_node(db, node: SpaceNode) -> None:
 _NODE_ALLOC_LOCK = 0x42414C4C  # arbitrary key ("BALL") for pg_advisory_xact_lock
 
 
+def _place_new_node(db, node_id: int) -> tuple[float, float]:
+    """Pick a collision-free stored position for a freshly minted node — incremental Poisson-disk
+    placement. Seed from the arm formula, find the TRUE spatial neighbours via the stored x/y (a
+    bounding box around the seed, NOT an id window: the formula jitter can drop a node next to one far
+    away in id, which an id-window would miss), then push it out until it is ≥ GALAXY_MIN_NODE_DIST from
+    all of them. Existing nodes never move, so the galaxy stays collision-free at every insertion with no
+    global relax. New ids land at the sparse rim, so the repulsion converges in a few steps."""
+    md = GALAXY_MIN_NODE_DIST
+    sx, sy = node_positions([node_id])[node_id]
+    # Window a few × MIN_DIST wide: large enough to contain any node the seed could still collide with
+    # after being nudged. Uses the (x, y) index (ix_space_nodes_xy) so it is a cheap range scan, not a
+    # full-table read per minted node.
+    R = md * 4.0
+    pts = db.query(SpaceNode.x, SpaceNode.y).filter(
+        SpaceNode.id != node_id,
+        SpaceNode.x.isnot(None),
+        SpaceNode.x >= sx - R, SpaceNode.x <= sx + R,
+        SpaceNode.y >= sy - R, SpaceNode.y <= sy + R,
+    ).all()
+    if not pts:
+        return sx, sy
+    for _ in range(60):
+        moved = False
+        for (px, py) in pts:
+            dx, dy = sx - px, sy - py
+            d2 = dx * dx + dy * dy
+            if d2 <= 1e-9:
+                sx += md  # exactly coincident (rare): deterministic offset, resolved next pass
+                moved = True
+            elif d2 < md * md:
+                d = math.sqrt(d2)
+                push = md - d
+                sx += dx / d * push
+                sy += dy / d * push
+                moved = True
+        if not moved:
+            break
+    return sx, sy
+
+
 def _allocate_node(db, name: str) -> SpaceNode:
     """Create a planet SpaceNode with the next dense id (MAX(id)+1) instead of the autoincrement
-    sequence, so its map position never lands outside the spiral disk (see note above)."""
+    sequence, and a stored, collision-free map position (see _place_new_node)."""
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _NODE_ALLOC_LOCK})
     next_id = db.execute(text("SELECT COALESCE(MAX(id), 0) + 1 FROM space_nodes")).scalar()
-    node = SpaceNode(id=next_id, type="planet", name=name)
+    x, y = _place_new_node(db, next_id)
+    node = SpaceNode(id=next_id, type="planet", name=name, x=x, y=y)
     db.add(node)
     db.flush()
     return node
@@ -455,7 +499,7 @@ def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
     """
     anchor = generate_planet(db)
     minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = node_positions([anchor.node_id, *(p.node_id for p in minted)])
+    pos = load_node_positions(db, [anchor.node_id, *(p.node_id for p in minted)])
     mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor.node_id, mate.node_id,
@@ -477,7 +521,7 @@ def grow_colony_adjacent_to(db, anchor_node_id: int) -> Planet:
     guaranteed.
     """
     minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = node_positions([anchor_node_id, *(p.node_id for p in minted)])
+    pos = load_node_positions(db, [anchor_node_id, *(p.node_id for p in minted)])
     mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor_node_id, mate.node_id,

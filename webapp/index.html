@@ -180,16 +180,12 @@
 <div id="top-alert"></div>
 
 <!-- Svelte overlay layer: the notifications + leaderboard drawers and the store-driven modals
-     (CombatPreview/CombatResult/OnboardingBeat) mount here and own their own roots. -->
+     (CombatPreview/CombatResult) mount here and own their own roots. -->
 <div id="svelte-overlays"></div>
 
 <!-- The DM (player-to-player message) modal is now rendered by Map.svelte from its own reactive state. -->
 
 <!-- Combat preview/result modals are now Svelte (CombatPreviewModal/CombatResultModal in #svelte-modals). -->
-
-<!-- First-voyage finale: one-time onboarding payoff -->
-<!-- The onboarding beat modals (climate/bio/harvest/claim) and the first-voyage finale are rendered by
-     svelte/OnboardingBeatModal.svelte from S.onboardingBeatModal (see app-core's open*/maybeShow*). -->
 
 
 <script src="server-config.js"></script>

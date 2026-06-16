@@ -67,10 +67,6 @@ pointer-events:auto;
 #top-alert.fading .alert{
 opacity:0;transform:translateY(-8px);transition:opacity .35s,transform .35s;
 }
-/* Kept hidden: only a JS hook for onboarding focus; the objective pill was removed. */
-#mission-objective-bar{
-display:none;
-}
 .alert{
 display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid;border-radius:var(--radius);font-size:12px;letter-spacing:0.04em;transition:opacity .2s,transform .2s;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
 }
@@ -247,8 +243,8 @@ body.world-interactive #world-input{pointer-events:auto;}
    #main transparent so the live world shows; login fully hides it. */
 body.world-dimmed #main{background:var(--bg);}
 body.world-hidden #main{background:var(--bg);}
-/* The map screen is now a HUD overlay (the galaxy — including its labels, selection ring and the
-   onboarding target marker, all drawn in three.js — renders on the persistent world layer behind it):
+/* The map screen is now a HUD overlay (the galaxy — including its labels and selection ring,
+   all drawn in three.js — renders on the persistent world layer behind it):
    the container passes pointer events through to #world-input; its HUD children re-enable them. */
 #map-screen{
 position:relative;z-index:1;height:100%;overflow:hidden;background:transparent;pointer-events:none;
@@ -358,10 +354,6 @@ position:sticky;top:0;z-index:1;margin:0 0 8px;padding-bottom:8px;background:var
 margin:0;
 }
 
-/* Kept: shared by the onboarding-complete modal copy. */
-.mission-copy{
-color:rgba(208,234,248,.84);font-size:12px;line-height:1.45;margin-bottom:10px;
-}
 #dm-modal{
 display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;background:var(--scrim-modal);
 }
@@ -1127,11 +1119,11 @@ flex:0 0 auto;min-height:16px !important;padding:1px 4px !important;font-size:8p
 .planet-capital-inline .rts-icon,.planet-novice-inline .rts-icon{
 width:10px !important;height:10px !important;margin-right:2px !important;
 }
-/* Planet detail: drop the Capital and Novice badges from the title's vertical center down to the row
-   baseline so they line up with the Level chip on the right. */
-.planet-title-inline .capital-badge,.planet-title-inline .planet-novice-inline{
-align-self:baseline;
-}
+/* Planet title rows (planet detail + space-map selection panel): the global .row is baseline-aligned,
+   which left the Capital/Novice badge boxes offset from the Level chip box. Vertically centre the row and
+   the badges so the badge boxes line up with the Level chip. */
+.row:has(.planet-title-inline){align-items:center;}
+.planet-title-inline .capital-badge,.planet-title-inline .planet-novice-inline{align-self:center;}
 .hold-over{color:var(--danger) !important;}
 .cost-load{color:var(--accent);font-weight:700;}
 :root{
@@ -1669,9 +1661,12 @@ width:10px;height:10px;margin:0;flex:0 0 10px;
 #planet-biosphere-section .planet-biosphere-block,#planet-biosphere-section .biosphere-health,#ship-modules .module-grid{
 background:transparent;border:0;box-shadow:none;
 }
-.section>.card-title,.section>.card-title.secondary-title,.card-title.secondary-title{
+.section>.card-title,.section>.card-title.secondary-title,.card-title.secondary-title,.rts-modal-header .rts-modal-title,.rts-modal-header #dm-title{
 min-height:24px !important;margin:-1px -1px 9px !important;padding:5px 7px !important;display:flex !important;align-items:center !important;gap:6px !important;background:linear-gradient(180deg,rgba(8,24,29,.92),rgba(3,9,12,.98)),repeating-linear-gradient(90deg,rgba(255,255,255,.04)0 1px,transparent 1px 4px)!important;border:1px solid var(--accent)!important;box-shadow:inset 1px 1px 0 rgba(144,255,238,.16),inset -1px -1px 0 rgba(0,0,0,.86),0 0 8px rgba(68,208,191,.08)!important;color:#e5fffb !important;font-size:10px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.14em !important;text-transform:uppercase !important;text-shadow:1px 1px 0 #000,0 0 8px rgba(68,208,191,.22)!important;border-bottom-width:1px !important;
 }
+/* Modal title is a grid cell next to the close button: drop the section title's bottom margin so it sits
+   flush in the header row (the rest of the plate look is shared with the Biology/section header above). */
+.rts-modal-header .rts-modal-title,.rts-modal-header #dm-title{margin:0 !important;}
 
 @media(max-width:420px){
 .map-target-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
@@ -3029,82 +3024,6 @@ grid-template-columns:34px minmax(0,1fr)44px 50px !important;column-gap:5px !imp
 }
 .leaderboard-doronzo-last{
 max-width:118px;
-}
-}
-
-/* Scripted onboarding focus: dim available controls and light up the next action. */
-body.onboarding-focus-active button:not(.onboarding-focus-target),
-body.onboarding-focus-active .inventory-item-row.item-row-actionable:not(.onboarding-focus-target){
-opacity:.30 !important;filter:grayscale(.85) brightness(.58) !important;pointer-events:none !important;
-}
-body.onboarding-focus-active .onboarding-focus-context button:not(.onboarding-focus-target){
-opacity:.58 !important;filter:grayscale(.35) brightness(.78) !important;
-}
-body.onboarding-focus-active #top-bar button,
-body.onboarding-focus-active #tab-bar button,
-body.onboarding-focus-active #notif-drawer button,
-/* Any open modal (the Svelte deposit / ship-hold use .rts-modal.open, not the old ids) stays fully
-   interactive: a modal the player opened is intentional, e.g. loading balls in the deposit. */
-body.onboarding-focus-active .rts-modal.open button,
-body.onboarding-focus-active .rts-modal.open .inventory-item-row.item-row-actionable,
-body.onboarding-focus-active .profile-screen button{
-opacity:1 !important;filter:none !important;pointer-events:auto !important;
-}
-body.onboarding-focus-active .onboarding-focus-target{
-position:relative;z-index:25;overflow:visible;opacity:1 !important;filter:none !important;outline:0 !important;animation:onboarding-focus-pulse 2.35s ease-in-out infinite;
-}
-body.onboarding-focus-active .onboarding-focus-target button,
-body.onboarding-focus-active .onboarding-focus-target .inventory-item-row.item-row-actionable{
-opacity:1 !important;filter:none !important;pointer-events:auto !important;
-}
-body.onboarding-focus-active .inventory-item-row.item-row-actionable.onboarding-focus-context{
-opacity:1 !important;filter:none !important;
-}
-body.onboarding-focus-active .inventory-item-row.item-row-actionable[data-onboarding-disabled="control"]{
-cursor:not-allowed;
-}
-body.onboarding-focus-active .onboarding-focus-context{
-position:relative;z-index:20;
-}
-body.onboarding-focus-active .onboarding-focus-target:not(.onboarding-tab-target)::after{
-content:"";position:absolute;inset:-5px;z-index:2;border:2px solid rgba(255,160,32,.88);box-shadow:0 0 0 0 rgba(255,160,32,.44),0 0 14px rgba(214,154,45,.38),inset 0 0 10px rgba(255,160,32,.12);pointer-events:none;animation:onboarding-focus-ring 2.35s ease-out infinite;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target{
-overflow:visible;isolation:isolate;color:#fff2b6 !important;text-shadow:0 0 8px rgba(255,160,32,.64),1px 1px 0 #000;animation:onboarding-tab-attention 2.35s ease-in-out infinite !important;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::before{
-content:"";position:absolute;left:50%;top:-20px;z-index:2;width:0;height:0;transform:translateX(-50%);border-left:9px solid transparent;border-right:9px solid transparent;border-top:13px solid var(--warn);filter:drop-shadow(0 0 6px rgba(255,160,32,.78))drop-shadow(1px 1px 0 #000);pointer-events:none;animation:onboarding-tab-arrow 1.05s ease-in-out infinite;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::after{
-content:"";position:absolute;left:1px;right:1px;top:2px;bottom:2px;z-index:1;border:2px solid rgba(255,160,32,.88);box-shadow:0 0 0 0 rgba(255,160,32,.48),inset 0 0 12px rgba(255,160,32,.16);pointer-events:none;animation:onboarding-tab-ring 2.35s ease-out infinite;
-}
-@keyframes onboarding-focus-pulse{
-0%,100%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 14px rgba(214,154,45,.42),0 0 0 0 rgba(255,160,32,0),inset 0 0 0 1px rgba(255,255,255,.10);}
-46%,54%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 28px rgba(255,160,32,.82),0 0 0 5px rgba(255,160,32,.16),inset 0 0 0 1px rgba(255,255,255,.18);}
-}
-@keyframes onboarding-focus-ring{
-0%,68%,100%{opacity:.58;transform:scale(1);box-shadow:0 0 0 0 rgba(255,160,32,.42),0 0 14px rgba(214,154,45,.38),inset 0 0 10px rgba(255,160,32,.12);}
-82%{opacity:1;transform:scale(1.025);box-shadow:0 0 0 8px rgba(255,160,32,0),0 0 28px rgba(255,160,32,.72),inset 0 0 14px rgba(255,160,32,.24);}
-}
-@keyframes onboarding-tab-attention{
-0%,100%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 14px rgba(214,154,45,.42),inset 0 -2px 0 #000;}
-46%,54%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 25px rgba(255,160,32,.80),inset 0 -2px 0 #000;}
-}
-@keyframes onboarding-tab-arrow{
-0%,100%{transform:translate(-50%,0);}
-50%{transform:translate(-50%,5px);}
-}
-@keyframes onboarding-tab-ring{
-0%,68%,100%{opacity:.54;box-shadow:0 0 0 0 rgba(255,160,32,.44),inset 0 0 12px rgba(255,160,32,.14);}
-82%{opacity:1;box-shadow:0 0 0 8px rgba(255,160,32,0),inset 0 0 16px rgba(255,160,32,.25);}
-}
-@media(prefers-reduced-motion:reduce){
-body.onboarding-focus-active .onboarding-focus-target,
-body.onboarding-focus-active .onboarding-focus-target::after,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::before,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::after{
-animation:none !important;
 }
 }
 

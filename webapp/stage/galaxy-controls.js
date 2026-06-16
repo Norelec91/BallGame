@@ -195,9 +195,9 @@ function createGalaxyControls(camera, dom, opts = {}) {
     if (e >= 1) _anim.active = false;
   }
 
-  // While pan/zoom are disabled (e.g. the camera is locked during onboarding) a single stationary
-  // finger can still TAP — so the onboarding target stays selectable with the camera frozen. This is a
-  // minimal path that never pans/zooms or starts inertia; it only fires onTap on a still release.
+  // While pan/zoom are disabled a single stationary finger can still TAP — so a target stays
+  // selectable with the camera frozen. This is a minimal path that never pans/zooms or starts
+  // inertia; it only fires onTap on a still release.
   function lockTapDown(e) {
     if (!tapEnabled || lockTap) return;
     dom.setPointerCapture?.(e.pointerId);
@@ -386,9 +386,8 @@ function createGalaxyControls(camera, dom, opts = {}) {
     screenToWorld,
     animateTo,
     cancelAnim,
-    // Idempotent: the host calls these every frame (setInteractive(onboardingIsComplete())), so a
-    // no-op when already in the target state — otherwise a per-frame disable() would clobber an
-    // in-progress lock-tap (the onboarding marker press) before its release fires onTap.
+    // Idempotent: a no-op when already in the target state — so a repeated enable()/disable() can't
+    // clobber an in-progress lock-tap before its release fires onTap.
     enable() { if (enabled) return; enabled = true; lockTap = null; },
     disable() {
       if (!enabled) return;

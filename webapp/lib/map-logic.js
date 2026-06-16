@@ -7,10 +7,9 @@
 
 import {
   S, RT, api, noteOwnerColors, syncShipTravelAnimation, getVisibleShips,
-  createTravelAnim, refreshMissionObjective, showTopAlert, clearTopAlert, withBtn,
-  shipVisuallyTraveling,
+  createTravelAnim, clearTopAlert, withBtn,
 } from './app-core.js';
-import { computeGraphLayout, computeLayoutBounds } from './galaxy-layout.js';
+import { computeLayoutBounds } from './galaxy-layout.js';
 import { fetchGraph, fetchOwnership, fetchVersion } from './galaxy-store.js';
 
 export const GAIA_COLOR = '#ffffff';
@@ -36,29 +35,6 @@ export const _map = {
 
 // node_id -> the S.planets entry, so an SSE ownership delta recolours one planet in O(1).
 let _planetByNode = new Map();
-
-export function mapOnboardingNodeId() {
-  const [kind, nodeId] = String(S.missionObjective?.action || '').split(':');
-  return kind === 'map' && nodeId ? Number(nodeId) : null;
-}
-
-export function mapOnboardingPlanet() {
-  const nodeId = mapOnboardingNodeId();
-  return nodeId ? S.planets.find((p) => Number(p.node_id) === nodeId) : null;
-}
-
-export function blocksOnboardingReturnToCapital(item) {
-  const targetNodeId = mapOnboardingNodeId();
-  const itemNodeId = item?.node_id ?? item?.id;
-  return !!(
-    targetNodeId &&
-    item?.is_capital &&
-    item.owner_id === S.player?.id &&
-    shipVisuallyTraveling(S.ship) &&
-    Number(S.ship.destination_node_id) === Number(targetNodeId) &&
-    Number(itemNodeId) !== Number(targetNodeId)
-  );
-}
 
 export function planetForNode(nodeId) {
   return S.planets.find((p) => Number(p.node_id) === Number(nodeId)) || null;
@@ -88,7 +64,10 @@ export async function reloadMapData() {
   for (const n of nodes) { const a = n.ap; if (a) appMap[n.id] = { atmosphere: a[0], temperature: a[1], grass: a[2], plants: a[3], trees: a[4], hue: a[5] }; }
   _map.appearance = appMap;
 
-  const coords = computeGraphLayout(nodes.map((n) => n.id));
+  // Positions are stored server-side (space_nodes.x/y, relaxed for non-overlap) and shipped per node,
+  // so the client draws them directly instead of recomputing the id formula (computeGraphLayout).
+  const coords = {};
+  for (const n of nodes) coords[n.id] = { x: n.x ?? 0, y: n.y ?? 0, z: 0 };
   _map.nodeCoords = coords;
   S.nodeCoords = coords;
 
@@ -167,10 +146,6 @@ export async function refreshVisibleShips() {
 // Plot a course to a planet/node. DOM-free (the optional button is disabled via withBtn by the caller).
 export async function moveShipTo(dest, btn = null) {
   if (!S.ship) return;
-  if (blocksOnboardingReturnToCapital(dest)) {
-    showTopAlert('info', 'First voyage already plotted. Reach the colony before returning home.');
-    return;
-  }
   clearTopAlert();
   await withBtn(btn, async () => {
     const destNodeId = dest.node_id ?? dest.id;
@@ -191,6 +166,5 @@ export async function moveShipTo(dest, btn = null) {
     S.currentPlanet = null;
     _map.selected = null;
     _map.dirty = true;
-    refreshMissionObjective().catch(() => {});
   });
 }

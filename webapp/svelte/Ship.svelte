@@ -11,10 +11,9 @@
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
     openAttackPreviewModal, openAttackResultModal,
-    refreshMissionObjective, fmtNumber, onboardingIsComplete,
+    fmtNumber,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
-  import { onbFocus } from './actions/onboarding.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -119,7 +118,6 @@
   // ── energy projection timer ──
   let energyNow = 0;
   let _timer = null;
-  let _energyWaitQueued = false;
   function stopTimer() { if (_timer) { clearInterval(_timer); _timer = null; } }
   function startVitalsTimer() {
     stopTimer();
@@ -134,13 +132,6 @@
     _timer = setInterval(() => {
       energyNow = projectShipEnergy(e0, rate, t0, cap, Date.now());
       if (S.ship?.id === s.id) { S.ship.energy = Math.round(energyNow); }
-      if (S.missionObjective?.action === 'ship') {
-        const req = Number(S.missionObjective.energyWait?.requiredEnergy || 0);
-        if (req > 0 && energyNow >= req && !_energyWaitQueued) {
-          _energyWaitQueued = true;
-          refreshMissionObjective().catch((e) => console.warn('refreshMissionObjective:', e)).finally(() => { _energyWaitQueued = false; });
-        }
-      }
     }, 2000);
   }
 
@@ -229,7 +220,6 @@
 
   // ── module info modal ──
   function openModuleModal(slot) {
-    if (!onboardingIsComplete()) return;   // suppressed during scripted onboarding
     const item = s?.[slot];
     if (!item) return;
     moduleModal = { slot, item, label: MODULE_SLOT_LABELS[slot] || slot, rows: moduleBonusRows(slot, item, moduleDiag(s)) };
@@ -343,7 +333,7 @@
         {/if}
       </div>
       {#if !readOnly}
-        <div class="vitals-step is-{vit.energyTone}" id="ship-energy-card" use:onbFocus={'ship-energy'}>
+        <div class="vitals-step is-{vit.energyTone}" id="ship-energy-card">
           <div class="bio-health-top"><span><Icon name="battery" /> Energy</span></div>
           <div class="bio-health-count" id="vitals-energy-count">{f(Math.round(energyNow))} / {f(energyMax)}</div>
           <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:{energyPctLive}%"></span></div>

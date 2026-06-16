@@ -138,7 +138,8 @@ bundled) so drawn distances match the wired travel edges.
   selection from `S.worldSelection` and plugging per-frame overlay updates into the engine via
   `onFrame`. The scene is deps-injected (no app imports), so the engine mounts it.
 - **Dive:** zooming into a selected planet cross-fades to the 3D planet (`webapp/stage/planet-viewer.js`).
-- Precached files are listed in `webapp/sw.js`; bump its `CACHE` version when any bundle changes.
+- `webapp/sw.js` fetches all app assets from the network with `cache: 'no-store'`, so changes are live on
+  the next reload — **no `CACHE` version bump is needed** (the cache is an offline fallback only).
 
 ## Webapp Svelte islands (Vite build)
 
@@ -161,7 +162,8 @@ by FastAPI — **there is no build step at deploy**.
   regenerated `webapp/svelte-dist/ballgame-svelte.js`** — the bundle is the served artifact, so a change
   isn't live until it's rebuilt. `npm install` once; `node_modules/` is gitignored; `npm run dev`
   rebuilds on watch. Files under `webapp/stage/` are loose (not in the bundle): they take effect
-  directly, no rebuild — but bump the `sw.js` `CACHE` version since they're precached.
+  directly, no rebuild and no `sw.js` bump (the service worker serves everything network-first with
+  `cache: 'no-store'`, so a reload always picks up the latest).
 - `vite.config.js` keeps the **`webapp/stage/` cluster external** (`MAP_CLUSTER`, matched by basename)
   plus **`three`** (resolved by the index.html import map). The stage stays loose because
   `webgl-stage.js` is a singleton WebGL context shared between the bundle (which dynamic-imports

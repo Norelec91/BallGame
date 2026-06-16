@@ -58,7 +58,12 @@ GALAXY_ARMS = 4              # number of spiral arms
 GALAXY_SWIRL = 1.7           # log-spiral coefficient: angle gains SWIRL*ln(id) (higher = more wound)
 GALAXY_DISK_SPACING = 60.0   # radius coefficient: r = SPACING * sqrt(id)
 GALAXY_JITTER = 5.0          # arm thickness ≈ this × disk spacing (CONSTANT, not radius-scaled): keeps the
-                             # spiral's shape at any node count. Tune for thicker/thinner arms.
+                             # spiral's shape at any node count. Tune for thicker/thinner arms. Now only the
+                             # SEED for stored positions (space_nodes.x/y); the final layout is relaxed.
+GALAXY_MIN_NODE_DIST = 30.0  # guaranteed minimum separation between stored node positions. The arm formula
+                             # + random jitter occasionally drops two nodes (near-)coincident, so positions
+                             # are relaxed to at least this distance (tools/relax_positions.py) and new
+                             # nodes are nudged to respect it (game/galaxy_generation._place_new_node).
 
 # Bridge wiring. Each node links to a random 1..MAX of its nearest neighbors in space (total
 # degree is unbounded: incoming links add up). The one-time tools/rewire_galaxy.py rebuilds all
@@ -96,10 +101,12 @@ EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempt
 MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exceptional
 MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
 MODULE_BLUE_OVERCLOCK_PER_BONUS = 0.20
-# Bonus (level) of the shared "Basic Engine" base module: the engine speed every starter ship
-# begins at, so a new commander's first voyage to the tutorial colony fits in a few minutes without
-# an upgrade. Shared row — raising it also speeds up any existing ship still on the base engine.
-BASIC_ENGINE_BONUS = 4
+# Bonus (level) of the shared "Basic Engine" base module: the engine speed every starter ship begins
+# at. It was boosted (4) to make the now-removed onboarding's first voyage short; with onboarding gone
+# the starter engine is a plain base module at bonus 1 like the others. Shared row — migration 0009
+# sets an existing row to this value (already applied on live DBs, so they keep their current bonus
+# until reset; a fresh galaxy creates the row at 1).
+BASIC_ENGINE_BONUS = 1
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
