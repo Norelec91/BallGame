@@ -109,23 +109,27 @@ def _place_new_node(db, node_id: int) -> tuple[float, float]:
     """Pick a collision-free stored position for a freshly minted node — incremental Poisson-disk
     placement. Seed from the arm formula, find the TRUE spatial neighbours via the stored x/y (a
     bounding box around the seed, NOT an id window: the formula jitter can drop a node next to one far
-    away in id, which an id-window would miss), then push it out until it is ≥ GALAXY_MIN_NODE_DIST from
-    all of them. Existing nodes never move, so the galaxy stays collision-free at every insertion with no
-    global relax. New ids land at the sparse rim, so the repulsion converges in a few steps."""
+    away in id, which an id-window would miss). Then (1) repel the seed away from any overlapping
+    neighbour — cheap and enough at the sparse rim — and (2) if it is still crowded (squeezed in a narrow
+    gap where repulsion just balances between two close nodes), do a Bridson-style rejection: search
+    outward on a golden-angle spiral for a spot that is ≥ GALAXY_MIN_NODE_DIST from ALL neighbours.
+    Existing nodes never move, so the galaxy stays collision-free at every insertion with no global relax."""
     md = GALAXY_MIN_NODE_DIST
-    sx, sy = node_positions([node_id])[node_id]
-    # Window a few × MIN_DIST wide: large enough to contain any node the seed could still collide with
-    # after being nudged. Uses the (x, y) index (ix_space_nodes_xy) so it is a cheap range scan, not a
-    # full-table read per minted node.
-    R = md * 4.0
+    md2 = md * md
+    seed_x, seed_y = node_positions([node_id])[node_id]
+    sx, sy = seed_x, seed_y
+    # Window wide enough that any node within md of a candidate in the search zone (≤ md*5 from the seed)
+    # is included, so the free-check below is complete. Uses ix_space_nodes_xy → cheap range scan.
+    R = md * 6.0
     pts = db.query(SpaceNode.x, SpaceNode.y).filter(
         SpaceNode.id != node_id,
         SpaceNode.x.isnot(None),
-        SpaceNode.x >= sx - R, SpaceNode.x <= sx + R,
-        SpaceNode.y >= sy - R, SpaceNode.y <= sy + R,
+        SpaceNode.x >= seed_x - R, SpaceNode.x <= seed_x + R,
+        SpaceNode.y >= seed_y - R, SpaceNode.y <= seed_y + R,
     ).all()
     if not pts:
         return sx, sy
+    # (1) Repulsion: nudge away from overlapping neighbours.
     for _ in range(60):
         moved = False
         for (px, py) in pts:
@@ -134,7 +138,7 @@ def _place_new_node(db, node_id: int) -> tuple[float, float]:
             if d2 <= 1e-9:
                 sx += md  # exactly coincident (rare): deterministic offset, resolved next pass
                 moved = True
-            elif d2 < md * md:
+            elif d2 < md2:
                 d = math.sqrt(d2)
                 push = md - d
                 sx += dx / d * push
@@ -142,6 +146,25 @@ def _place_new_node(db, node_id: int) -> tuple[float, float]:
                 moved = True
         if not moved:
             break
+
+    def _free(cx, cy):
+        return all((cx - px) * (cx - px) + (cy - py) * (cy - py) >= md2 for (px, py) in pts)
+
+    # (2) Bridson rejection: if repulsion left a neighbour < md (a narrow gap), spiral outward from the
+    # seed for a genuinely free spot. Golden-angle sunflower so candidates spread evenly; radius capped
+    # at md*5 to stay inside the fetched window (so _free sees every relevant neighbour).
+    if not _free(sx, sy):
+        GA = 2.399963229728653
+        for i in range(1, 130):
+            rr = md * 0.5 * math.sqrt(i)  # dense sunflower sampling; reaches md*5 at i≈100
+            if rr > md * 5.0:
+                break
+            ang = i * GA
+            cx = seed_x + rr * math.cos(ang)
+            cy = seed_y + rr * math.sin(ang)
+            if _free(cx, cy):
+                sx, sy = cx, cy
+                break
     return sx, sy
 
 
