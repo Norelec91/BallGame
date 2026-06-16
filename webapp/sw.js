@@ -1,21 +1,29 @@
-'use strict';
+﻿'use strict';
 
-const CACHE = 'ballgame-v24';
+// Fixed cache name (no more version "burster"): the fetch handler always goes to the network with
+// `cache: 'no-store'`, so code changes are live on the next reload without bumping anything. This cache is
+// only an OFFLINE fallback, refreshed on every successful online fetch. `activate` purges any old
+// versioned caches (ballgame-vNNN) left from the previous scheme.
+const CACHE = 'ballgame';
 
 const STATIC = [
   '/',
   '/style.css',
-  '/app-core.js',
-  '/app-map.js',
-  '/app-planet.js',
-  '/app-ship.js',
-  '/app-myplanets.js',
-  '/app-profile.js',
-  '/app-leaderboard.js',
-  '/app-boot.js',
-  '/planet-viewer.js',
+  // The whole non-3D app is bundled into ballgame-svelte.js now; only the loose three.js stage cluster
+  // (webapp/stage/) is precached as separate modules.
+  '/stage/galaxy-controls.js',
+  '/stage/galaxy-scene.js',
+  '/stage/map-declutter.js',
+  '/stage/webgl-stage.js',
+  '/stage/planet-viewer.js',
+  '/svelte-dist/ballgame-svelte.js',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',
+  '/vendor/lines/LineSegmentsGeometry.js',
+  '/vendor/lines/LineGeometry.js',
+  '/vendor/lines/LineMaterial.js',
+  '/vendor/lines/LineSegments2.js',
+  '/vendor/lines/Line2.js',
   '/vendor/cloud.png',
   '/firebase-sw-config.js',
   '/server-config.js',
@@ -76,13 +84,15 @@ self.addEventListener('fetch', e => {
   // Never intercept cross-origin requests (API server, external assets)
   if (!e.request.url.startsWith(self.location.origin)) return;
 
-  // Never intercept API calls or SSE — always go to network. All API is under /api.
+  // Never intercept API calls or SSE â€” always go to network. All API is under /api.
   if (e.request.url.includes('/api/')) {
     return;
   }
 
+  // Always go to the network bypassing the browser HTTP cache (no-store) → the served files are never
+  // stale, so no cache-busting/version bump is needed. Store a copy for the OFFLINE fallback only.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-store' })
       .then(response => {
         const copy = response.clone();
         caches.open(CACHE).then(cache => cache.put(e.request, copy));
@@ -91,3 +101,29 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request).then(r => r ?? new Response('', { status: 503, statusText: 'Offline' })))
   );
 });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

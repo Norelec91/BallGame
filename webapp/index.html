@@ -151,12 +151,7 @@
 
 <div id="app">
   <header id="top-bar">
-    <div class="topbar-brand" id="topbar-ship-status" aria-label="Ship status">
-      <svg class="rts-icon" aria-hidden="true"><use href="#rts-ship"></use></svg>
-      <span class="topbar-brand-text" id="topbar-hull-text">0 / 0</span>
-      <svg class="rts-icon" aria-hidden="true"><use href="#rts-battery"></use></svg>
-      <span class="topbar-brand-text" id="topbar-energy-text">0 / 0</span>
-    </div>
+    <div class="topbar-brand" id="topbar-ship-status" aria-label="Ship status"></div>
     <button id="rankings-btn" title="Rankings" aria-label="Rankings"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-trophy"></use></svg></button>
     <button id="bell-btn" title="Notifications"><svg class="rts-icon icon-warn" aria-hidden="true"><use href="#rts-bell"></use></svg><span id="bell-count"></span></button>
     <div class="account-menu" id="account-menu">
@@ -184,143 +179,25 @@
 </div>
 <div id="top-alert"></div>
 
-<!-- My Planets drawer -->
-<div id="myplanets-drawer">
-  <div id="myplanets-backdrop"></div>
-  <div id="myplanets-panel">
-    <div id="myplanets-header" class="drawer-header">
-      <h3>My Planets</h3>
-      <div class="drawer-header-actions">
-        <button class="btn btn-ghost btn-icon drawer-close" id="myplanets-close" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-      </div>
-    </div>
-    <div id="myplanets-body"></div>
-  </div>
-</div>
+<!-- Svelte overlay layer: the notifications + leaderboard drawers and the store-driven modals
+     (CombatPreview/CombatResult) mount here and own their own roots. -->
+<div id="svelte-overlays"></div>
 
-<!-- Leaderboard drawer -->
-<div id="leaderboard-drawer">
-  <div id="leaderboard-backdrop"></div>
-  <div id="leaderboard-panel">
-    <div id="leaderboard-header" class="drawer-header">
-      <h3>Rankings</h3>
-      <div class="drawer-header-actions">
-        <button class="btn btn-ghost btn-icon drawer-close" id="leaderboard-close" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-      </div>
-    </div>
-    <div id="leaderboard-body"></div>
-  </div>
-</div>
+<!-- The DM (player-to-player message) modal is now rendered by Map.svelte from its own reactive state. -->
 
-<!-- Notification drawer -->
-<div id="notif-drawer">
-  <div id="notif-backdrop"></div>
-  <div id="notif-panel">
-    <div id="notif-header" class="drawer-header">
-      <h3>Notifications</h3>
-      <div class="drawer-header-actions">
-        <button class="btn btn-ghost drawer-action" id="notif-mark-read">Mark read</button>
-        <button class="btn btn-ghost btn-icon drawer-close" id="notif-close" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-      </div>
-    </div>
-    <div id="notif-list"></div>
-  </div>
-</div>
-
-<!-- Item transfer modal -->
-<div id="transfer-modal" class="rts-modal">
-  <div id="transfer-box" class="rts-modal-box" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
-    <div class="rts-modal-header">
-      <div id="transfer-title" class="rts-modal-title">Transfer item</div>
-      <button class="btn btn-ghost btn-icon rts-modal-close transfer-close-control" id="transfer-cancel" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div class="form-group">
-      <label>Quantity</label>
-      <input type="number" id="transfer-qty" min="1" value="1">
-    </div>
-    <div class="transfer-actions">
-      <button class="btn btn-primary" id="transfer-confirm">Confirm</button>
-    </div>
-  </div>
-</div>
-
-<!-- DM modal -->
-<div id="dm-modal" class="rts-modal message-modal">
-  <div id="dm-box" class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div id="dm-title" class="rts-modal-title">
-        <span class="rts-modal-title-text">MESSAGE: <span id="dm-recipient-name"></span></span>
-      </div>
-      <button class="btn btn-ghost btn-icon rts-modal-close dm-close-control" id="dm-close" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div id="dm-history" class="rts-modal-body"></div>
-    <div id="dm-compose" class="rts-modal-compose">
-      <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off">
-      <button class="btn btn-primary dm-send-control" id="dm-send" type="button">SEND</button>
-    </div>
-  </div>
-</div>
-
-<!-- Attack preview modal -->
-<div id="attack-preview-modal" class="rts-modal attack-preview-modal">
-  <div id="attack-preview-box" class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div id="attack-preview-title" class="rts-modal-title">ATTACK PREVIEW</div>
-      <button class="btn btn-ghost btn-icon rts-modal-close attack-preview-cancel" id="attack-preview-cancel" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div id="attack-preview-body" class="rts-modal-body"></div>
-    <div id="attack-preview-actions" class="rts-modal-compose attack-preview-actions">
-      <button class="btn btn-danger attack-preview-confirm" id="attack-preview-confirm" type="button">ATTACK</button>
-    </div>
-  </div>
-</div>
-
-<!-- Combat result modal -->
-<div id="combat-result-modal" class="rts-modal attack-preview-modal">
-  <div id="combat-result-box" class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div id="combat-result-title" class="rts-modal-title">
-        <span class="rts-modal-title-text">BATTLE RESULT</span>
-      </div>
-      <button class="btn btn-ghost btn-icon rts-modal-close combat-result-close" id="combat-result-close" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div id="combat-result-body" class="rts-modal-body"></div>
-  </div>
-</div>
-
-<!-- First-voyage finale: one-time onboarding payoff -->
-<div id="onboarding-complete-modal" class="rts-modal attack-preview-modal">
-  <div class="rts-modal-box">
-    <div class="rts-modal-header">
-      <div class="rts-modal-title">
-        <span class="rts-modal-title-text">FIRST VOYAGE</span>
-      </div>
-      <button class="btn btn-ghost btn-icon rts-modal-close onboarding-complete-close-control" type="button" aria-label="Close"><svg class="rts-icon" aria-hidden="true"><use href="#rts-close"></use></svg></button>
-    </div>
-    <div class="rts-modal-body">
-      <div class="attack-preview-panel">
-        <p class="mission-copy">La raccolta di palle di Natale ordinata da Re Norelec sbloccò il regno. Si scoprì che le sfere servivano a costruire un motore a curvatura, il cui progetto era nella cantina reale.</p>
-        <p class="mission-copy">Doronzo, umiliato dal sovrano, si vendicò: rubò i piani scientifici e fuggì nello spazio, fondando lo spietato Impero Doronzo per sottomettere la galassia e cancellare quel Natale.</p>
-        <p class="mission-copy">Il Regno di Norelec rispose con un'industrializzazione forzata, trasformando villaggi in spazioporti e i sudditi in pionieri.</p>
-        <p class="mission-copy">Ora la flotta è pronta. Al comando della tua fazione, la tua missione è esplorare strani, nuovi mondi, portare nuova vita nel cosmo e sconfiggere l'Impero Doronzo.</p>
-        <button class="btn btn-primary btn-full" id="onboarding-complete-close" type="button">Explore the galaxy</button>
-      </div>
-    </div>
-  </div>
-</div>
+<!-- Combat preview/result modals are now Svelte (CombatPreviewModal/CombatResultModal in #svelte-modals). -->
 
 
 <script src="server-config.js"></script>
 <script src="firebase-sw-config.js"></script>
-<script type="module" src="app-map.js"></script>
-<script type="module" src="app-planet.js"></script>
-<script type="module" src="app-ship.js"></script>
-<script type="module" src="app-myplanets.js"></script>
-<script type="module" src="app-profile.js"></script>
-<script type="module" src="app-leaderboard.js"></script>
-<script type="module" src="app-forge.js"></script>
-<script type="module" src="app-boot.js"></script>
-<script type="module" src="planet-viewer.js"></script>
+<!-- planet-viewer.js is part of the loose three.js stage cluster (webapp/stage/): it loads webgl-stage
+     and exposes the window.initPlanetViewer API the bundle calls. galaxy-scene + galaxy-controls are the
+     rest of that cluster, loaded on demand via dynamic import from the engine. -->
+<script type="module" src="stage/planet-viewer.js"></script>
+<!-- The whole app in one bundle: boot, all screens (incl. the map) + chrome, the app-core engine,
+     app-state (native Svelte stores) and the leaf modules. The three.js stage cluster stays loose and
+     is dynamic-imported by the bundle, which feeds it the engine directly (no window bridge). -->
+<script type="module" src="svelte-dist/ballgame-svelte.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

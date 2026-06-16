@@ -669,6 +669,62 @@ def _m_0030_reseed_emptied_planet_nodes(db) -> None:
         seed_neutral_planet(db, node)
 
 
+def _m_0031_drop_planet_extra_hues(db) -> None:
+    """Drop the secondary planet palette columns planets.hue2 / planets.hue3. The planet viewer now
+    derives the land and atmosphere hues as fixed transforms of the single `hue`, so the extra stored
+    hues are unused. Idempotent via IF EXISTS; a no-op on a fresh database whose models.py no longer
+    defines them."""
+    db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS hue2"))
+    db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS hue3"))
+
+
+def _m_0034_space_node_xy_index(db) -> None:
+    """Index space_nodes(x, y) so the collision-free new-node placement (_place_new_node) can find a
+    candidate's spatial neighbours with a cheap range scan instead of a full-table read per minted node.
+    Idempotent via IF NOT EXISTS; matches the ix_space_nodes_xy index in models.py."""
+    db.execute(text("CREATE INDEX IF NOT EXISTS ix_space_nodes_xy ON space_nodes (x, y)"))
+
+
+def _m_0033_space_node_positions(db) -> None:
+    """Add space_nodes.x / space_nodes.y (stored map position). The layout was a pure function of the
+    node id (spiral-arm disk) computed on the client; positions are now persisted so they can be relaxed
+    to a guaranteed minimum separation (no overlapping globes). Nullable: NULL falls back to the formula
+    (load_node_positions), and tools/relax_positions.py populates them. Idempotent via IF NOT EXISTS; a
+    no-op on a fresh DB whose create_all() already made the columns."""
+    db.execute(text("ALTER TABLE space_nodes ADD COLUMN IF NOT EXISTS x DOUBLE PRECISION"))
+    db.execute(text("ALTER TABLE space_nodes ADD COLUMN IF NOT EXISTS y DOUBLE PRECISION"))
+
+
+def _m_0032_release_tutorial_colonies(db) -> None:
+    """Release every reserved onboarding/tutorial colony back to a plain neutral planet now that the
+    onboarding system is gone: clear planets.tutorial_owner_id so the colonies become publicly
+    visible like any other unclaimed planet. The column is kept (dead but harmless); this only
+    blanks the reservation. Idempotent: the WHERE filter makes a re-run a no-op."""
+    db.execute(text("UPDATE planets SET tutorial_owner_id = NULL WHERE tutorial_owner_id IS NOT NULL"))
+
+
+def _m_0035_reposition_galaxy(db) -> None:
+    """Re-lay-out the WHOLE galaxy onto the current placement and rebuild every edge, in place. Needed
+    when the layout formula changed (the old 2-arm sqrt-spiral with no stored positions -> the 4-arm
+    log-spiral with stored, collision-free x/y): the existing edges were wired for the OLD positions, so
+    once 0033 adds x/y the map is inconsistent until repositioned + rewired — this does both atomically.
+    Preserves every node id / planet / ownership; snaps in-flight ships (their routes reference dropped
+    edges). HEAVY: at scale it runs for MINUTES at startup (one bbox query per node + a full rewire) —
+    rehearse on a copy of the database first. On a fresh create_all() DB the galaxy isn't seeded yet when
+    migrations run, so this is a no-op there; it does the work only on an existing (deployed) galaxy."""
+    from game.galaxy_generation import (
+        apply_galaxy_edges, build_galaxy_edges, galaxy_graph_connected, reposition_all_nodes,
+    )
+    reposition_all_nodes(db)
+    node_ids = [r[0] for r in db.execute(text("SELECT id FROM space_nodes")).fetchall()]
+    if not node_ids:
+        return
+    edges = build_galaxy_edges(db, node_ids)
+    if not galaxy_graph_connected(set(node_ids), edges):
+        raise RuntimeError("0035_reposition_galaxy: rebuilt graph is not fully connected — aborting")
+    apply_galaxy_edges(db, edges)
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -816,6 +872,31 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0030_reseed_emptied_planet_nodes",
         "Re-seed every planet-type node left without a planet (0029's deletions) as an unclaimed neutral planet; blanks the leftover NPC core name",
         _m_0030_reseed_emptied_planet_nodes,
+    ),
+    (
+        "0031_drop_planet_extra_hues",
+        "Drop planets.hue2 / planets.hue3 (viewer now derives land/atmosphere hues from the single hue)",
+        _m_0031_drop_planet_extra_hues,
+    ),
+    (
+        "0032_release_tutorial_colonies",
+        "Release reserved tutorial colonies (clear planets.tutorial_owner_id) now that onboarding is removed; keeps the column",
+        _m_0032_release_tutorial_colonies,
+    ),
+    (
+        "0033_space_node_positions",
+        "Add space_nodes.x / space_nodes.y (stored, relaxed map positions; NULL falls back to the id formula)",
+        _m_0033_space_node_positions,
+    ),
+    (
+        "0034_space_node_xy_index",
+        "Index space_nodes(x, y) for the spatial new-node placement bounding-box query",
+        _m_0034_space_node_xy_index,
+    ),
+    (
+        "0035_reposition_galaxy",
+        "Re-lay-out the whole galaxy to the current placement (4-arm log-spiral, stored x/y) and rebuild all edges in place; preserves nodes/planets, snaps in-flight ships. Heavy — rehearse on a DB copy",
+        _m_0035_reposition_galaxy,
     ),
 ]
 

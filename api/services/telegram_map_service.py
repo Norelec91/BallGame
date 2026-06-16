@@ -2,8 +2,9 @@
 
 Renders the current galaxy as a PNG in the same visual style as the webapp map
 overview (drawMap in webapp/app-map.js) and posts it to a Telegram chat via
-sendPhoto. Geometry comes from game/galaxy_layout.node_positions — the exact
-layout the webapp mirrors — so the picture matches what players see on the web.
+sendPhoto. Geometry comes from the stored node positions (space_nodes.x/y via
+load_node_positions) — the same layout the webapp draws — so the picture matches
+what players see on the web.
 
 Like the announcer, delivery is fire-and-forget in a daemon thread and never
 raises into the caller; the DB is read through a short-lived session opened
@@ -76,26 +77,21 @@ def _font(size: int):
 def _fetch_map_data() -> dict | None:
     """Read the galaxy from the DB into plain structures for the renderer.
 
-    Visibility mirrors the webapp's public view of the map: hidden tutorial
-    colonies (unclaimed, tutorial-reserved planets) and the capitals of players
-    still in onboarding are not drawn — same rules as visible_planets_query for
-    a generic viewer, without a viewer of our own.
+    Every node, edge and planet is drawn (the whole galaxy is public).
     """
     from database import get_db
     from models import NodeConnection, Planet, Player, SpaceNode
-    from repositories.players import onboarding_owner_ids
+    from repositories.space_nodes import load_node_positions
 
     try:
         with get_db() as db:
             node_rows = db.query(SpaceNode.id, SpaceNode.type).all()
             edge_rows = db.query(NodeConnection.node_a_id, NodeConnection.node_b_id).all()
-            hidden_owner_ids = onboarding_owner_ids(db)
-            planet_rows = (
-                db.query(Planet.node_id, Planet.owner_id, Planet.is_capital)
-                .filter(Planet.tutorial_owner_id.is_(None))
-                .all()
-            )
-            owner_ids = {p[1] for p in planet_rows if p[1] is not None} - hidden_owner_ids
+            planet_rows = db.query(Planet.node_id, Planet.owner_id, Planet.is_capital).all()
+            # Stored map positions (with formula fallback) — the map service owns the DB access; the
+            # renderer stays pure and just draws what's handed to it.
+            positions = load_node_positions(db, [int(i) for i, _t in node_rows])
+            owner_ids = {p[1] for p in planet_rows if p[1] is not None}
             owner_rows = (
                 db.query(Player.id, Player.username, Player.color_index)
                 .filter(Player.id.in_(owner_ids))
@@ -104,11 +100,11 @@ def _fetch_map_data() -> dict | None:
             )
         return {
             "nodes": [(int(i), t) for i, t in node_rows],
+            "positions": {int(nid): (float(x), float(y)) for nid, (x, y) in positions.items()},
             "edges": [(int(a), int(b)) for a, b in edge_rows],
             "planets": [
                 (int(n), int(o) if o is not None else None, bool(c))
                 for n, o, c in planet_rows
-                if o is None or o not in hidden_owner_ids
             ],
             "owner_names": {int(i): u for i, u, _ci in owner_rows},
             # Per-owner chosen palette index (1-based), only for owners who picked one.
@@ -123,7 +119,7 @@ def _fetch_map_data() -> dict | None:
 
 def render_map_png(data: dict) -> bytes:
     """Draw the galaxy in the webapp overview style and return PNG bytes."""
-    from game.galaxy_layout import _hash01, node_positions
+    from game.galaxy_layout import _hash01
 
     nodes = data["nodes"]
     planets = data["planets"]
@@ -144,7 +140,7 @@ def render_map_png(data: dict) -> bytes:
         r = (1.3 if _hash01(i * 2 + 13) < 0.18 else 0.7) * _SS
         draw.ellipse((sx - r, sy - r, sx + r, sy + r), fill=_hex(_TEXT_MUTED, 41))
 
-    positions = node_positions([nid for nid, _t in nodes])
+    positions = data["positions"]
     if not positions:
         return _png_bytes(img)
 

@@ -22,6 +22,9 @@ build/
 
 # Pre-migration database backups (pg_dump snapshots)
 backups/
+
+# Generated per-planet terrain height maps (server-side cache)
+cache/heightmaps/
 review_artifacts/pdf_pages/
 review_artifacts/*.err
 review_artifacts/*.out
@@ -32,6 +35,10 @@ tools/build_game_review_pdf.py
 
 # Archives
 *.zip
+
+# Node / Vite frontend build tooling (the built bundle webapp/svelte-dist/ IS committed)
+node_modules/
+.vite/
 
 # IDE
 .idea/

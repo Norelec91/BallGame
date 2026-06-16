@@ -11,11 +11,15 @@ any grouping. They are not auto-seeded or replenished: a planet lost to a player
 so the empire can only shrink over time.
 """
 
+import heapq
 import logging
+import math
 import random
 import time
+from collections import defaultdict, deque
 
 from sqlalchemy import text
+from sqlalchemy.orm import aliased
 
 from models import ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 
@@ -25,6 +29,7 @@ from .constants import (
     BALL_COLOR_WEIGHTS,
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
+    GALAXY_MIN_NODE_DIST,
     MAX_PLANET_LEVEL,
     PLANETS_PER_PLAYER,
 )
@@ -38,8 +43,9 @@ from .npc_players import (
     is_reserved_ship_name,
 )
 from .economy import apply_ship_upgrade, battery_capacity
-from .galaxy_layout import distance, edge_weight, nearest_nodes, node_positions
+from .galaxy_layout import _hash01, distance, edge_weight, node_positions
 from .planets import calculate_level
+from repositories.space_nodes import load_node_positions
 
 logger = logging.getLogger(__name__)
 
@@ -56,18 +62,142 @@ def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
 
 
 def _wire_new_node(db, node: SpaceNode) -> None:
-    """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbors
-    IN SPACE, always including the single nearest so the node joins the connected graph. Edge
-    weights scale with the drawn distance, so the map matches the travel graph."""
-    existing = [r[0] for r in db.query(SpaceNode.id).filter(SpaceNode.id != node.id).all()]
-    if not existing:
+    """Link a freshly created node to a random 1..BRIDGE_NEIGHBORS_MAX of its nearest neighbours
+    IN SPACE, always including the single nearest so the node joins the connected graph (every node
+    attaches to an earlier one, so the graph stays connected). Edge weights scale with the drawn
+    distance, so the map matches the travel graph.
+
+    Neighbours are found with a bounding-box query on the stored x/y (the ix_space_nodes_xy index),
+    not an id window: positions are stored now, so the true spatial neighbours are whatever sits near
+    this node regardless of id. The box starts a few × MIN_DIST wide and DOUBLES until it contains
+    enough candidates, so a node in a sparse region still finds (and connects to) its nearest — no
+    full-table read per node."""
+    if node.x is None or node.y is None:
+        return
+    md = GALAXY_MIN_NODE_DIST
+    rows = []
+    R = md * 4.0
+    for _ in range(8):
+        rows = db.query(SpaceNode.id, SpaceNode.x, SpaceNode.y).filter(
+            SpaceNode.id != node.id,
+            SpaceNode.x.isnot(None),
+            SpaceNode.x >= node.x - R, SpaceNode.x <= node.x + R,
+            SpaceNode.y >= node.y - R, SpaceNode.y <= node.y + R,
+        ).all()
+        if len(rows) >= BRIDGE_NEIGHBORS_MAX:
+            break
+        R *= 2.0
+    if not rows:
         return  # very first node of the galaxy: nothing to link to yet
-    pos = node_positions([node.id, *existing])
-    candidates = nearest_nodes(pos, node.id, BRIDGE_NEIGHBORS_MAX, candidates=existing)
-    k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(candidates)))
-    peers = candidates[:k]  # sorted nearest-first, so peers always includes the nearest node
-    for pid in peers:
-        _add_edge(db, node.id, pid, edge_weight(pos[node.id], pos[pid], node.id, pid))
+    rows.sort(key=lambda r: (r[1] - node.x) ** 2 + (r[2] - node.y) ** 2)  # nearest first
+    k = random.randint(BRIDGE_NEIGHBORS_MIN, min(BRIDGE_NEIGHBORS_MAX, len(rows)))
+    own = (node.x, node.y)
+    for (pid, px, py) in rows[:k]:  # always includes the single nearest
+        _add_edge(db, node.id, pid, edge_weight(own, (px, py), node.id, pid))
+
+
+# ── Whole-galaxy rebuild (shared by tools/rewire_galaxy.py and the reposition migration) ──────────
+# These rebuild the ENTIRE galaxy in place — used to migrate an existing galaxy onto the current layout
+# (e.g. after the layout formula changes), preserving every node id / planet / ownership.
+
+def _deterministic_k(node_id: int) -> int:
+    """Reproducible link count in [MIN, MAX] for a node, so re-runs rebuild the same graph."""
+    span = BRIDGE_NEIGHBORS_MAX - BRIDGE_NEIGHBORS_MIN + 1
+    return BRIDGE_NEIGHBORS_MIN + int(_hash01(node_id * 2 + 3) * span)
+
+
+def _d2(pa, pb):
+    dx = pa[0] - pb[0]; dy = pa[1] - pb[1]
+    return dx * dx + dy * dy
+
+
+def _mst_pairs(pos, ids):
+    """Prim's MST over the node positions, so the rebuilt graph is guaranteed connected."""
+    if len(ids) < 2:
+        return []
+    root = ids[0]
+    best = {i: _d2(pos[i], pos[root]) for i in ids if i != root}
+    bestfrom = {i: root for i in best}
+    pairs = []
+    while best:
+        u = min(best, key=best.get)
+        pairs.append((bestfrom[u], u))
+        del best[u]
+        pu = pos[u]
+        for v in best:
+            d = _d2(pos[v], pu)
+            if d < best[v]:
+                best[v] = d; bestfrom[v] = u
+    return pairs
+
+
+def build_galaxy_edges(db, node_ids):
+    """Edge set following the stored positions: each node links to its _deterministic_k nearest
+    neighbours IN SPACE, plus an MST over the positions for guaranteed connectivity. Returns
+    [(a, b, weight)] with a < b. Weights scale with the drawn distance (edge_weight)."""
+    ids = sorted(node_ids)
+    pos = load_node_positions(db, ids)
+    pairs = set()
+    for nid in ids:
+        k = _deterministic_k(nid)
+        for peer in heapq.nsmallest(k + 1, ids, key=lambda o: _d2(pos[nid], pos[o])):
+            if peer == nid:
+                continue
+            pairs.add((nid, peer) if nid < peer else (peer, nid))
+    for a, b in _mst_pairs(pos, ids):
+        pairs.add((a, b) if a < b else (b, a))
+    return [(a, b, edge_weight(pos[a], pos[b], a, b)) for a, b in pairs]
+
+
+def galaxy_graph_connected(node_ids, edges) -> bool:
+    """BFS over the (a, b) edges; True if every node in node_ids is reachable from one root."""
+    adj = defaultdict(list)
+    for a, b, *_ in edges:
+        adj[a].append(b)
+        adj[b].append(a)
+    if not node_ids:
+        return True
+    root = next(iter(node_ids))
+    seen = {root}
+    q = deque([root])
+    while q:
+        u = q.popleft()
+        for v in adj[u]:
+            if v not in seen:
+                seen.add(v)
+                q.append(v)
+    return len(seen) == len(node_ids)
+
+
+def apply_galaxy_edges(db, edges) -> int:
+    """Replace EVERY NodeConnection with `edges`, and snap in-flight ships (their routes reference the
+    dropped edges). Returns the number of ships snapped."""
+    db.query(NodeConnection).delete(synchronize_session=False)
+    for a, b, w in edges:
+        db.add(NodeConnection(node_a_id=a, node_b_id=b, weight=max(1, w)))
+    return db.query(Ship).filter(Ship.arrival_epoch_seconds != 0).update(
+        {
+            Ship.arrival_epoch_seconds: 0,
+            Ship.departure_epoch_seconds: 0,
+            Ship.final_arrival_epoch_seconds: 0,
+            Ship.next_hop_node_id: None,
+        },
+        synchronize_session=False,
+    )
+
+
+def reposition_all_nodes(db) -> int:
+    """Re-place EVERY existing node with the incremental collision-free placement (_place_new_node), in
+    id order — so an existing galaxy adopts the current layout exactly as a fresh build would, while
+    keeping every node id / planet / ownership. Clears x/y first, then each node is placed against the
+    already-repositioned lower-id nodes (the same growing-frontier process as live registration). HEAVY:
+    one bbox query per node. Returns the node count."""
+    db.execute(text("UPDATE space_nodes SET x = NULL, y = NULL"))
+    ids = [r[0] for r in db.query(SpaceNode.id).order_by(SpaceNode.id.asc()).all()]
+    for nid in ids:
+        x, y = _place_new_node(db, nid)
+        db.execute(text("UPDATE space_nodes SET x = :x, y = :y WHERE id = :id"), {"x": x, "y": y, "id": nid})
+    return len(ids)
 
 
 # Node ids drive the map position (r = sqrt(id) in game/galaxy_layout.py), so they must stay packed
@@ -81,12 +211,99 @@ def _wire_new_node(db, node: SpaceNode) -> None:
 _NODE_ALLOC_LOCK = 0x42414C4C  # arbitrary key ("BALL") for pg_advisory_xact_lock
 
 
+def _place_new_node(db, node_id: int) -> tuple[float, float]:
+    """Pick a collision-free stored position for a freshly minted node — incremental Poisson-disk
+    placement. Seed from the arm formula, find the TRUE spatial neighbours via the stored x/y (a
+    bounding box around the seed, NOT an id window: the formula jitter can drop a node next to one far
+    away in id, which an id-window would miss). Then (1) repel the seed away from any overlapping
+    neighbour — cheap and enough at the sparse rim — and (2) if it is still crowded (squeezed in a narrow
+    gap where repulsion just balances between two close nodes), do a Bridson-style rejection: search
+    outward on a golden-angle spiral for a spot that is ≥ GALAXY_MIN_NODE_DIST from ALL neighbours.
+    Existing nodes never move, so the galaxy stays collision-free at every insertion with no global relax."""
+    md = GALAXY_MIN_NODE_DIST
+    md2 = md * md
+    seed_x, seed_y = node_positions([node_id])[node_id]
+    sx, sy = seed_x, seed_y
+    # Window wide enough that any node within md of a candidate in the search zone (≤ md*5 from the seed)
+    # is included, so the free-check below is complete. Uses ix_space_nodes_xy → cheap range scan.
+    R = md * 6.0
+    pts = db.query(SpaceNode.x, SpaceNode.y).filter(
+        SpaceNode.id != node_id,
+        SpaceNode.x.isnot(None),
+        SpaceNode.x >= seed_x - R, SpaceNode.x <= seed_x + R,
+        SpaceNode.y >= seed_y - R, SpaceNode.y <= seed_y + R,
+    ).all()
+    if not pts:
+        return sx, sy
+    # (1) Repulsion: nudge away from overlapping neighbours.
+    for _ in range(60):
+        moved = False
+        for (px, py) in pts:
+            dx, dy = sx - px, sy - py
+            d2 = dx * dx + dy * dy
+            if d2 <= 1e-9:
+                sx += md  # exactly coincident (rare): deterministic offset, resolved next pass
+                moved = True
+            elif d2 < md2:
+                d = math.sqrt(d2)
+                push = md - d
+                sx += dx / d * push
+                sy += dy / d * push
+                moved = True
+        if not moved:
+            break
+
+    def _free(cx, cy):
+        return all((cx - px) * (cx - px) + (cy - py) * (cy - py) >= md2 for (px, py) in pts)
+
+    # (2) Bridson rejection: if repulsion left a neighbour < md (a narrow gap), spiral outward from the
+    # seed for a genuinely free spot. Golden-angle sunflower so candidates spread evenly; radius capped
+    # at md*5 to stay inside the fetched window (so _free sees every relevant neighbour).
+    if not _free(sx, sy):
+        GA = 2.399963229728653
+        for i in range(1, 130):
+            rr = md * 0.5 * math.sqrt(i)  # dense sunflower sampling; reaches md*5 at i≈100
+            if rr > md * 5.0:
+                break
+            ang = i * GA
+            cx = seed_x + rr * math.cos(ang)
+            cy = seed_y + rr * math.sin(ang)
+            if _free(cx, cy):
+                sx, sy = cx, cy
+                break
+
+    # (3) Grow the disk: if the whole local window is saturated (no free spot near the seed — the
+    # growth frontier is full at this radius), march radially OUTWARD (away from the galaxy centre,
+    # keeping the arm angle) into the empty space beyond the current rim until ≥ md from all neighbours.
+    # New ids sit on the frontier, so a few steps reach open space; the galaxy just grows a touch larger
+    # rather than accepting an overlap. Re-fetches a small local window each step (it leaves the seed box).
+    if not _free(sx, sy):
+        rlen = math.hypot(seed_x, seed_y) or 1.0
+        ux, uy = seed_x / rlen, seed_y / rlen
+        cx, cy = seed_x, seed_y
+        win = md * 2.5
+        for _ in range(500):
+            cx += ux * (md * 0.5)
+            cy += uy * (md * 0.5)
+            local = db.query(SpaceNode.x, SpaceNode.y).filter(
+                SpaceNode.id != node_id,
+                SpaceNode.x.isnot(None),
+                SpaceNode.x >= cx - win, SpaceNode.x <= cx + win,
+                SpaceNode.y >= cy - win, SpaceNode.y <= cy + win,
+            ).all()
+            if all((cx - x) * (cx - x) + (cy - y) * (cy - y) >= md2 for (x, y) in local):
+                sx, sy = cx, cy
+                break
+    return sx, sy
+
+
 def _allocate_node(db, name: str) -> SpaceNode:
     """Create a planet SpaceNode with the next dense id (MAX(id)+1) instead of the autoincrement
-    sequence, so its map position never lands outside the spiral disk (see note above)."""
+    sequence, and a stored, collision-free map position (see _place_new_node)."""
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _NODE_ALLOC_LOCK})
     next_id = db.execute(text("SELECT COALESCE(MAX(id), 0) + 1 FROM space_nodes")).scalar()
-    node = SpaceNode(id=next_id, type="planet", name=name)
+    x, y = _place_new_node(db, next_id)
+    node = SpaceNode(id=next_id, type="planet", name=name, x=x, y=y)
     db.add(node)
     db.flush()
     return node
@@ -121,8 +338,6 @@ def seed_neutral_planet(db, node) -> Planet:
         herbivore_names=[],
         carnivore_names=[],
         hue=random.randint(0, 359),
-        hue2=random.randint(0, 359),
-        hue3=random.randint(0, 359),
         ball_color=random.choices(BALL_COLORS, weights=BALL_COLOR_WEIGHTS, k=1)[0],
     )
     db.add(planet)
@@ -373,26 +588,21 @@ def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
     rather than handing out two far-apart planets. Only the two returned planets are locked
     (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the whole free set.
     """
-    free_nodes = {
-        nid for (nid,) in db.query(Planet.node_id).filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-        )
-    }
-    if len(free_nodes) < 2:
-        return None
-
-    # Free planets joined by a real edge, lightest (shortest hop) first, so the capital and the
-    # tutorial colony land a single nearest-neighbor hop apart on the map. Only the lightest few
-    # are fetched: the cheapest edge is almost always lockable, and capping the result keeps this
-    # bounded even if the free pool ever grows large (the IN scan rides the (node_a_id, node_b_id)
-    # PK index, so it touches only free nodes' edges, not the whole connections table).
+    # Lightest (shortest-hop) edges joining two public unclaimed planets, found entirely DB-side by
+    # joining a free Planet onto each endpoint — instead of pulling EVERY free node id into Python and
+    # passing them as a giant IN(...) list, which grew with the free pool (PLANETS_PER_PLAYER per
+    # player) and dominated registration time. Capped by LIMIT, so the capital + tutorial colony land
+    # a single nearest-neighbor hop apart and the query stays bounded no matter how big the galaxy is.
+    free_a = aliased(Planet)
+    free_b = aliased(Planet)
     candidate_pairs = [
         (a, b)
         for (a, b) in db.query(NodeConnection.node_a_id, NodeConnection.node_b_id)
+        .join(free_a, free_a.node_id == NodeConnection.node_a_id)
+        .join(free_b, free_b.node_id == NodeConnection.node_b_id)
         .filter(
-            NodeConnection.node_a_id.in_(free_nodes),
-            NodeConnection.node_b_id.in_(free_nodes),
+            free_a.owner_id.is_(None), free_a.tutorial_owner_id.is_(None),
+            free_b.owner_id.is_(None), free_b.tutorial_owner_id.is_(None),
         )
         .order_by(NodeConnection.weight.asc())
         .limit(_STARTER_PAIR_EDGE_CANDIDATES)
@@ -446,7 +656,7 @@ def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
     """
     anchor = generate_planet(db)
     minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = node_positions([anchor.node_id, *(p.node_id for p in minted)])
+    pos = load_node_positions(db, [anchor.node_id, *(p.node_id for p in minted)])
     mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor.node_id, mate.node_id,
@@ -468,7 +678,7 @@ def grow_colony_adjacent_to(db, anchor_node_id: int) -> Planet:
     guaranteed.
     """
     minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = node_positions([anchor_node_id, *(p.node_id for p in minted)])
+    pos = load_node_positions(db, [anchor_node_id, *(p.node_id for p in minted)])
     mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
     _connect_nodes(
         db, anchor_node_id, mate.node_id,

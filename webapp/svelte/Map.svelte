@@ -1,0 +1,378 @@
+<script>
+  // Galaxy map screen — the declarative Svelte port of app-map.js. All the DOM (selection panel,
+  // sensors, DM, ETA/recenter chrome) is reactive markup; the galaxy itself — nodes, ships, route,
+  // labels and the selection ring — is all drawn in the persistent three.js
+  // engine behind this HUD. The per-frame hooks here only drive a few reactive HUD vars (ETA text,
+  // recenter button). Map logic (data load, moveShipTo, pick math) is reused
+  // from lib/map-logic.js. Being a bundled component, it imports the engine directly — no __ENGINE bridge.
+  import { onMount, onDestroy, tick } from 'svelte';
+  import {
+    S, RT, api, eta, ownerLabel, ownerName, navigate, loadShip, shipAtNode, shipEtaSecs,
+    shipVisuallyTraveling, shipVisuallyArrived, travelAnimComplete, serverNowEpoch, playerColor,
+    withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
+  } from '../lib/app-core.js';
+  import {
+    _map, applyOwnership, applyAppearance, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
+    GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
+  } from '../lib/map-logic.js';
+  // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
+  // component is the map HUD — it reads the live selection from S.worldSelection and plugs its per-frame
+  // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
+  import {
+    ensureEngine, selectWorld, onFrame, setView as engineSetView,
+    setDiveHandler, hasScene, setHudInset, centerWorld, clearDiveCache,
+  } from '../lib/game-engine.js';
+  import { sStore } from './store.js';
+  import { clickOutside } from './actions/clickOutside.js';
+  import Icon from './ui/Icon.svelte';
+  import BallSwatch from './ui/BallSwatch.svelte';
+  import Row from './ui/Row.svelte';
+  import Alert from './ui/Alert.svelte';
+  import CapitalBadge from './ui/CapitalBadge.svelte';
+
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // ── reactive UI state ──
+  let panelEl;
+  let loadError = '';
+  const worldSelection = sStore('worldSelection');
+  $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
+
+  // On selecting a planet/node, centre it in the visible area ABOVE the panel — but at the CURRENT zoom
+  // (just a pan, no dramatic zoom-out/in). Runs after the panel has grown so the HUD inset is current.
+  let _lastFramedSel = null;
+  $: frameSelection(selected);
+  function frameSelection(sel) {
+    if (!hasScene() || !sel || sel.__shipKind) { _lastFramedSel = null; return; }
+    const nodeId = sel.node_id ?? sel.id;
+    if (nodeId === _lastFramedSel) return;
+    _lastFramedSel = nodeId;
+    const c = _map.nodeCoords[nodeId];
+    if (!c) return;
+    // Use the panel's CONTENT height (scrollHeight) for the inset: it's the final height immediately,
+    // unaffected by the max-height open transition — so we centre right away, no wait. Clamp to the
+    // panel's max coverage (~0.4 vh) in case content is very tall.
+    tick().then(() => {
+      if (sel !== selected) return;   // selection changed during the microtask
+      setHudInset(panelEl ? Math.min(panelEl.scrollHeight, window.innerHeight * 0.4) : 0);
+      centerWorld(c.x, c.y, true);
+    });
+  }
+  let sensorOpen = false;
+  let sensors = [];                    // [{ ship }]
+  let sensorTargetId = null;
+  let dm = null;                       // { recipientId, name, messages, loading, error }
+  let dmText = '';
+  let dmHistoryEl;
+  let etaText = '';
+  let recenter = { hidden: true, bottom: 12 };
+  let panelDy = 0, panelSwiping = false;
+
+  // ── selection ── (the path-fetch + scene redraw live in the engine's selectWorld now)
+
+  // ── action list for the selection panel (mirrors updateMapInfo/renderShipContext) ──
+  $: identifiedContact = selected?.__shipKind && selected.__shipKind !== 'own'
+    && selected.ship?.tier === 'intel' && selected.ship?.owner_id != null;
+  $: contactOwnerName = identifiedContact
+    ? (((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
+    : null;
+
+  function actionsFor(item) {
+    if (!item) return [];
+    const a = [];
+    const addMove = (nodeId) => {
+      const here = shipAtNode(S.ship, nodeId);
+      const dest = S.ship && !shipVisuallyArrived(S.ship) && S.ship.destination_node_id === nodeId;
+      if (S.ship && !here && !dest) {
+        a.push({ cls: 'btn-primary', icon: 'ship', label: 'Move Here', move: true,
+          fn: (e) => moveShipTo(item, e.currentTarget) });
+      }
+    };
+    if (item.__shipKind) {
+      const { __shipKind: kind, ship } = item;
+      if (kind === 'own') return [{ cls: 'btn-ghost', icon: 'ship', label: 'Ship detail', fn: () => navigate('ship') }];
+      if (!identifiedContact) return [];
+      const shipName = ship.name || 'Unknown ship';
+      return [
+        { cls: 'btn-ghost', icon: 'ship', label: 'Ship detail', fn: () => navigate('ship', { inspect: { shipId: ship.id, myShipId: S.ship?.id, ownerName: contactOwnerName, shipName, returnTo: 'map' } }) },
+        { cls: 'btn-ghost', icon: 'msg', label: 'Message', fn: () => openDm(ship.owner_id, shipName) },
+        { cls: 'btn-ghost', icon: 'edit', label: 'Player profile', fn: () => navigate('player-profile', { player_id: ship.owner_id, username: contactOwnerName || undefined, returnTo: 'map' }) },
+      ];
+    }
+    const isPlanet = item.node_id !== undefined;
+    const nodeId = isPlanet ? item.node_id : item.id;
+    if (isPlanet) {
+      const planet = item;
+      const isOwner = planet.owner_id === S.player?.id;
+      if (isOwner) {
+        a.push({ cls: 'btn-ghost', icon: 'planet', label: 'Manage planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
+        addMove(nodeId);
+      } else {
+        a.push({ cls: 'btn-ghost', icon: 'planet', label: 'Planet detail', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
+        if (shipAtNode(S.ship, nodeId)) {
+          const occupied = !!planet.owner_id;
+          a.push({ cls: 'btn-primary', icon: occupied ? 'attack' : 'flag', label: occupied ? 'Conquer planet' : 'Claim planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
+        } else addMove(nodeId);
+      }
+    } else addMove(nodeId);
+    return a;
+  }
+  $: actions = actionsFor(selected);
+
+  // ── sensors ──
+  async function refreshSensors() {
+    if (!S.ship) { sensors = []; sensorTargetId = null; S.mapDetectedShips = []; S.mapSensorTargetId = null; return; }
+    if (shipVisuallyTraveling(S.ship)) { sensors = []; sensorTargetId = null; S.mapDetectedShips = []; S.mapSensorTargetId = null; return; }
+    const ships = await getDetectedShips(S.ship.id);
+    S.mapDetectedShips = ships;
+    sensors = ships;
+    if (sensorTargetId && !ships.some(({ ship }) => String(ship.id) === String(sensorTargetId))) sensorTargetId = null;
+    S.mapSensorTargetId = sensorTargetId;
+  }
+  function toggleSensors() {
+    sensorOpen = !sensorOpen;
+    if (sensorOpen) refreshSensors().catch((e) => showTopAlert('err', errorMessage(e)));
+  }
+  function selectContact(ship) { sensorTargetId = String(ship.id); S.mapSensorTargetId = sensorTargetId; }
+  const hullText = (s) => (s.hull > 0 ? `${fmtNumber(s.hp || 0)}/${fmtNumber(s.hull)}` : (s.hp ? fmtNumber(s.hp) : '?'));
+  const hullPct = (s) => (s.hull > 0 ? Math.max(0, Math.min(100, Math.round(((s.hp || 0) / s.hull) * 100))) : 0);
+  const hullState = (s) => ((s.hp || 0) <= 1 ? 'DISABLED' : hullPct(s) < 35 ? 'DAMAGED' : 'ACTIVE');
+  function sensorDetail(s) { sensorOpen = false; navigate('ship', { inspect: { shipId: s.ship.id, myShipId: S.ship?.id, ownerName: ownerLabel(s.ship) || null, shipName: s.ship.name || 'Unknown ship', returnTo: 'map' } }); }
+  function sensorProfile(s) { if (!s.ship.owner_id) { showTopAlert('err', 'No owner profile available.'); return; } sensorOpen = false; navigate('player-profile', { player_id: s.ship.owner_id, username: ownerLabel(s.ship) || 'Unknown' }); }
+
+  // ── DM ──
+  async function openDm(recipientId, recipientName) {
+    S.dmRecipientId = recipientId;
+    dm = { recipientId, name: recipientName, messages: [], loading: true, error: '' };
+    dmText = '';
+    try {
+      const r = await api('GET', `/ships/${S.ship.id}/dm/${recipientId}`);
+      dm = { ...dm, messages: r.messages || [], loading: false };
+      await tick(); if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight;
+    } catch (e) { dm = { ...dm, loading: false, error: errorMessage(e) }; }
+  }
+  function closeDm() { dm = null; S.dmRecipientId = null; }
+  async function sendDm(e) {
+    const text = dmText.trim();
+    if (!text || !S.dmRecipientId || !S.ship) return;
+    await withBtn(e?.currentTarget, async () => {
+      await api('POST', `/ships/${S.ship.id}/dm/${S.dmRecipientId}`, { text });
+      dmText = '';
+      const r = await api('GET', `/ships/${S.ship.id}/dm/${S.dmRecipientId}`);
+      dm = { ...dm, messages: r.messages || [] };
+      await tick(); if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight;
+    });
+  }
+  const dmTime = (m) => new Date(m.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  // ── recenter / swipe ──
+  function recenterOnShip() {
+    const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
+    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
+    else showTopAlert('info', 'No ship to center on.');
+  }
+  function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
+  function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
+  function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) selectWorld(null); panelDy = 0; }
+
+  // Zooming into a planet shows the in-map 3D globe (galaxy-scene.updateDiveGlobe) but does NOT open the
+  // planet screen — that's reached from the selection-panel buttons ("Manage planet" / "Planet detail").
+
+  // ── per-frame overlay updates (computed from the 3D camera; written to reactive vars) ──
+  function updateEta() {
+    if (!shipVisuallyTraveling(S.ship)) { if (etaText) etaText = ''; return; }
+    const t = S.ship.paused_epoch_seconds ? 'Stranded' : eta(Math.max(0, shipEtaSecs(S.ship)));
+    if (t !== etaText) etaText = t;
+  }
+  function updateRecenter() {
+    const bottom = panelEl ? panelEl.offsetHeight + 12 : 12;
+    if (recenter.hidden !== false || recenter.bottom !== bottom) recenter = { hidden: false, bottom };
+  }
+
+  // ── lifecycle ──
+  let offHandlers = [];
+  let offFrame = null;
+  let reloadTimer = null;
+  function scheduleReload() {
+    if (S.route !== 'map' || reloadTimer) return;
+    reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') onGalaxyUpdated().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
+  }
+
+  let mapAlive = false;
+
+  onMount(async () => {
+    // The persistent engine owns the scene + render loop + pan/zoom; ensure it exists (created once,
+    // kept alive across navigation), then plug the HUD's per-frame overlay updates into the engine loop
+    // and wire the map's SSE reactions. No scene creation / rAF here anymore.
+    mapAlive = true;
+    try { await ensureEngine(); }
+    catch (e) { loadError = errorMessage(e, 'Unable to load map.'); return; }
+    if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
+    document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
+    selectWorld(null);
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); });
+    offHandlers = [
+      onSSEEvent('planet', (data) => {
+        if (data.node_id === undefined) return;
+        applyOwnership(data.node_id, data.owner_id ?? null);
+        if (data.atmosphere !== undefined) { applyAppearance(data.node_id, data); clearDiveCache(); }
+      }),
+      onSSEEvent('galaxy_updated', scheduleReload),
+      onSSEEvent('foreign_ship', () => { if (!shipVisuallyTraveling(S.ship)) refreshSensors().catch(() => {}); }),
+      onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),
+    ];
+  });
+
+  onDestroy(() => {
+    // Unplug the HUD; the engine + scene persist (no destroy here — that's the point of the engine).
+    mapAlive = false;
+    offFrame?.();
+    setDiveHandler(null);
+    if (reloadTimer) clearTimeout(reloadTimer);
+    offHandlers.forEach((o) => o && o());
+    document.body.classList.remove('world-interactive');
+  });
+</script>
+
+{#if loadError}
+  <div class="section"><Alert type="err" msg={loadError} /></div>
+{:else}
+  <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
+       is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
+  <div id="map-screen">
+    {#if etaText}
+      <div id="map-eta-overlay" class="map-eta-overlay">
+        <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
+        <div class="map-eta-value">{etaText}</div>
+      </div>
+    {/if}
+
+    <div class="map-tools">
+      <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded={sensorOpen} on:click={toggleSensors}>
+        <span class="map-sensor-label"><Icon name="sensor" /> SENSOR</span>
+        <span id="map-sensor-count" class="map-sensor-count">{fmtNumber(sensors.length)}</span>
+      </button>
+    </div>
+
+    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+    <div id="map-sensor-panel" class="map-sensor-panel section" class:is-hidden={!sensorOpen}
+      use:clickOutside={{ handler: () => (sensorOpen = false), ignore: '#map-sensor-toggle' }}>
+      <div class="card-title secondary-title">SENSORS</div>
+      <div id="map-sensor-list" class="map-sensor-list">
+        {#if !sensors.length}
+          <div class="empty-muted">NO CONTACTS</div>
+        {:else}
+          {#each sensors as c (c.ship.id)}
+            {@const sel = String(sensorTargetId || '') === String(c.ship.id)}
+            <div class="map-target-row" class:is-selected={sel} role="button" tabindex="0"
+              on:click={(e) => { if (!e.target.closest('button')) selectContact(c.ship); }}
+              on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectContact(c.ship); } }}>
+              <div class="map-target-head">
+                <div class="map-target-id">
+                  <span class="map-target-name">{c.ship.name}</span>
+                  <span class="map-target-owner">{ownerLabel(c.ship) || '?'}</span>
+                </div>
+                <div class="map-target-hull">HULL {hullText(c.ship)}</div>
+              </div>
+              {#if sel}
+                <div class="map-target-card">
+                  <div class="map-target-status"><span>{hullState(c.ship)}</span></div>
+                  <div class="map-target-meter"><span style="width:{hullPct(c.ship)}%"></span></div>
+                  <div class="map-target-actions">
+                    <button class="btn sensor-detail-btn" type="button" on:click|stopPropagation={() => sensorDetail(c)}><Icon name="ship" /> DETAIL</button>
+                    <button class="btn sensor-msg-btn" type="button" on:click|stopPropagation={() => openDm(c.ship.owner_id, c.ship.name || 'UNKNOWN')}><Icon name="msg" /> MESSAGE</button>
+                    <button class="btn sensor-profile-detail-btn" type="button" on:click|stopPropagation={() => sensorProfile(c)}><Icon name="edit" /> PROFILE</button>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
+    </div>
+
+    <button id="map-recenter-btn" class="map-recenter-btn" type="button" hidden={recenter.hidden}
+      style="bottom:{recenter.bottom}px" title="Center on ship" aria-label="Center map on your ship" on:click={recenterOnShip}>
+      <Icon name="crosshair" />
+    </button>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div id="map-panel" class:is-empty={!selected} bind:this={panelEl} style="transform:translateY({panelDy}px)">
+      <div id="map-panel-handle" on:touchstart|passive={panelTouchStart} on:touchmove|passive={panelTouchMove} on:touchend={panelTouchEnd} on:touchcancel={panelTouchEnd}></div>
+      <div id="map-context" class="section">
+        <div id="map-info">
+          {#if selected}
+            {#if selected.__shipKind === 'own'}
+              <div class="row"><span class="entity-name"><Icon name="ship" /> {selected.ship.name || 'Your ship'}</span><span class="chip chip-accent">Your ship</span></div>
+              <Row label="Status">{shipVisuallyTraveling(S.ship) ? `In transit · ${eta(Math.max(0, shipEtaSecs(S.ship)))}` : 'Docked'}</Row>
+            {:else if selected.__shipKind}
+              {#if !identifiedContact}
+                <div class="row"><span class="entity-name"><Icon name="ship" /> Unidentified contact</span><span class="chip">contact</span></div>
+                <Row label="Intel">Out of identification range</Row>
+              {:else}
+                <div class="row"><span class="entity-name"><Icon name="ship" /> {selected.ship.name || 'Unknown ship'}</span><span class="chip chip-accent">Contact</span></div>
+                {#if contactOwnerName}<Row label="Owner">{contactOwnerName}</Row>{/if}
+              {/if}
+            {:else if selected.node_id !== undefined}
+              <div class="row">
+                <span class="entity-name planet-title-inline">
+                  <span class="planet-title-name"><Icon name="planet" /> {selected.name || 'Unclaimed planet'}</span>
+                  {#if selected.is_capital}<CapitalBadge />{/if}
+                </span>
+                <span class="chip chip-accent">Level {fmtNumber(selected.level)}</span>
+              </div>
+              <Row label="Owner">
+                {#if selected.owner_id}
+                  <button class="btn btn-ghost owner-profile-btn planet-owner-name-link" class:text-self={selected.owner_id === S.player?.id}
+                    on:click={() => navigate('player-profile', { player_id: selected.owner_id, username: selected.owner?.username || ownerName(selected), returnTo: 'map' })}>{ownerName(selected) || 'Unknown'}</button>
+                {:else}<Icon name="planet" cls="icon-muted" /> Unclaimed{/if}
+              </Row>
+              {#if selected.ball_color}<Row label="Produces"><BallSwatch color={selected.ball_color} /></Row>{/if}
+            {:else}
+              <div class="row"><span class="label"><Icon name="space" /> {selected.name}</span><span class="chip">{selected.type}</span></div>
+            {/if}
+          {/if}
+        </div>
+        <div id="map-actions">
+          {#each actions as a}
+            <button class="btn {a.cls} btn-full map-context-btn"
+              disabled={a.disabled} title={a.title} aria-disabled={a.disabled ? 'true' : undefined} on:click={a.fn}>
+              <Icon name={a.icon} /> {a.label}
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {#if dm}
+    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+    <div id="dm-modal" class="rts-modal message-modal open" on:click={(e) => { if (e.target === e.currentTarget) closeDm(); }}>
+      <div id="dm-box" class="rts-modal-box">
+        <div class="rts-modal-header">
+          <div id="dm-title" class="rts-modal-title"><span class="rts-modal-title-text">MESSAGE: <span id="dm-recipient-name">{dm.name}</span></span></div>
+          <button class="btn btn-ghost btn-icon rts-modal-close" type="button" aria-label="Close" on:click={closeDm}><Icon name="close" /></button>
+        </div>
+        <div id="dm-history" class="rts-modal-body" bind:this={dmHistoryEl}>
+          {#if dm.loading}<div class="empty-muted">LOADING...</div>
+          {:else if dm.error}<div class="empty-muted">{dm.error}</div>
+          {:else if !dm.messages.length}<div class="empty-muted">NO MESSAGES</div>
+          {:else}
+            {#each dm.messages as m}
+              {@const mine = m.sender_id === S.player?.id}
+              <div class="dm-msg" class:dm-mine={mine}>
+                <div class="dm-msg-meta">{mine ? 'YOU' : m.sender_username} · {dmTime(m)}</div>
+                <div class="dm-msg-text">{m.text}</div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+        <div id="dm-compose" class="rts-modal-compose">
+          <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off"
+            bind:value={dmText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendDm(e); } }}>
+          <button class="btn btn-primary" id="dm-send" type="button" on:click={sendDm}>SEND</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+{/if}

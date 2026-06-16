@@ -46,9 +46,10 @@ from sqlalchemy import func, text
 
 from database import get_db
 from models import Item, NodeConnection, Planet, Ship, SpaceNode
-from game.galaxy_layout import _hash01, edge_weight, node_positions
+from game.galaxy_layout import _hash01, edge_weight
 from game.constants import BRIDGE_NEIGHBORS_MAX, BRIDGE_NEIGHBORS_MIN
 from game.galaxy_generation import _NODE_ALLOC_LOCK
+from repositories.space_nodes import load_node_positions
 
 
 def _deterministic_k(node_id: int) -> int:
@@ -73,10 +74,10 @@ def _dense_max(ids_sorted: list[int]) -> int:
     return dmax
 
 
-def _new_edges_for(new_ids: list[int], all_ids: list[int]) -> list[tuple[int, int, int]]:
+def _new_edges_for(db, new_ids: list[int], all_ids: list[int]) -> list[tuple[int, int, int]]:
     """Nearest-neighbor edges (in space) for the renumbered nodes only. Each new node links to
     its _deterministic_k nearest among ALL nodes; weights scale with the drawn distance."""
-    pos = node_positions(all_ids)
+    pos = load_node_positions(db, all_ids)
     pairs: set[tuple[int, int]] = set()
     for nid in new_ids:
         k = _deterministic_k(nid)
@@ -153,7 +154,7 @@ def main():
 
         # ── Plan the new edges + connectivity, in memory ─────────────────────
         post_ids = sorted((used - set(outliers)) | set(targets))
-        new_edges = _new_edges_for(targets, post_ids)
+        new_edges = _new_edges_for(db, targets, post_ids)
         # Surviving edges = all existing edges not incident to an outlier (non-outlier ids are
         # unchanged), plus the rebuilt edges for the renumbered nodes.
         surviving = [

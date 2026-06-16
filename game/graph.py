@@ -74,6 +74,34 @@ def dijkstra_path(db, from_id: int, to_id: int) -> Optional[list[int]]:
     return None
 
 
+def nodes_within_hops(db, from_id: Optional[int], hops: int) -> set[int]:
+    """Set of node ids within `hops` graph edges of from_id (unweighted BFS), including from_id
+    itself at depth 0. `hops <= 0` yields just {from_id}; a None origin yields the empty set.
+
+    The frontier is expanded one level at a time with a single bounded edge query per level, so the
+    cost scales with the reachable neighbourhood (and stops early once it stops growing) rather than
+    with the whole graph — unlike loading every edge for a single-source pass."""
+    if from_id is None:
+        return set()
+    reached = {from_id}
+    frontier = {from_id}
+    for _ in range(max(0, hops)):
+        if not frontier:
+            break
+        rows = db.query(NodeConnection.node_a_id, NodeConnection.node_b_id).filter(
+            NodeConnection.node_a_id.in_(frontier) | NodeConnection.node_b_id.in_(frontier)
+        ).all()
+        nxt = set()
+        for a, b in rows:
+            if a not in reached:
+                nxt.add(a)
+            if b not in reached:
+                nxt.add(b)
+        reached |= nxt
+        frontier = nxt
+    return reached
+
+
 def dijkstra_distances(db, from_id: int) -> dict[int, int]:
     """Return the minimum edge-weight distance from from_id to every reachable node.
 

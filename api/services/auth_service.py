@@ -36,7 +36,6 @@ from api.schemas.limits import (
     USERNAME_MAX_LENGTH,
 )
 from api.services.player_service import get_player_by_username
-from api.services.tutorial_colony_service import reserve_new_player_tutorial_colony
 
 load_dotenv()
 
@@ -179,8 +178,8 @@ def _load_base_modules(db) -> dict:
     }
     modules = {}
     for slot, name in BASE_MODULES.items():
-        # The base engine starts a few levels up so the first voyage to the tutorial colony is short
-        # without an upgrade; every other base module begins at bonus 1.
+        # Every base module (engine included) begins at bonus 1. The engine's old boost was for the
+        # now-removed onboarding first voyage; BASIC_ENGINE_BONUS is 1 again (kept for migration 0009).
         bonus = BASIC_ENGINE_BONUS if slot == "engine" else 1
         modules[slot] = existing.get(name) or get_or_create_base_item(db, name, slot, bonus=bonus)
     return modules
@@ -222,20 +221,14 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     now = int(time.time())
     modules = _load_base_modules(db)
 
-    # Claim two free planets: one becomes the capital, the other the private tutorial colony.
-    # pick_* locks only those two rows; if a concurrent registration grabbed every free pair,
-    # grow a fresh one (created in this session, no contention).
+    # Claim a free planet as the capital. pick_* locks only those rows; if a concurrent
+    # registration grabbed every free pair, grow a fresh one (created in this session, no contention).
     pair = pick_starter_planet_pair(db)
     if pair is None:
         pair = grow_and_pick_starter_pair(db)
         _broadcast_galaxy_updated(db)
-    capital, colony = pair
+    capital, _colony = pair
 
-    if reserve_new_player_tutorial_colony(db, player, capital, colony, now) is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not provision a starter planet",
-        )
     _prepare_starter_capital(db, player, capital, planet_name, now)
 
     ship = Ship(

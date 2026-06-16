@@ -26,6 +26,7 @@ from game.constants import (
     TERRAFORM_ENERGY_COST,
 )
 from game.economy import (
+    ball_capacity,
     effective_attack,
     effective_cloaking,
     effective_defense,
@@ -49,6 +50,7 @@ from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
 from repositories.inventory import (
     adjust_planet_item,
     adjust_ship_item,
+    clamp_planet_deposit_to_capacity,
     pay_ship_balls,
     planet_item_qty,
     relocate_instances,
@@ -76,11 +78,6 @@ from api.services.combat_helpers import (
     forfeit_protection,
     require_ready_to_fight,
     require_target_attackable,
-)
-from api.services.onboarding_service import (
-    mark_onboarding_cargo_if_ready,
-    mark_onboarding_home_if_ready,
-    mark_onboarding_step_complete,
 )
 
 
@@ -198,6 +195,10 @@ def terraform(
         limit = 100 if increase else 0
         raise HTTPException(status_code=400, detail=f"Already at limit {limit}")
 
+    # Terraforming that lowers stability shrinks the deposit's capacity; the whole overflow is lost.
+    if result["stability_dropped"]:
+        clamp_planet_deposit_to_capacity(db, planet, ball_capacity(planet.stability))
+
     if planet.owner_id is not None and planet.owner_id != ship.owner_id:
         if result["new_level"] != result["old_level"] or result["stability_dropped"]:
             add_notification(
@@ -226,7 +227,6 @@ def terraform(
             pass
 
     record_event(db, ship.owner_id, "first_terraform")
-    mark_onboarding_home_if_ready(db, ship, planet)
 
     return TerraformResult(
         attribute=attribute,
@@ -301,7 +301,6 @@ def load_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int) -> Lo
     """Move items from planet to ship hold."""
     result = _transfer_item(db, ship, planet, item_id, quantity, to_ship=True)
     record_event(db, ship.owner_id, "first_cargo_load")
-    mark_onboarding_cargo_if_ready(db, ship)
     return result
 
 
@@ -580,8 +579,6 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     except Exception:
         pass
 
-    mark_onboarding_step_complete(db, ship.owner_id, "claim")
-
     owner = db.get(Player, ship.owner_id)
     announce(db, planet_claimed(owner.username if owner else "A commander", node.name))
 
@@ -670,8 +667,6 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
             publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
         except Exception:
             pass
-
-    mark_onboarding_home_if_ready(db, ship, planet)
 
     return BuyBioResult(
         bio_type=bio_type,

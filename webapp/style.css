@@ -67,10 +67,6 @@ pointer-events:auto;
 #top-alert.fading .alert{
 opacity:0;transform:translateY(-8px);transition:opacity .35s,transform .35s;
 }
-/* Kept hidden: only a JS hook for onboarding focus; the objective pill was removed. */
-#mission-objective-bar{
-display:none;
-}
 .alert{
 display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid;border-radius:var(--radius);font-size:12px;letter-spacing:0.04em;transition:opacity .2s,transform .2s;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
 }
@@ -93,7 +89,7 @@ background:var(--bg);
 background:var(--border);border-radius:2px;
 }
 .tab-bar{
-display:flex;height:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg-header);border-top:1px solid var(--border);flex-shrink:0;
+display:flex;height:calc(var(--tab-height) + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg-header);border-top:1px solid var(--border);flex-shrink:0;position:relative;z-index:var(--z-sticky);
 }
 .tab-bar button{
 flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:transparent;border:none;border-top:2px solid transparent;color:var(--text-muted);font-family:var(--font-mono);font-size:9px;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;transition:color .15s,border-color .15s;padding:0;
@@ -176,9 +172,6 @@ font-size:15px;
 .action-cost{
 font-size:0.78em;color:rgba(208,234,248,.76);margin-left:4px;font-variant-numeric:tabular-nums;
 }
-.action-cost .cost-eta{
-color:var(--text-muted);margin-left:1px;
-}
 .action-cost .cost-ball{
 width:12px;height:12px;flex-basis:12px;margin-left:2px;vertical-align:-1px;border-color:rgba(0,0,0,.78);box-shadow:inset 1px 1px 0 rgba(255,255,255,.34),inset -1px -1px 0 rgba(0,0,0,.5);
 }
@@ -216,7 +209,7 @@ flex:1;font-size:13px;color:var(--text);
 font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;min-width:28px;text-align:right;flex:0 0 auto;
 }
 .planet-viewer{
-width:250px;height:250px;border-radius:50%;overflow:hidden;background:#000;box-shadow:0 0 32px rgba(0,0,0,0.85);flex-shrink:0;
+width:250px;height:250px;border-radius:50%;overflow:hidden;background:transparent;box-shadow:0 0 32px rgba(0,0,0,0.85);flex-shrink:0;
 }
 .planet-viewer canvas{
 display:block;
@@ -235,54 +228,28 @@ padding:32px 20px;max-width:380px;margin:0 auto;
 #screen-login h2{
 font-size:19px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-accent);text-align:center;margin-bottom:4px;
 }
-.tagline{
-font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:var(--text-muted);text-align:center;margin-bottom:28px;
-}
 #login-alert{
 margin-bottom:12px;
 }
+/* Persistent world input surface (game-engine.js): a full-viewport transparent gesture layer just above
+   the WebGL stage and below the DOM UI. pointer-events are OFF by default so it never steals taps from
+   opaque screens; the spatial HUD toggles body.world-interactive to enable galaxy pan/zoom/tap. */
+#world-input{
+position:fixed;inset:0;z-index:0;background:transparent;touch-action:none;pointer-events:none;
+}
+body.world-interactive #world-input{pointer-events:auto;}
+/* Non-spatial HUD screens (game-engine freezes the galaxy on these): dim the world behind the content
+   via #main's background — it covers the viewport since #main is the scroll container. Map/planet leave
+   #main transparent so the live world shows; login fully hides it. */
+body.world-dimmed #main{background:var(--bg);}
+body.world-hidden #main{background:var(--bg);}
+/* The map screen is now a HUD overlay (the galaxy — including its labels and selection ring,
+   all drawn in three.js — renders on the persistent world layer behind it):
+   the container passes pointer events through to #world-input; its HUD children re-enable them. */
 #map-screen{
-position:relative;height:100%;overflow:hidden;
+position:relative;z-index:1;height:100%;overflow:hidden;background:transparent;pointer-events:none;
 }
-#map-canvas{
-position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;background:var(--bg);
-}
-.map-selection-picker{
-position:absolute;z-index:calc(var(--z-sticky) + 2);width:min(260px,calc(var(--app-vw) - 24px));padding:8px;border:1px solid rgba(68,208,191,.48);background:linear-gradient(180deg,rgba(8,18,22,.98),rgba(3,8,10,.96));box-shadow:0 18px 42px rgba(0,0,0,.52),0 0 22px rgba(68,208,191,.14);font-family:var(--font-mono);
-}
-.map-selection-picker.is-hidden{
-display:none!important;
-}
-.map-selection-picker-title{
-font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);padding:2px 4px 7px;border-bottom:1px solid rgba(68,208,191,.18);margin-bottom:6px;
-}
-.map-selection-picker-list{
-display:grid;gap:5px;
-}
-.map-selection-picker-row{
-display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:36px;padding:8px 9px;border:1px solid rgba(68,208,191,.20);border-radius:0;background:linear-gradient(90deg,rgba(5,10,13,.78),rgba(29,42,50,.22));color:var(--text-bright);font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;text-align:left;cursor:pointer;
-}
-.map-selection-picker-row:hover,.map-selection-picker-row:focus{
-border-color:rgba(68,208,191,.55);background:linear-gradient(90deg,rgba(8,22,26,.88),rgba(29,42,50,.32));outline:none;color:var(--text-accent);
-}
-.map-selection-picker-name{
-display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.map-selection-picker-meta{
-flex:0 0 auto;font-size:9px;letter-spacing:.12em;color:var(--text-muted);text-transform:uppercase;
-}
-.map-onboarding-target{
-position:absolute;width:38px;height:38px;transform:translate(-50%,-50%);z-index:calc(var(--z-sticky) - 1);display:block;padding:0;border:0;background:transparent;color:var(--warn);box-shadow:none;touch-action:manipulation;
-}
-.map-onboarding-target[hidden]{
-display:none;
-}
-.map-onboarding-target::before,.map-onboarding-target::after{
-content:"";position:absolute;inset:5px;border:2px solid currentColor;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 18px rgba(214,154,45,.52);pointer-events:none;
-}
-.map-onboarding-target::after{
-inset:0;border-width:1px;opacity:.55;animation:onboarding-focus-pulse 1.25s ease-in-out infinite;
-}
+#map-screen > *{pointer-events:auto;}
 #map-panel{
 position:absolute;bottom:0;left:0;right:0;background:var(--bg-panel);border-top:1px solid var(--border-highlight);overflow-y:auto;max-height:calc(var(--app-vh) * .38);z-index:var(--z-sticky);transition:max-height .25s ease;
 }
@@ -350,52 +317,6 @@ font-size:10px;color:var(--text-muted);margin-top:3px;letter-spacing:0.06em;
 text-align:center;padding:28px 14px;color:var(--text-muted);font-size:11px;letter-spacing:0.1em;text-transform:uppercase;
 }
 
-#myplanets-drawer{
-position:fixed;inset:0;z-index:var(--z-drawer);pointer-events:none;
-}
-#myplanets-drawer.open{
-pointer-events:auto;
-}
-#myplanets-backdrop{
-position:absolute;inset:0;background:var(--scrim-drawer);opacity:0;transition:opacity .25s;
-}
-#myplanets-drawer.open #myplanets-backdrop{
-opacity:1;
-}
-#myplanets-panel{
-position:absolute;top:0;left:0;bottom:0;width:min(390px,calc(var(--app-vw) * .94));background:var(--bg-panel);border-right:1px solid var(--border-highlight);display:flex;flex-direction:column;transform:translateX(-100%);transition:transform .28s ease;
-}
-#myplanets-drawer.open #myplanets-panel{
-transform:translateX(0);
-}
-#myplanets-header{
-border-bottom:1px solid var(--border);flex-shrink:0;
-}
-#myplanets-header h3{
-color:var(--text-accent);
-}
-#myplanets-body{
-flex:1;overflow-y:auto;padding:10px;
-}
-.myplanets-drawer-intro{
-margin:0 0 10px;padding:8px;border:1px solid var(--border);background:var(--tint-accent-faint);
-}
-.myplanets-drawer-intro .text-muted{
-font-size:11px;line-height:1.35;
-}
-.myplanets-drawer-state{
-padding:28px 12px;text-align:center;color:var(--text-muted);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
-}
-.myplanets-count{
-color:var(--text-muted);font-weight:400;font-size:.9em;
-}
-#myplanets-body .myplanets-search-group{
-margin-bottom:8px;
-}
-#myplanets-body .myplanets-table{
-margin:0;
-}
-
 #leaderboard-drawer{
 position:fixed;inset:0;z-index:var(--z-drawer);pointer-events:none;
 }
@@ -423,12 +344,6 @@ color:var(--text-accent);
 #leaderboard-body{
 flex:1;min-height:0;overflow-y:auto;padding:10px;
 }
-.leaderboard-drawer-intro{
-margin:0 0 10px;padding:8px;border:1px solid var(--border);background:var(--tint-accent-faint);
-}
-.leaderboard-drawer-intro .text-muted{
-font-size:11px;line-height:1.35;
-}
 .leaderboard-drawer-state{
 padding:28px 12px;text-align:center;color:var(--text-muted);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
 }
@@ -439,22 +354,6 @@ position:sticky;top:0;z-index:1;margin:0 0 8px;padding-bottom:8px;background:var
 margin:0;
 }
 
-/* Kept: shared by the onboarding-complete modal copy. */
-.mission-copy{
-color:rgba(208,234,248,.84);font-size:12px;line-height:1.45;margin-bottom:10px;
-}
-#transfer-modal{
-display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;background:var(--scrim-modal);
-}
-#transfer-modal.open{
-display:flex;
-}
-#transfer-box{
-background:var(--bg-panel);border:1px solid var(--border-highlight);border-radius:var(--radius);padding:20px;width:min(320px,calc(var(--app-vw) * .90));position:relative;
-}
-#transfer-title{
-font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-accent);margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid var(--border);
-}
 #dm-modal{
 display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;background:var(--scrim-modal);
 }
@@ -506,9 +405,6 @@ color:var(--player-self);font-weight:700;
 .text-self-sm{
 color:var(--player-self);font-size:0.8em;
 }
-.section-compact{
-padding:10px 14px;margin-bottom:6px;
-}
 :root{
 --bg:#05070a;--bg-panel:#18202a;--bg-header:#101821;--bg-input:#070d12;--metal-0:#05070a;--metal-1:#111820;--metal-2:#25313c;--metal-3:#394858;--metal-4:#6b7b83;--panel-bg:#151d25;--panel-inset:#071016;--panel-screen:#061a1d;--border:#56636a;--border-highlight:#a2a98f;--border-subtle:rgba(158,167,147,.18);--bevel-hi:#9ea78f;--bevel-mid:#4d5a60;--bevel-lo:#07090c;--shadow-hard:#000;--accent:#44d0bf;--accent-dim:#208477;--success:#72c050;--warn:#d69a2d;--danger:#bf3e2d;--player-self:#86e070;--text:#c2c8ad;--text-muted:#7d897f;--text-bright:#f0f4cf;--text-accent:#65e4d2;--tint-accent-scanline:rgba(88,242,216,.035);--tint-accent-faint:rgba(74,200,180,.08);--tint-accent-subtle:rgba(74,200,180,.12);--tint-accent-chip:rgba(74,200,180,.16);--tint-accent-alert:rgba(74,200,180,.14);--tint-accent-btn:rgba(38,102,96,.65);--tint-accent-btn-hov:rgba(58,132,124,.82);--tint-danger-alert:rgba(160,52,38,.22);--tint-danger-btn:rgba(116,42,34,.72);--tint-danger-btn-hov:rgba(168,58,44,.9);--tint-warn-chip:rgba(214,154,45,.18);--tint-warn-btn:rgba(128,86,26,.76);--tint-warn-btn-hov:rgba(178,120,32,.95);--tint-success-alert:rgba(87,156,68,.20);--scrim-heavy:rgba(4,6,8,.92);--scrim-modal:rgba(3,5,7,.86);--scrim-drawer:rgba(3,5,7,.76);--scrim-sheet:rgba(0,0,0,.68);--font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--font-mono:var(--font-ui);--font-data:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--radius:0;--icon-size:16px;--icon-size-lg:20px;--tap-min:44px;--rivet-size:3px;--panel-gradient:linear-gradient(180deg,#202b34 0%,#121a22 58%,#0a1016 100%);--panel-surface:linear-gradient(180deg,rgba(21,31,39,.96),rgba(7,12,17,.98));--screen-gradient:linear-gradient(180deg,rgba(18,54,58,.28),rgba(3,14,17,.9));--dither:linear-gradient(180deg,rgba(255,255,255,.018),rgba(0,0,0,.035));
 }
@@ -520,12 +416,6 @@ background:#000;
 }
 #app{
 background:radial-gradient(circle at 50% -20%,rgba(51,87,94,.28),transparent 42%),linear-gradient(180deg,#070b10 0%,#030507 100%);background-blend-mode:normal;
-}
-#app::before{
-content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025)0 1px,transparent 1px 3px),radial-gradient(circle at 50% 50%,transparent 55%,rgba(0,0,0,.40)100%);mix-blend-mode:screen;opacity:.5;
-}
-#app::after{
-content:"";position:fixed;inset:0;pointer-events:none;z-index:9998;background-image:linear-gradient(rgba(68,208,191,.035)1px,transparent 1px),linear-gradient(90deg,rgba(68,208,191,.028)1px,transparent 1px);background-size:24px 24px;opacity:.45;
 }
 .rts-sprite{
 position:absolute;width:0;height:0;overflow:hidden;
@@ -539,9 +429,6 @@ width:var(--icon-size-lg);height:var(--icon-size-lg);color:var(--accent);
 .icon-muted{
 color:var(--text-muted);
 }
-.icon-energy{
-color:var(--energy-bar);
-}
 #topbar-ship-status{
 color:var(--text-bright);font-size:10px;font-weight:400;letter-spacing:normal;text-transform:none;text-shadow:none;
 }
@@ -554,7 +441,7 @@ line-height:1;margin-right:6px;white-space:nowrap;flex:0 0 auto;min-width:max-co
 #topbar-ship-status{
 flex-wrap:nowrap;
 }
-header,.tab-bar,#myplanets-header,#leaderboard-header,#notif-header{
+header,.tab-bar,#leaderboard-header,#notif-header{
 background:var(--panel-gradient),var(--dither);border-color:var(--bevel-lo)var(--bevel-lo)var(--bevel-hi)var(--bevel-hi);box-shadow:inset 0 1px 0 var(--bevel-hi),inset 0 -2px 0 var(--bevel-lo),0 2px 0 #000;
 }
 header::before,.tab-bar::before{
@@ -602,16 +489,16 @@ width:19px;height:19px;margin-bottom:2px;
 .tab-bar button.active{
 color:#bffff4;background:linear-gradient(180deg,rgba(36,112,105,.82),rgba(8,32,34,.95));box-shadow:inset 0 3px 0 var(--accent),inset 0 -2px 0 #000;
 }
-.section,.card,#transfer-box,#notif-panel,.account-dropdown,#map-panel{
+.section,.card,#notif-panel,.account-dropdown,#map-panel{
 background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 3px 0 rgba(0,0,0,.7);
 }
 .section{
 padding:14px;
 }
-.card,#transfer-box{
+.card{
 position:relative;
 }
-.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
+.card-title,#leaderboard-header h3,#notif-header h3{
 color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:7px 9px;margin:-2px -2px 10px;letter-spacing:.09em;display:flex;align-items:center;gap:6px;
 }
 .row{
@@ -692,9 +579,6 @@ background:var(--panel-gradient)!important;border-width:2px;border-color:var(--b
 .alert-err{
 color:var(--danger);
 }
-#map-canvas{
-background:radial-gradient(circle at 50% 50%,#071219,#010305 75%);
-}
 #map-panel-handle::after{
 width:44px;height:6px;border-radius:3px;background:linear-gradient(180deg,#56646c,#1a2328 68%);border:1px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.16),inset -1px -1px 0 rgba(0,0,0,.58);
 }
@@ -707,16 +591,8 @@ margin-top:18px;border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(
 #screen-login h2{
 display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-bright);text-shadow:0 0 8px rgba(68,208,191,.55),2px 2px 0 #000;
 }
-.tagline::before,.tagline::after{
-content:" ▬ ";color:var(--warn);
-}
 #bell-btn.has-unread::after{
 display:none;
-}
-@keyframes rts-blink{
-50%{
-opacity:.25;
-}
 }
 @keyframes scannerPulse{
 0%{
@@ -750,7 +626,7 @@ font-size:8px;
 }
 }
 @media(prefers-reduced-motion:reduce){
-#map-panel,#myplanets-panel,#leaderboard-panel,#notif-panel,#bell-btn.has-unread::after{
+#map-panel,#leaderboard-panel,#notif-panel,#bell-btn.has-unread::after{
 animation:none;
 }
 *{
@@ -787,15 +663,6 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-widt
 .module-name .rts-icon{
 flex:0 0 auto;width:15px;height:15px;color:var(--text-accent);
 }
-.module-actions{
-display:grid;grid-template-columns:minmax(0,1fr)34px;gap:6px;margin-top:8px;
-}
-.module-empty .module-actions{
-grid-template-columns:1fr;
-}
-.module-actions .btn{
-min-height:28px;padding:3px 6px;
-}
 .module-upgrade{
 justify-content:center;overflow:hidden;
 }
@@ -822,7 +689,7 @@ grid-template-columns:1fr;
 .section{
 margin:8px 10px 0;padding:11px;background:var(--panel-primary),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 3px 0 rgba(0,0,0,.6);
 }
-.card-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
+.card-title,#leaderboard-header h3,#notif-header h3{
 min-height:24px;margin:-1px -1px 9px;padding:5px 7px;background:linear-gradient(180deg,rgba(8,24,29,.82),rgba(3,9,12,.92)),repeating-linear-gradient(90deg,rgba(255,255,255,.025)0 1px,transparent 1px 4px)!important;border-color:rgba(68,208,191,.46)!important;box-shadow:inset 1px 1px 0 rgba(144,255,238,.12),inset -1px -1px 0 rgba(0,0,0,.82)!important;color:#a9efe4 !important;font-size:9px;letter-spacing:.07em;
 }
 .row{
@@ -891,12 +758,6 @@ min-height:18px !important;margin-bottom:3px !important;
 .module-name{
 min-height:24px !important;font-size:11px !important;gap:5px !important;
 }
-.module-actions{
-gap:4px !important;margin-top:6px !important;grid-template-columns:minmax(0,1fr)30px !important;
-}
-.module-actions .btn{
-min-height:25px !important;padding:2px 5px !important;
-}
 .module-bonus{
 min-height:16px !important;padding:1px 5px !important;
 }
@@ -906,9 +767,6 @@ margin:7px 8px 0 !important;padding:9px !important;
 #map-context.section{
 display:grid;gap:0;margin-bottom:8px !important;
 }
-#map-actions.action-grid{
-gap:6px;
-}
 @media(max-width:390px){
 .section{
 margin-left:7px;margin-right:7px;padding:10px;
@@ -917,13 +775,10 @@ margin-left:7px;margin-right:7px;padding:10px;
 grid-template-columns:minmax(0,1fr)auto;column-gap:5px;
 }
 }
-.owner-profile-btn,.leaderboard-player-btn{
+.owner-profile-btn{
 min-height:22px;height:22px;padding:1px 8px;font-size:11px;line-height:1;letter-spacing:.06em;display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.leaderboard-player-btn{
-justify-content:flex-start;font-weight:600;width:auto;
-}
-.row .owner-profile-btn .rts-icon,.leaderboard-player-btn .rts-icon{
+.row .owner-profile-btn .rts-icon{
 width:13px;height:13px;margin-right:3px;
 }
 :root{
@@ -973,9 +828,6 @@ min-height:21px !important;
 }
 .module-name .rts-icon{
 width:13px !important;height:13px !important;opacity:.78;
-}
-#planet-mgmt .btn{
-min-height:34px;
 }
 .rts-icon{
 display:inline-block;flex:0 0 auto;vertical-align:-0.14em;
@@ -1046,9 +898,6 @@ color:rgba(208,234,248,.82);font-size:11px;font-variant-numeric:tabular-nums;whi
 .leaderboard-player{
 min-width:0;
 }
-.leaderboard-player-btn{
-max-width:100%;width:100%;
-}
 .leaderboard-ascension{
 color:rgba(208,234,248,.78);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;
 }
@@ -1069,14 +918,8 @@ width:auto !important;min-width:0 !important;min-height:39px !important;padding:
 .terraform-btn-sign{
 grid-row:1 / 3;display:inline-flex;align-items:center;justify-content:center;width:18px;height:24px;color:var(--text-bright);font-size:15px;
 }
-.terraform-btn-change{
-min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(208,234,248,.92);font-size:10px;font-variant-numeric:tabular-nums;
-}
 .biosphere-health{
 margin-bottom:10px;padding:9px;border:1px solid rgba(68,208,191,.22);background:linear-gradient(180deg,rgba(68,208,191,.055),rgba(0,0,0,.12)),rgba(0,0,0,.18);
-}
-.bio-output-grid{
-display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;
 }
 .bio-climate-control{
 min-width:0;padding:7px;border:1px solid rgba(122,170,187,.22);background:rgba(0,0,0,.16);
@@ -1090,15 +933,6 @@ color:rgba(208,234,248,.94);font-size:11px;font-weight:700;font-variant-numeric:
 }
 .bio-climate-control .terraform-preview-row{
 margin:0;gap:5px;
-}
-.bio-output-grid div{
-min-width:0;padding:6px;border:1px solid rgba(122,170,187,.22);background:rgba(0,0,0,.16);
-}
-.bio-output-grid span,.bio-output-grid strong{
-display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(208,234,248,.94);font-size:11px;font-weight:700;
-}
-.bio-output-grid .bio-output-item{
-display:inline-flex;align-items:center;max-width:100%;gap:5px;
 }
 .bio-output-item span{
 min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -1178,97 +1012,24 @@ color:rgba(168,204,216,.74);font-size:8px;font-weight:700;font-variant-numeric:t
 .bio-add-btn.is-recommended:not(:disabled){
 border-color:rgba(68,208,191,.7)!important;color:rgba(208,255,247,.96)!important;
 }
-
-#ship-repair.repair-action-btn{
-display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:4px !important;width:100%;min-width:0 !important;min-height:30px !important;padding:4px 6px !important;white-space:nowrap;text-align:center;
-}
-#ship-repair.repair-action-btn .rts-icon{
-margin:0 !important;flex:0 0 auto;
-}
-#ship-repair.repair-action-btn .action-cost{
-margin-left:0 !important;
-}
 @media(max-width:390px){
-.bio-output-grid{
-grid-template-columns:1fr;
-}
 .bio-health-steps{
 grid-template-columns:1fr;
 }
 }
-.myplanets-table{
-margin-top:7px;
-}
-.myplanets-head,.myplanets-row{
-display:grid !important;grid-template-columns:minmax(0,1fr)42px 34px 58px;align-items:center;column-gap:8px;
-}
-.myplanets-head span:nth-child(n+2),.myplanets-level,.myplanets-bio,.myplanets-stability{
-text-align:right;
-}
-.myplanets-row{
-min-height:38px;padding:4px 6px;border-bottom:1px solid rgba(68,208,191,.075);
-}
-.myplanets-row:nth-child(odd){
-background:rgba(255,255,255,.018);
-}
-.myplanets-row:last-child{
-border-bottom:none;
-}
-.myplanets-planet{
-min-width:0;display:flex;flex-direction:column;gap:2px;
-}
-.myplanets-planet-btn{
-width:100%;max-width:100%;
-}
-.myplanets-level,.myplanets-bio,.myplanets-stability{
-color:rgba(208,234,248,.80);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;
-}
 @media(max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)36px 28px 48px;column-gap:5px;
 }
-}
-.leaderboard-row,.myplanets-row{
+.leaderboard-row{
 overflow:visible;
 }
-.leaderboard-player,.myplanets-planet{
+.leaderboard-player{
 overflow:hidden;
 }
-.leaderboard-table .leaderboard-player-btn,.myplanets-table .myplanets-planet-btn{
-min-height:23px !important;height:23px !important;max-width:100%;width:100%;padding:2px 6px !important;display:inline-flex;align-items:center;justify-content:flex-start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8.5px !important;line-height:1 !important;letter-spacing:.08em !important;border-radius:0 !important;border-width:1px !important;border-style:solid !important;border-color:rgba(98,128,137,.56)rgba(0,0,0,.84)rgba(0,0,0,.88)rgba(98,128,137,.56)!important;color:rgba(168,204,216,.88)!important;background:linear-gradient(180deg,rgba(47,58,67,.70),rgba(12,17,22,.84))!important;box-shadow:inset 1px 1px 0 rgba(255,255,255,.055),inset -1px -1px 0 rgba(0,0,0,.62),0 1px 0 rgba(0,0,0,.55)!important;text-shadow:1px 1px 0 #000;transform:none;
-}
-.leaderboard-table .leaderboard-player-btn:hover,.myplanets-table .myplanets-planet-btn:hover{
-color:var(--text-accent)!important;border-color:rgba(68,208,191,.62)rgba(0,0,0,.84)rgba(0,0,0,.88)rgba(68,208,191,.62)!important;filter:brightness(1.08);
-}
-.leaderboard-table .leaderboard-player-btn:active,.myplanets-table .myplanets-planet-btn:active{
-transform:translate(1px,1px);box-shadow:inset -1px -1px 0 rgba(255,255,255,.055),inset 1px 1px 0 rgba(0,0,0,.62)!important;
-}
-.leaderboard-table .leaderboard-player-btn.text-self{
-color:var(--player-self)!important;
-}
-.myplanets-table .capital-badge,.myplanets-table .chip{
-vertical-align:1px;
-}
-.leaderboard-table .leaderboard-player-btn,.myplanets-table .myplanets-planet-btn{
-width:auto !important;max-width:100% !important;min-width:0 !important;justify-self:start;
-}
-.leaderboard-player,.myplanets-planet{
+.leaderboard-player{
 display:flex;align-items:flex-start;min-width:0;
-}
-.leaderboard-table .leaderboard-player-btn,.myplanets-table .myplanets-planet-btn{
-flex:0 1 auto;
 }
 .leaderboard-head span:nth-child(2){
 padding-left:6px;
-}
-#lb-table-section{
-padding-top:6px;
-}
-#lb-table-section .leaderboard-search-group{
-margin:10px 0 8px;
-}
-#lb-table-section .leaderboard-table{
-margin-top:0;
 }
 .leaderboard-head span:nth-child(2){
 text-align:left !important;justify-self:start !important;padding-left:6px;
@@ -1276,175 +1037,17 @@ text-align:left !important;justify-self:start !important;padding-left:6px;
 .leaderboard-head span:nth-child(3){
 text-align:right !important;justify-self:end !important;
 }
-#myplanets-table-section{
-padding-top:6px;
-}
-#myplanets-table-section .myplanets-table{
-margin-top:0;
-}
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)22px 42px 34px 58px !important;
-}
-.myplanets-capital{
-display:inline-flex;align-items:center;justify-content:center;min-width:0;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip{
-min-height:15px !important;height:15px !important;padding:0 3px !important;font-size:0 !important;
-}
-.myplanets-capital .rts-icon{
-width:11px;height:11px;margin-right:0 !important;
-}
-.myplanets-head span:nth-child(n+3),.myplanets-level,.myplanets-bio,.myplanets-stability{
-text-align:right;
+@media(max-width:390px){
 }
 @media(max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)18px 36px 28px 48px !important;
-}
-}
-.myplanets-capital-head{
-display:block !important;width:22px;min-width:22px;height:1px;padding:0 !important;margin:0 !important;overflow:hidden;
-}
-.myplanets-head span:nth-child(2),.myplanets-capital{
-text-align:center !important;justify-self:center !important;
-}
-.myplanets-head span:nth-child(3),.myplanets-head span:nth-child(4),.myplanets-head span:nth-child(5){
-text-align:right !important;
-}
-.myplanets-planet{
-display:inline-flex !important;align-items:flex-start;width:fit-content;max-width:100%;
-}
-.myplanets-row{
-grid-template-columns:max-content 18px 42px 34px 58px !important;
-}
-.myplanets-head{
-grid-template-columns:max-content 18px 42px 34px 58px !important;
-}
-.myplanets-capital{
-justify-self:start !important;margin-left:2px;
-}
-.myplanets-capital-head{
-width:18px;min-width:18px;
 }
 @media(max-width:390px){
-.myplanets-row,.myplanets-head{
-grid-template-columns:max-content 16px 36px 28px 48px !important;
-}
-}
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)42px 34px 58px !important;align-items:center;
-}
-.myplanets-head span:nth-child(2),.myplanets-head span:nth-child(3),.myplanets-head span:nth-child(4),.myplanets-level,.myplanets-bio,.myplanets-stability{
-text-align:right !important;
-}
-.myplanets-planet{
-display:flex !important;flex-direction:column !important;align-items:flex-start !important;min-width:0;width:auto !important;max-width:100%;
-}
-.myplanets-capital{
-display:inline-flex !important;align-items:center;justify-content:center;justify-self:start !important;width:18px;min-width:18px;margin-left:0 !important;
-}
-.myplanets-capital:empty{
-visibility:hidden;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip{
-min-height:15px !important;height:15px !important;padding:0 3px !important;font-size:0 !important;
-}
-.myplanets-capital .rts-icon{
-width:11px !important;height:11px !important;margin-right:0 !important;
-}
-.myplanets-capital-head{
-display:none !important;
 }
 @media(max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)36px 28px 48px !important;column-gap:5px;
-}
-.myplanets-capital{
-width:16px;min-width:16px;
-}
-}
-.myplanets-head,.myplanets-row{
-display:grid !important;grid-template-columns:minmax(0,1fr)22px 42px 34px 58px !important;align-items:center !important;column-gap:6px !important;
-}
-.myplanets-head span:nth-child(1){
-text-align:left !important;justify-self:stretch !important;
-}
-.myplanets-head span:nth-child(2),.myplanets-capital{
-text-align:center !important;justify-self:center !important;
-}
-.myplanets-head span:nth-child(3),.myplanets-head span:nth-child(4),.myplanets-head span:nth-child(5),.myplanets-level,.myplanets-bio,.myplanets-stability{
-text-align:right !important;justify-self:stretch !important;
-}
-.myplanets-capital-head{
-display:block !important;position:static !important;width:22px !important;min-width:22px !important;height:1px !important;overflow:hidden !important;padding:0 !important;margin:0 !important;
-}
-.myplanets-planet{
-display:flex !important;flex-direction:column !important;align-items:flex-start !important;min-width:0 !important;width:auto !important;max-width:100% !important;
-}
-.myplanets-capital{
-display:inline-flex !important;align-items:center !important;justify-content:center !important;width:22px !important;min-width:22px !important;margin:0 !important;
-}
-.myplanets-capital:empty{
-visibility:hidden !important;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip{
-min-height:15px !important;height:15px !important;padding:0 3px !important;font-size:0 !important;
-}
-.myplanets-capital .rts-icon{
-width:11px !important;height:11px !important;margin-right:0 !important;
 }
 @media(max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)18px 36px 28px 48px !important;column-gap:5px !important;
-}
-.myplanets-capital-head,.myplanets-capital{
-width:18px !important;min-width:18px !important;
-}
-}
-.myplanets-capital{
-display:flex !important;align-items:center !important;justify-content:center !important;width:22px !important;min-width:22px !important;height:22px !important;min-height:22px !important;line-height:1 !important;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip,.myplanets-capital .chip-warn{
-display:flex !important;align-items:center !important;justify-content:center !important;width:16px !important;height:16px !important;min-width:16px !important;min-height:16px !important;padding:0 !important;margin:0 !important;line-height:1 !important;font-size:0 !important;box-sizing:border-box !important;
-}
-.myplanets-capital .rts-icon{
-display:block !important;width:10px !important;height:10px !important;margin:0 !important;transform:none !important;
 }
 @media(max-width:390px){
-.myplanets-capital{
-width:18px !important;min-width:18px !important;height:20px !important;min-height:20px !important;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip,.myplanets-capital .chip-warn{
-width:15px !important;height:15px !important;min-width:15px !important;min-height:15px !important;
-}
-.myplanets-capital .rts-icon{
-width:10px !important;height:10px !important;
-}
-}
-.myplanets-capital{
-display:flex !important;align-items:center !important;justify-content:center !important;width:22px !important;min-width:22px !important;height:23px !important;min-height:23px !important;padding:0 !important;margin:0 !important;line-height:1 !important;font-size:0 !important;
-}
-.myplanets-capital .myplanets-capital-icon{
-display:block !important;width:12px !important;height:12px !important;margin:0 !important;padding:0 !important;color:var(--warn)!important;flex:0 0 12px !important;transform:none !important;vertical-align:middle !important;
-}
-.myplanets-capital:empty{
-visibility:hidden !important;
-}
-@media(max-width:390px){
-.myplanets-capital{
-width:18px !important;min-width:18px !important;height:23px !important;min-height:23px !important;
-}
-}
-.objective-pulse{
-animation:objectivePulse 1.35s ease-out 1;
-}
-@keyframes objectivePulse{
-0%{
-box-shadow:0 0 0 0 rgba(48,208,96,.75),inset 1px 1px 0 rgba(255,255,255,.08);
-}
-100%{
-box-shadow:0 0 0 12px rgba(48,208,96,0),inset 1px 1px 0 rgba(255,255,255,.08);
-}
 }
 .rename-inline-editor{
 display:inline-flex;align-items:center;gap:4px;max-width:100%;vertical-align:middle;
@@ -1467,18 +1070,6 @@ width:11px !important;height:11px !important;margin:0 !important;display:block;
 .rename-control:active{
 transform:translate(1px,1px);box-shadow:inset -1px -1px 0 rgba(255,255,255,.035),inset 1px 1px 0 rgba(0,0,0,.66);
 }
-#planet-rename-pencil.icon-button,#ship-rename-pencil.icon-button{
-width:24px !important;min-width:24px !important;height:24px !important;min-height:24px !important;padding:0 !important;margin-left:5px !important;display:inline-flex !important;align-items:center !important;justify-content:center !important;vertical-align:middle !important;border-radius:0 !important;border:1px solid !important;border-color:var(--upgrade-btn-border-hi,rgba(98,128,137,.62))var(--upgrade-btn-border-lo,rgba(0,0,0,.86))var(--upgrade-btn-border-lo,rgba(0,0,0,.86))var(--upgrade-btn-border-hi,rgba(98,128,137,.62))!important;background:var(--upgrade-btn-bg,linear-gradient(180deg,#2f3a43,#182029 48%,#070b10 49%,#202a33))!important;box-shadow:var(--upgrade-btn-shadow,inset 1px 1px 0 rgba(255,255,255,.06),inset -1px -1px 0 rgba(0,0,0,.66),0 1px 0 rgba(0,0,0,.62))!important;color:rgba(190,220,229,.88)!important;cursor:pointer;transform:none !important;
-}
-#planet-rename-pencil.icon-button:hover,#ship-rename-pencil.icon-button:hover{
-color:var(--text-accent)!important;background:var(--upgrade-btn-bg-hover,linear-gradient(180deg,#3b4a54,#1e2a34 48%,#091017 49%,#263540))!important;border-color:rgba(68,208,191,.62)var(--upgrade-btn-border-lo,rgba(0,0,0,.86))var(--upgrade-btn-border-lo,rgba(0,0,0,.86))rgba(68,208,191,.62)!important;
-}
-#planet-rename-pencil.icon-button:active,#ship-rename-pencil.icon-button:active{
-transform:translate(1px,1px)!important;box-shadow:var(--upgrade-btn-shadow-active,inset -1px -1px 0 rgba(255,255,255,.035),inset 1px 1px 0 rgba(0,0,0,.66))!important;
-}
-#planet-rename-pencil.icon-button .rts-icon,#ship-rename-pencil.icon-button .rts-icon{
-width:11px !important;height:11px !important;margin:0 !important;display:block !important;
-}
 .planet-stat-label{
 display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;
 }
@@ -1497,43 +1088,8 @@ overflow:visible !important;
 .tab-bar button.active{
 position:relative;z-index:2;margin-top:-2px;min-height:56px;padding-top:2px;border-top:2px solid var(--accent)!important;box-shadow:inset 0 2px 0 rgba(191,255,244,.28),inset 0 -2px 0 #000 !important;
 }
-
-.tab-bar .tab-drawer-btn{
-position:relative;
-}
-.tab-bar .tab-drawer-btn span{
-display:block;
-max-width:100%;
-overflow:hidden;
-text-overflow:ellipsis;
-white-space:nowrap;
-}
-.tab-bar .tab-drawer-btn em{
-position:absolute;
-top:5px;
-right:calc(50% - 22px);
-min-width:16px;
-height:16px;
-padding:0 4px;
-display:inline-flex;
-align-items:center;
-justify-content:center;
-border:1px solid rgba(68,208,191,.42);
-background:rgba(68,208,191,.12);
-color:var(--accent);
-font-style:normal;
-font-size:9px;
-line-height:1;
-box-shadow:inset 1px 1px 0 rgba(255,255,255,.05),inset -1px -1px 0 rgba(0,0,0,.7);
-}
-.tab-bar .tab-drawer-btn[aria-expanded="true"]{
-color:#bffff4;
-background:linear-gradient(180deg,rgba(36,112,105,.62),rgba(8,32,34,.88));
-box-shadow:inset 0 2px 0 rgba(191,255,244,.18),inset 0 -2px 0 #000;
-}
 @media(max-width:420px){
   .tab-bar button{font-size:8px;letter-spacing:.05em;}
-  .tab-bar .tab-drawer-btn em{right:calc(50% - 20px);top:4px;}
 }
 
 header{
@@ -1545,7 +1101,7 @@ z-index:520 !important;
 .account-menu.open .account-dropdown,.account-dropdown{
 z-index:530 !important;
 }
-#myplanets-drawer,#leaderboard-drawer,#notif-drawer{
+#leaderboard-drawer,#notif-drawer{
 z-index:300;
 }
 .planet-title-inline,.ship-title-inline{
@@ -1563,6 +1119,11 @@ flex:0 0 auto;min-height:16px !important;padding:1px 4px !important;font-size:8p
 .planet-capital-inline .rts-icon,.planet-novice-inline .rts-icon{
 width:10px !important;height:10px !important;margin-right:2px !important;
 }
+/* Planet title rows (planet detail + space-map selection panel): the global .row is baseline-aligned,
+   which left the Capital/Novice badge boxes offset from the Level chip box. Vertically centre the row and
+   the badges so the badge boxes line up with the Level chip. */
+.row:has(.planet-title-inline){align-items:center;}
+.planet-title-inline .capital-badge,.planet-title-inline .planet-novice-inline{align-self:center;}
 .hold-over{color:var(--danger) !important;}
 .cost-load{color:var(--accent);font-weight:700;}
 :root{
@@ -1610,10 +1171,10 @@ width:12px;height:12px;margin:0 3px 0 0;flex:0 0 12px;
 .btn-icon .rts-icon,.btn-icon svg{
 margin:0;
 }
-.drawer-header,#myplanets-header,#leaderboard-header,#notif-header{
+.drawer-header,#leaderboard-header,#notif-header{
 display:grid;grid-template-columns:minmax(0,1fr)auto;align-items:center;min-height:52px;line-height:1;margin:0;padding:6px 7px;gap:6px;
 }
-.drawer-header h3,#myplanets-header h3,#leaderboard-header h3,#notif-header h3{
+.drawer-header h3,#leaderboard-header h3,#notif-header h3{
 min-width:0;margin:0;align-self:center;
 }
 .drawer-header-actions{
@@ -1635,7 +1196,7 @@ z-index:520 !important;
 .account-menu.open .account-dropdown,.account-dropdown{
 z-index:530 !important;
 }
-#myplanets-drawer,#leaderboard-drawer,#notif-drawer{
+#leaderboard-drawer,#notif-drawer{
 z-index:300;
 }
 .tab-bar{
@@ -1650,28 +1211,25 @@ width:20px !important;height:20px !important;flex-basis:20px !important;margin-r
 .topbar-brand{
 margin-right:auto;min-width:0;display:inline-flex;align-items:center;gap:6px;height:28px;color:var(--text-accent);font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;text-shadow:1px 1px 0 #000;overflow:hidden;
 }
-.topbar-brand-ball{
-width:16px !important;height:16px !important;flex:0 0 16px !important;border-color:rgba(0,0,0,.78);box-shadow:inset 1px 1px 0 rgba(255,255,255,.34),inset -1px -1px 0 rgba(0,0,0,.5),1px 1px 0 #000;
-}
 body{
 font-family:var(--font-mono);font-size:12px;line-height:1.42;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
+.card-title,.secondary-title,#leaderboard-header h3,#notif-header h3{
 font-size:10px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.14em !important;text-transform:uppercase;
 }
 .entity-name{
 font-size:17px !important;font-weight:700 !important;line-height:1.15 !important;letter-spacing:.02em;
 }
-.label,.form-group label,.row .label,.bio-health-top span,.bio-output-grid span{
+.label,.form-group label,.row .label,.bio-health-top span{
 font-size:8px !important;font-weight:700 !important;line-height:1.1 !important;letter-spacing:.11em !important;text-transform:uppercase;
 }
-.value,.row .value,.bio-health-count,.bio-output-grid strong,#planet-atmo-val,#planet-temp-val{
+.value,.row .value,.bio-health-count,#planet-atmo-val,#planet-temp-val{
 font-size:11px !important;font-weight:700 !important;line-height:1.15 !important;font-variant-numeric:tabular-nums;
 }
-.btn,button,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.back-to-btn,.owner-profile-btn,.leaderboard-player-btn,.myplanets-planet-btn,.transfer-actions .btn,.rename-control,.icon-button{
+.btn,button,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.owner-profile-btn,.rename-control,.icon-button{
 font-weight:700;letter-spacing:.06em;
 }
-.btn,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.back-to-btn,.owner-profile-btn,.leaderboard-player-btn,.myplanets-planet-btn,.transfer-actions .btn{
+.btn,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.owner-profile-btn{
 font-size:9px !important;line-height:1 !important;text-transform:uppercase;
 }
 .text-muted,.empty-muted{
@@ -1680,7 +1238,7 @@ font-size:10px;line-height:1.35;
 .chip,.capital-badge,.planet-capital-inline{
 font-size:8px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.08em !important;text-transform:uppercase;
 }
-input,select,.form-group input,.form-group select,.rename-input,#transfer-qty,.topbar-brand{
+input,select,.form-group input,.form-group select,.rename-input,.topbar-brand{
 font-size:11px !important;font-weight:700 !important;letter-spacing:.12em !important;
 }
 @media(max-width:360px){
@@ -1690,15 +1248,12 @@ font-size:11px;
 .entity-name{
 font-size:16px !important;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
+.card-title,.secondary-title,#leaderboard-header h3,#notif-header h3{
 font-size:9px !important;
 }
 }
 .topbar-brand{
 height:32px;gap:8px;color:var(--text-bright);font-size:13px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;text-shadow:0 0 8px rgba(68,208,191,.55),2px 2px 0 #000;
-}
-.topbar-brand-ball{
-width:20px !important;height:20px !important;flex:0 0 20px !important;margin-right:0 !important;border-color:rgba(0,0,0,.78);box-shadow:inset 1px 1px 0 rgba(255,255,255,.34),inset -1px -1px 0 rgba(0,0,0,.5),1px 1px 0 #000;
 }
 .topbar-brand-text{
 line-height:1 !important;
@@ -1707,21 +1262,18 @@ line-height:1 !important;
 .topbar-brand{
 font-size:11px;letter-spacing:.13em;gap:6px;
 }
-.topbar-brand-ball{
-width:17px !important;height:17px !important;flex-basis:17px !important;
-}
 #topbar-ship-status .rts-icon{
 width:12px;height:12px;
 }
 }
-.btn .action-cost,button .action-cost,.module-upgrade .action-cost,#claim-btn .action-cost,#ship-repair .action-cost,#ship-upgrade .action-cost{
+.btn .action-cost,button .action-cost,.module-upgrade .action-cost,#claim-btn .action-cost,#ship-upgrade .action-cost{
 display:inline-flex !important;align-items:center !important;justify-content:center;gap:2px;margin-left:4px !important;font-size:9px !important;line-height:1 !important;vertical-align:baseline !important;transform:translateY(0)!important;position:relative;top:0 !important;
 }
 .btn .action-cost .ball-swatch,button .action-cost .ball-swatch,.btn .action-cost .cost-ball,button .action-cost .cost-ball{
 display:inline-block !important;width:10px !important;height:10px !important;flex:0 0 10px !important;margin-left:1px !important;vertical-align:middle !important;transform:translateY(0)!important;position:relative;top:0 !important;
 }
 .planet-viewer{
-border:3px solid transparent !important;background:linear-gradient(#000,#000)padding-box,conic-gradient(var(--accent)0 var(--planet-completion-angle,0deg),rgba(68,208,191,.16)0 1turn)border-box !important;box-shadow:inset 0 0 30px #000,0 0 18px rgba(68,208,191,.16),0 0 0 6px #101820 !important;
+border:4px solid transparent !important;background:conic-gradient(var(--accent)0 var(--planet-completion-angle,0deg),rgba(68,208,191,.16)0 1turn)border-box !important;box-shadow:0 0 0 6px #101820 !important;-webkit-mask:linear-gradient(#fff 0 0)padding-box,linear-gradient(#fff 0 0)!important;-webkit-mask-composite:xor !important;mask:linear-gradient(#fff 0 0)padding-box,linear-gradient(#fff 0 0)!important;mask-composite:exclude !important;
 }
 .vitals-steps{
 display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px;
@@ -1762,19 +1314,16 @@ border-color:rgba(224,64,64,.46);color:rgba(255,190,184,.92);background:rgba(48,
 .chip-overvolt{
 border-color:rgba(255,176,32,.6);color:rgba(255,224,160,.95);background:rgba(64,42,8,.5);
 }
-.module-btns{
-display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;
-}
 .module-overvolt{
 letter-spacing:0 !important;color:rgba(255,224,160,.92);
 }
 .module-overvolt.is-on{
 border-color:rgba(255,176,32,.75);color:#160f04;background:linear-gradient(180deg,#ffd06e,#e0a017);box-shadow:0 0 6px rgba(255,176,32,.5);
 }
-#ship-upgrade .action-cost,#ship-repair .action-cost,.module-upgrade .action-cost{
+#ship-upgrade .action-cost,.module-upgrade .action-cost{
 display:inline-flex !important;align-items:center !important;gap:2px !important;margin-left:4px !important;line-height:1 !important;vertical-align:baseline !important;transform:translateY(0)!important;top:0 !important;
 }
-#ship-modules .module-card,#ship-hold-items .inventory-table{
+#ship-modules .module-card{
 border-color:rgba(68,208,191,.18)!important;background:rgba(2,7,10,.34)!important;
 }
 #sound-menu-btn.sound-off,#music-menu-btn.music-off{
@@ -1798,13 +1347,13 @@ border-color:rgba(68,208,191,.85);box-shadow:inset 0 0 0 1px rgba(255,255,255,.0
 .map-recenter-btn .rts-icon{
 width:22px;height:22px;
 }
-.map-tool-btn,.map-sensor-toggle{
+.map-sensor-toggle{
 display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:7px 10px;border:1px solid rgba(68,208,191,.45);border-radius:0;color:var(--text-bright);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);font-family:var(--font-mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;
 }
-.map-tool-btn:hover,.map-sensor-toggle:hover,.map-sensor-toggle[aria-expanded="true"]{
+.map-sensor-toggle:hover,.map-sensor-toggle[aria-expanded="true"]{
 border-color:rgba(68,208,191,.85);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 0 22px rgba(68,208,191,.20);color:var(--text-accent);
 }
-.map-tool-label,.map-sensor-label{
+.map-sensor-label{
 display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
 }
 .map-sensor-count{
@@ -1820,15 +1369,6 @@ position:absolute;top:calc(env(safe-area-inset-top, 0px) + 54px);right:12px;z-in
 .map-myplanets-panel.is-hidden{
 display:none !important;
 }
-.map-myplanets-search-group{
-margin:8px 0;
-}
-.map-myplanets-list{
-display:grid;gap:6px;
-}
-.map-territory-toggle[aria-expanded="true"]{
-border-color:rgba(68,208,191,.85);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 0 22px rgba(68,208,191,.20);color:var(--text-accent);
-}
 .map-sensor-panel.is-hidden{
 display:none !important;
 }
@@ -1839,7 +1379,7 @@ display:grid;gap:6px;
 .map-tools{
 top:calc(env(safe-area-inset-top, 0px) + 8px);right:8px;gap:6px;left:8px;justify-content:flex-end;
 }
-.map-tool-btn,.map-sensor-toggle{
+.map-sensor-toggle{
 padding:6px 8px;
 }
 #map-sensor-toggle,#map-myplanets-toggle{
@@ -1920,26 +1460,25 @@ transform:translate(1px,1px);border-color:var(--bevel-lo)var(--bevel-hi)var(--be
 grid-template-columns:minmax(0,1fr);gap:0;
 }
 }
-
-#transfer-modal,#dm-modal,#ship-hold-modal,#planet-hold-modal,.rts-modal{
+#dm-modal,.rts-modal{
 display:none;position:fixed;inset:0;z-index:var(--z-modal);align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 36%,rgba(68,208,191,.10),transparent 38%),var(--scrim-modal);backdrop-filter:none;
 }
-#transfer-modal.open,#dm-modal.open,#ship-hold-modal.open,#planet-hold-modal.open,.rts-modal.open{
+#dm-modal.open,.rts-modal.open{
 display:flex;
 }
-#transfer-box,#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+#dm-box,.rts-modal-box{
 width:min(430px,calc(var(--app-vw) * .94));max-height:calc(var(--app-vh) - 28px);display:flex;flex-direction:column;padding:14px;gap:8px;background:var(--panel-gradient),var(--dither);border:2px solid;border-color:var(--bevel-hi)var(--bevel-lo)var(--bevel-lo)var(--bevel-hi);border-radius:0;box-shadow:inset 2px 2px 0 rgba(255,255,255,.07),inset -3px -3px 0 rgba(0,0,0,.72),0 4px 0 rgba(0,0,0,.75);
 }
-#transfer-box::before,#transfer-box::after,#dm-box::before,#dm-box::after,#ship-hold-box::before,#ship-hold-box::after,#planet-hold-box::before,#planet-hold-box::after,.rts-modal-box::before,.rts-modal-box::after{
+#dm-box::before,#dm-box::after,.rts-modal-box::before,.rts-modal-box::after{
 content:none;display:none;
 }
 .rts-modal-header{
 display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;min-height:28px;margin:-2px -2px 2px;gap:6px;
 }
-#transfer-title,#dm-title,#ship-hold-title,#planet-hold-title,#attack-preview-title,#combat-result-title,.rts-modal-title{
+#dm-title,.rts-modal-title{
 display:flex;align-items:center;min-width:0;min-height:26px;color:var(--text-accent);background:var(--screen-gradient),repeating-linear-gradient(90deg,rgba(255,255,255,.035)0 1px,transparent 1px 3px);border:1px solid var(--accent-dim);box-shadow:inset 1px 1px 0 rgba(144,255,238,.18),inset -1px -1px 0 #000;padding:0 7px;margin:-2px -2px 2px;font-size:8px;line-height:1;letter-spacing:.08em;text-shadow:1px 1px 0 #000;
 }
-.rts-modal-header #transfer-title,.rts-modal-header #dm-title,.rts-modal-header #ship-hold-title,.rts-modal-header #planet-hold-title,.rts-modal-header #attack-preview-title,.rts-modal-header #combat-result-title,.rts-modal-header .rts-modal-title{
+.rts-modal-header #dm-title,.rts-modal-header .rts-modal-title{
 height:24px;min-height:24px;margin:0;padding:0 8px;font-size:9px;line-height:1;letter-spacing:.1em;
 }
 .rts-modal-title-text{
@@ -1948,22 +1487,19 @@ display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:now
 .rts-modal-header .rts-modal-title-text{
 display:flex;align-items:center;height:100%;line-height:1;
 }
-#planet-hold-title{
-letter-spacing:.1em;
-}
 #dm-recipient-name{
 color:var(--text-bright);
 }
-#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+#dm-history,.rts-modal-body{
 flex:1 1 auto;min-height:180px;max-height:320px;overflow:auto;padding:8px;background:linear-gradient(180deg,rgba(6,26,29,.88),rgba(3,12,15,.96)),repeating-linear-gradient(0deg,rgba(101,228,210,.045)0 1px,transparent 1px 4px),var(--dither);border:2px solid;border-color:var(--bevel-lo)var(--bevel-hi)var(--bevel-hi)var(--bevel-lo);box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 rgba(116,208,194,.14);scrollbar-color:var(--accent-dim)#05090b;
 }
 #dm-history{
 display:flex;flex-direction:column;gap:7px;
 }
-#dm-compose,#ship-hold-compose,#planet-hold-compose,.rts-modal-compose{
+#dm-compose,.rts-modal-compose{
 display:flex;gap:7px;align-items:stretch;
 }
-#ship-hold-capacity,#planet-hold-total,.rts-modal-status{
+.rts-modal-status{
 flex:1;min-width:0;min-height:44px;display:flex;align-items:center;padding:0 10px;background:linear-gradient(180deg,rgba(14,22,30,.70),rgba(5,9,13,.88)),var(--dither);border:1px solid rgba(122,170,187,.24);box-shadow:inset 1px 1px 0 rgba(255,255,255,.06),inset -1px -1px 0 rgba(0,0,0,.58);color:var(--text-bright);font-size:11px;line-height:1.25;letter-spacing:0;text-transform:none;text-shadow:1px 1px 0 #000;
 }
 .dm-close-control,.ship-hold-close-control,.planet-hold-close-control,.rts-modal-close{
@@ -1999,37 +1535,23 @@ text-transform:none;letter-spacing:.02em;
 .dm-send-control{
 min-height:44px;font-size:9px !important;line-height:1;
 }
-#ship-hold-items .inventory-table,#planet-hold-items .inventory-table{
-margin-top:0;border:0 !important;background:transparent !important;box-shadow:none !important;
-}
-#ship-hold-items .inventory-head,#planet-hold-items .inventory-head{
-background:rgba(8,24,29,.44)!important;border-bottom-color:rgba(116,208,194,.18)!important;
-}
-#ship-hold-items .item-row,#planet-hold-items .item-row{
-border-bottom-color:rgba(116,208,194,.14)!important;
-}
-#ship-hold-items .item-row:nth-child(odd),#planet-hold-items .item-row:nth-child(odd){
-background:rgba(255,255,255,.012)!important;
-}
 .planet-hold-card{
 grid-column:1 / -1;
 }
-@media(max-width:640px){
-#transfer-modal,#dm-modal,#ship-hold-modal,#planet-hold-modal,.rts-modal{
+@media(max-width:640px){#dm-modal,.rts-modal{
 padding:8px;
 }
-#transfer-box,#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+#dm-box,.rts-modal-box{
 width:min(430px,calc(var(--app-vw) - 16px));max-height:calc(var(--app-vh) - 16px);
 }
-#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+#dm-history,.rts-modal-body{
 min-height:clamp(220px,calc(var(--app-vh) * .48),320px);max-height:min(calc(var(--app-vh) * .58),420px);
 }
 }
-@media(max-width:360px){
-#transfer-box,#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+@media(max-width:360px){#dm-box,.rts-modal-box{
 padding:12px;
 }
-#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+#dm-history,.rts-modal-body{
 min-height:clamp(210px,calc(var(--app-vh) * .46),300px);max-height:min(calc(var(--app-vh) * .58),380px);
 }
 .dm-send-control{
@@ -2047,9 +1569,6 @@ width:12px;height:12px;margin:0;
 }
 .terraform-preview-btn{
 grid-template-columns:auto 1fr !important;
-}
-.terraform-btn-change{
-text-align:center;white-space:nowrap;
 }
 .module-title{
 display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;
@@ -2110,9 +1629,6 @@ min-height:30px !important;grid-template-columns:auto minmax(0,1fr)!important;gr
 .terraform-btn-sign{
 grid-row:auto !important;width:16px !important;height:auto !important;align-self:center !important;line-height:1 !important;
 }
-.terraform-btn-change{
-align-self:center !important;line-height:1 !important;text-align:center;
-}
 @media(max-width:360px){
 .biosphere-card-grid{
 grid-template-columns:1fr !important;
@@ -2145,15 +1661,12 @@ width:10px;height:10px;margin:0;flex:0 0 10px;
 #planet-biosphere-section .planet-biosphere-block,#planet-biosphere-section .biosphere-health,#ship-modules .module-grid{
 background:transparent;border:0;box-shadow:none;
 }
-#lb-table-section .leaderboard-table,#myplanets-table-section .myplanets-table{
-background:rgba(2,7,10,.34);border-color:rgba(68,208,191,.18);box-shadow:none;
-}
-.section>.card-title,.section>.card-title.secondary-title,.card-title.secondary-title{
+.section>.card-title,.section>.card-title.secondary-title,.card-title.secondary-title,.rts-modal-header .rts-modal-title,.rts-modal-header #dm-title{
 min-height:24px !important;margin:-1px -1px 9px !important;padding:5px 7px !important;display:flex !important;align-items:center !important;gap:6px !important;background:linear-gradient(180deg,rgba(8,24,29,.92),rgba(3,9,12,.98)),repeating-linear-gradient(90deg,rgba(255,255,255,.04)0 1px,transparent 1px 4px)!important;border:1px solid var(--accent)!important;box-shadow:inset 1px 1px 0 rgba(144,255,238,.16),inset -1px -1px 0 rgba(0,0,0,.86),0 0 8px rgba(68,208,191,.08)!important;color:#e5fffb !important;font-size:10px !important;font-weight:700 !important;line-height:1 !important;letter-spacing:.14em !important;text-transform:uppercase !important;text-shadow:1px 1px 0 #000,0 0 8px rgba(68,208,191,.22)!important;border-bottom-width:1px !important;
 }
-#myplanets-table-section .myplanets-search-group{
-margin:8px 0 10px;
-}
+/* Modal title is a grid cell next to the close button: drop the section title's bottom margin so it sits
+   flush in the header row (the rest of the plate look is shared with the Biology/section header above). */
+.rts-modal-header .rts-modal-title,.rts-modal-header #dm-title{margin:0 !important;}
 
 @media(max-width:420px){
 .map-target-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
@@ -2551,12 +2064,6 @@ color:rgba(255,211,106,.62);
   }
 }
 
-/* Hide removed module upgrade/equip actions cleanly. */
-.module-actions-unequip-only{
-  grid-template-columns:34px;
-  justify-content:end;
-}
-
 /* Terraform +/- buttons: match ship action button cost layout */
 .terraform-preview-row .terraform-preview-btn{
   display:inline-flex !important;
@@ -2595,7 +2102,6 @@ color:rgba(255,211,106,.62);
   flex:0 0 10px !important;
   margin:0 !important;
 }
-
 
 /* Compact installed module cards after removing Upgrade/Equip actions. */
 #ship-modules .card-title{
@@ -2651,19 +2157,9 @@ color:rgba(255,211,106,.62);
   height:20px !important;
   padding:0 !important;
 }
-#ship-modules .module-name .module-btns{
-  flex:0 0 auto !important;
-  display:inline-flex !important;
-  align-items:center !important;
-  gap:4px !important;
-  min-width:auto !important;
-}
 #ship-modules .module-card-compact .module-unequip .rts-icon{
   width:9px !important;
   height:9px !important;
-}
-#ship-modules .module-card-compact .module-actions{
-  display:none !important;
 }
 #ship-modules .module-empty .module-name{
   min-height:16px !important;
@@ -2741,8 +2237,7 @@ color:rgba(255,211,106,.62);
   grid-template-columns:1fr;
   gap:8px;
 }
-.forge-module-grid .form-group,
-.forge-item-name-group{
+.forge-module-grid .form-group{
   margin-bottom:0;
 }
 
@@ -2859,7 +2354,6 @@ color:rgba(255,211,106,.62);
 .forge-slot-choice.is-active .forge-slot-choice-hint{
   color:var(--text-accent);
 }
-
 
 .forge-ball-list{
   display:flex;
@@ -3055,9 +2549,6 @@ color:rgba(255,211,106,.62);
 .forge-primary-action{
   margin-top:2px;
 }
-.forge-item-card{
-  gap:10px;
-}
 @media (max-width:420px){
   .forge-ball-row{
     grid-template-columns:1fr;
@@ -3073,23 +2564,9 @@ color:rgba(255,211,106,.62);
     justify-content:center;
   }
 }
-.chip-exceptional{
-  background:linear-gradient(135deg,#b7791f,#d4a017);
-  color:#fff;
-  font-size:9px !important;
-  font-weight:700;
-  padding:1px 5px !important;
-  letter-spacing:.5px;
-  border:1px solid #92610a;
-}
 input.input-error{
   border-color:var(--accent-err, #e53e3e) !important;
   color:var(--accent-err, #e53e3e);
-}
-.form-hint{
-  font-size:12px;
-  color:var(--text-muted);
-  margin:0 0 10px;
 }
 .planet-header-ball-value{
 display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -3103,7 +2580,10 @@ min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 
 /* Planet synesthesia: tactile-looking feedback for level and stability gains. */
 #planet-command{
-position:relative;
+/* Keep the lit .section frame (beveled border + inset glow) for a look uniform with #ship-command, but
+   transparent FILL only: the planet globe renders on the WebGL stage behind the UI, so an opaque panel
+   surface here would hide it. The frame reads as "illuminated"; the interior stays see-through. */
+position:relative;background:transparent;
 }
 .planet-sensory-rise{
 animation:planet-sensory-rise .9s cubic-bezier(.16,1,.3,1);
@@ -3192,15 +2672,6 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   text-transform:none;
   color:var(--text-bright);
 }
-.profile-alert-slot{
-  margin:0 0 9px;
-}
-.profile-alert-slot:empty{
-  display:none;
-}
-.profile-alert-slot .alert{
-  margin:0;
-}
 .profile-form-group{
   margin-bottom:9px;
 }
@@ -3209,78 +2680,6 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
 }
 .profile-form-group input{
   min-height:36px !important;
-}
-.profile-debug-row{
-  margin-top:10px;
-  min-height:36px;
-  display:grid;
-  grid-template-columns:minmax(0,1fr) 44px;
-  gap:10px;
-  align-items:center;
-  padding:5px 6px;
-  border:1px solid rgba(214,154,45,.28);
-  background:linear-gradient(90deg,rgba(5,10,13,.55),rgba(58,45,21,.18));
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
-  cursor:pointer;
-  user-select:none;
-}
-.profile-debug-copy{
-  min-width:0;
-  display:grid;
-  gap:2px;
-}
-.profile-switch{
-  position:relative;
-  width:44px;
-  height:24px;
-  display:block;
-}
-.profile-switch input{
-  position:absolute !important;
-  inset:0 !important;
-  width:100% !important;
-  height:100% !important;
-  min-width:0 !important;
-  min-height:0 !important;
-  margin:0 !important;
-  padding:0 !important;
-  border:0 !important;
-  opacity:0;
-  appearance:none;
-  -webkit-appearance:none;
-  box-shadow:none !important;
-  background:transparent !important;
-  cursor:pointer;
-  z-index:2;
-}
-.profile-switch-track{
-  position:absolute;
-  inset:0;
-  display:block;
-  border:1px solid var(--bevel-mid);
-  border-radius:0;
-  background:var(--panel-screen),var(--dither);
-  box-shadow:inset 1px 1px 0 #000,inset -1px -1px 0 rgba(116,208,194,.08),1px 1px 0 rgba(0,0,0,.65);
-}
-.profile-switch-track::after{
-  content:"";
-  position:absolute;
-  top:4px;
-  left:4px;
-  width:14px;
-  height:14px;
-  background:linear-gradient(180deg,#9ea78f,#4d5a60 52%,#111820 53%);
-  border:1px solid #000;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.16),1px 1px 0 #000;
-  transition:transform .12s ease,background .12s ease;
-}
-.profile-switch input:checked + .profile-switch-track{
-  border-color:var(--warn);
-  background:linear-gradient(180deg,rgba(58,45,21,.82),rgba(16,11,4,.92));
-}
-.profile-switch input:checked + .profile-switch-track::after{
-  transform:translateX(20px);
-  background:linear-gradient(180deg,#ffd37c,#d69a2d 52%,#6f4312 53%);
 }
 .profile-actions-inline{
   margin-top:0;
@@ -3312,7 +2711,6 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
     letter-spacing:.04em;
   }
 }
-
 
 /* Flat drawer header controls, aligned with top-bar actions */
 #notif-header #notif-mark-read,
@@ -3356,79 +2754,8 @@ color:rgba(187,255,205,.96);border-color:rgba(48,208,96,.62);background:linear-g
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)!important;
 }
 
-/* My Planets names: text-link treatment aligned with leaderboard usernames */
-.myplanets-table .myplanets-planet-name{
-appearance:none !important;-webkit-appearance:none !important;min-width:0 !important;max-width:100% !important;width:auto !important;padding:1px 0 !important;margin:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;color:rgba(208,234,248,.92)!important;display:inline-block !important;overflow:hidden !important;text-overflow:ellipsis !important;white-space:nowrap !important;font:inherit !important;font-size:11px !important;font-weight:700 !important;line-height:1.2 !important;letter-spacing:.035em !important;text-align:left !important;text-transform:none !important;text-shadow:1px 1px 0 #000;cursor:pointer;transform:none !important;
-}
-.myplanets-table .myplanets-planet-name::after{
-content:'›';margin-left:5px;color:rgba(68,208,191,.55);font-size:12px;vertical-align:-0.02em;
-}
-.myplanets-table .myplanets-planet-name:hover,.myplanets-table .myplanets-planet-name:focus-visible{
-color:var(--text-accent)!important;outline:none !important;text-decoration:none !important;
-}
-.myplanets-table .myplanets-planet-name:focus-visible{
-box-shadow:0 1px 0 rgba(68,208,191,.75)!important;
-}
-.myplanets-table .myplanets-planet-name:active{
-transform:none !important;filter:brightness(1.12);
-}
-
-/* My Planets table density: align row height with leaderboard rows */
-.myplanets-table .myplanets-row{
-  min-height:32px !important;
-  padding:4px 6px !important;
-}
-.myplanets-table .myplanets-head{
-  min-height:24px !important;
-  padding:3px 6px !important;
-}
-.myplanets-table .myplanets-planet{
-  min-height:0 !important;
-  justify-content:center !important;
-}
-.myplanets-table .myplanets-planet-name{
-  min-height:0 !important;
-  height:auto !important;
-  padding:0 !important;
-  line-height:1.2 !important;
-}
-.myplanets-table .myplanets-capital{
-  height:18px !important;
-  min-height:18px !important;
-}
-.myplanets-table .myplanets-level,
-.myplanets-table .myplanets-bio,
-.myplanets-table .myplanets-stability{
-  line-height:1.2 !important;
-}
-
-/* Move-ship-here action lives inside the flexible planet cell, so the row grid is untouched */
-.myplanets-table .myplanets-planet-line{
+/* Move-ship-here action lives inside the flexible planet cell{
   display:flex;align-items:center;gap:6px;min-width:0;width:100%;
-}
-.myplanets-table .myplanets-planet-line .myplanets-planet-name{
-  flex:0 1 auto;min-width:0;
-}
-.myplanets-table .myplanets-move-btn{
-  flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;
-  width:24px;height:23px;min-height:23px;padding:0 !important;cursor:pointer;transform:none;
-  border-radius:0;border:1px solid;
-  border-color:rgba(98,128,137,.56)rgba(0,0,0,.84)rgba(0,0,0,.88)rgba(98,128,137,.56);
-  color:rgba(168,204,216,.88);
-  background:linear-gradient(180deg,rgba(47,58,67,.70),rgba(12,17,22,.84));
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.055),inset -1px -1px 0 rgba(0,0,0,.62),0 1px 0 rgba(0,0,0,.55);
-}
-.myplanets-table .myplanets-move-btn:hover{
-  color:var(--text-accent);
-  border-color:rgba(68,208,191,.62)rgba(0,0,0,.84)rgba(0,0,0,.88)rgba(68,208,191,.62);
-  filter:brightness(1.08);
-}
-.myplanets-table .myplanets-move-btn:active{
-  transform:translate(1px,1px);
-  box-shadow:inset -1px -1px 0 rgba(255,255,255,.055),inset 1px 1px 0 rgba(0,0,0,.62);
-}
-.myplanets-table .myplanets-move-btn .rts-icon{
-  vertical-align:0;
 }
 
 /* The game is mobile-only. Desktop hosts get a full-screen block instead. */
@@ -3485,63 +2812,26 @@ grid-template-columns:38px minmax(0,1fr)62px;column-gap:5px;
 }
 }
 @container app (max-width:390px){
-.bio-output-grid{
-grid-template-columns:1fr;
-}
 .bio-health-steps{
 grid-template-columns:1fr;
 }
 }
 @container app (max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)36px 28px 48px;column-gap:5px;
-}
 }
 @container app (max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)18px 36px 28px 48px !important;
-}
 }
 @container app (max-width:390px){
-.myplanets-row,.myplanets-head{
-grid-template-columns:max-content 16px 36px 28px 48px !important;
-}
 }
 @container app (max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)36px 28px 48px !important;column-gap:5px;
-}
-.myplanets-capital{
-width:16px;min-width:16px;
-}
 }
 @container app (max-width:390px){
-.myplanets-head,.myplanets-row{
-grid-template-columns:minmax(0,1fr)18px 36px 28px 48px !important;column-gap:5px !important;
-}
-.myplanets-capital-head,.myplanets-capital{
-width:18px !important;min-width:18px !important;
-}
 }
 @container app (max-width:390px){
-.myplanets-capital{
-width:18px !important;min-width:18px !important;height:20px !important;min-height:20px !important;
-}
-.myplanets-capital .capital-badge,.myplanets-capital .chip,.myplanets-capital .chip-warn{
-width:15px !important;height:15px !important;min-width:15px !important;min-height:15px !important;
-}
-.myplanets-capital .rts-icon{
-width:10px !important;height:10px !important;
-}
 }
 @container app (max-width:390px){
-.myplanets-capital{
-width:18px !important;min-width:18px !important;height:23px !important;min-height:23px !important;
-}
 }
 @container app (max-width:420px){
 .tab-bar button{font-size:8px;letter-spacing:.05em;}
-  .tab-bar .tab-drawer-btn em{right:calc(50% - 20px);top:4px;}
 }
 @container app (max-width:360px){
 body{
@@ -3550,16 +2840,13 @@ font-size:11px;
 .entity-name{
 font-size:16px !important;
 }
-.card-title,.secondary-title,#transfer-title-title,#leaderboard-header h3,#notif-header h3{
+.card-title,.secondary-title,#leaderboard-header h3,#notif-header h3{
 font-size:9px !important;
 }
 }
 @container app (max-width:360px){
 .topbar-brand{
 font-size:11px;letter-spacing:.13em;gap:6px;
-}
-.topbar-brand-ball{
-width:17px !important;height:17px !important;flex-basis:17px !important;
 }
 #topbar-ship-status .rts-icon{
 width:12px;height:12px;
@@ -3575,7 +2862,7 @@ margin-right:2px;
 .map-tools{
 top:calc(env(safe-area-inset-top, 0px) + 8px);right:8px;gap:6px;left:8px;justify-content:flex-end;
 }
-.map-tool-btn,.map-sensor-toggle{
+.map-sensor-toggle{
 padding:6px 8px;
 }
 #map-sensor-toggle,#map-myplanets-toggle{
@@ -3598,22 +2885,20 @@ padding:0 10px 10px;
 grid-template-columns:minmax(0,1fr);gap:0;
 }
 }
-@container app (max-width:640px){
-#transfer-modal,#dm-modal,#ship-hold-modal,#planet-hold-modal,.rts-modal{
+@container app (max-width:640px){#dm-modal,.rts-modal{
 padding:8px;
 }
-#transfer-box,#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+#dm-box,.rts-modal-box{
 width:min(430px,calc(var(--app-vw) - 16px));max-height:calc(var(--app-vh) - 16px);
 }
-#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+#dm-history,.rts-modal-body{
 min-height:clamp(220px,calc(var(--app-vh) * .48),320px);max-height:min(calc(var(--app-vh) * .58),420px);
 }
 }
-@container app (max-width:360px){
-#transfer-box,#dm-box,#ship-hold-box,#planet-hold-box,.rts-modal-box{
+@container app (max-width:360px){#dm-box,.rts-modal-box{
 padding:12px;
 }
-#dm-history,#ship-hold-items,#planet-hold-items,.rts-modal-body{
+#dm-history,.rts-modal-body{
 min-height:clamp(210px,calc(var(--app-vh) * .46),300px);max-height:min(calc(var(--app-vh) * .58),380px);
 }
 .dm-send-control{
@@ -3690,7 +2975,7 @@ font-family:var(--font-ui) !important;font-variant-numeric:tabular-nums;
 .btn,button,.title,.tab-bar button,.account-dropdown button,.card-title,.secondary-title,.chip,.label,.form-group label{
 letter-spacing:.055em !important;
 }
-.card-sub,.empty-muted,.text-muted,.alert,.dm-message-text,.profile-meta{
+.card-sub,.empty-muted,.text-muted,.alert{
 letter-spacing:.01em;
 }
 
@@ -3742,96 +3027,12 @@ max-width:118px;
 }
 }
 
-/* Scripted onboarding focus: dim available controls and light up the next action. */
-body.onboarding-focus-active button:not(.onboarding-focus-target),
-body.onboarding-focus-active .inventory-item-row.item-row-actionable:not(.onboarding-focus-target){
-opacity:.30 !important;filter:grayscale(.85) brightness(.58) !important;
-}
-body.onboarding-focus-active .onboarding-focus-context button:not(.onboarding-focus-target){
-opacity:.58 !important;filter:grayscale(.35) brightness(.78) !important;
-}
-body.onboarding-focus-active #top-bar button,
-body.onboarding-focus-active #tab-bar button,
-body.onboarding-focus-active #notif-drawer button,
-body.onboarding-focus-active #planet-hold-modal button,
-body.onboarding-focus-active #ship-hold-modal button,
-body.onboarding-focus-active #transfer-modal button,
-body.onboarding-focus-active #onboarding-climate-modal button,
-body.onboarding-focus-active #onboarding-bio-modal button,
-body.onboarding-focus-active #onboarding-harvest-modal button,
-body.onboarding-focus-active #onboarding-claim-modal button,
-body.onboarding-focus-active #onboarding-complete-modal button,
-body.onboarding-focus-active .profile-screen button{
-opacity:1 !important;filter:none !important;
-}
-body.onboarding-focus-active .onboarding-focus-target{
-position:relative;z-index:25;overflow:visible;opacity:1 !important;filter:none !important;outline:0 !important;animation:onboarding-focus-pulse 2.35s ease-in-out infinite;
-}
-body.onboarding-focus-active .onboarding-focus-target button,
-body.onboarding-focus-active .onboarding-focus-target .inventory-item-row.item-row-actionable{
-opacity:1 !important;filter:none !important;pointer-events:auto !important;
-}
-body.onboarding-focus-active .inventory-item-row.item-row-actionable.onboarding-focus-context{
-opacity:1 !important;filter:none !important;
-}
-body.onboarding-focus-active .inventory-item-row.item-row-actionable[data-onboarding-disabled="control"]{
-cursor:not-allowed;
-}
-body.onboarding-focus-active .onboarding-focus-context{
-position:relative;z-index:20;
-}
-body.onboarding-focus-active .map-onboarding-target.onboarding-focus-target{
-position:absolute !important;z-index:calc(var(--z-sticky) - 1);min-height:38px !important;border-radius:50% !important;outline:0 !important;box-shadow:none !important;text-shadow:none !important;letter-spacing:0 !important;animation:none !important;
-}
-body.onboarding-focus-active .onboarding-focus-target:not(.onboarding-tab-target):not(.map-onboarding-target)::after{
-content:"";position:absolute;inset:-5px;z-index:2;border:2px solid rgba(255,160,32,.88);box-shadow:0 0 0 0 rgba(255,160,32,.44),0 0 14px rgba(214,154,45,.38),inset 0 0 10px rgba(255,160,32,.12);pointer-events:none;animation:onboarding-focus-ring 2.35s ease-out infinite;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target{
-overflow:visible;isolation:isolate;color:#fff2b6 !important;text-shadow:0 0 8px rgba(255,160,32,.64),1px 1px 0 #000;animation:onboarding-tab-attention 2.35s ease-in-out infinite !important;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::before{
-content:"";position:absolute;left:50%;top:-20px;z-index:2;width:0;height:0;transform:translateX(-50%);border-left:9px solid transparent;border-right:9px solid transparent;border-top:13px solid var(--warn);filter:drop-shadow(0 0 6px rgba(255,160,32,.78))drop-shadow(1px 1px 0 #000);pointer-events:none;animation:onboarding-tab-arrow 1.05s ease-in-out infinite;
-}
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::after{
-content:"";position:absolute;left:1px;right:1px;top:2px;bottom:2px;z-index:1;border:2px solid rgba(255,160,32,.88);box-shadow:0 0 0 0 rgba(255,160,32,.48),inset 0 0 12px rgba(255,160,32,.16);pointer-events:none;animation:onboarding-tab-ring 2.35s ease-out infinite;
-}
-@keyframes onboarding-focus-pulse{
-0%,100%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 14px rgba(214,154,45,.42),0 0 0 0 rgba(255,160,32,0),inset 0 0 0 1px rgba(255,255,255,.10);}
-46%,54%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 28px rgba(255,160,32,.82),0 0 0 5px rgba(255,160,32,.16),inset 0 0 0 1px rgba(255,255,255,.18);}
-}
-@keyframes onboarding-focus-ring{
-0%,68%,100%{opacity:.58;transform:scale(1);box-shadow:0 0 0 0 rgba(255,160,32,.42),0 0 14px rgba(214,154,45,.38),inset 0 0 10px rgba(255,160,32,.12);}
-82%{opacity:1;transform:scale(1.025);box-shadow:0 0 0 8px rgba(255,160,32,0),0 0 28px rgba(255,160,32,.72),inset 0 0 14px rgba(255,160,32,.24);}
-}
-@keyframes onboarding-tab-attention{
-0%,100%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 14px rgba(214,154,45,.42),inset 0 -2px 0 #000;}
-46%,54%{box-shadow:0 0 0 1px rgba(0,0,0,.85),0 0 25px rgba(255,160,32,.80),inset 0 -2px 0 #000;}
-}
-@keyframes onboarding-tab-arrow{
-0%,100%{transform:translate(-50%,0);}
-50%{transform:translate(-50%,5px);}
-}
-@keyframes onboarding-tab-ring{
-0%,68%,100%{opacity:.54;box-shadow:0 0 0 0 rgba(255,160,32,.44),inset 0 0 12px rgba(255,160,32,.14);}
-82%{opacity:1;box-shadow:0 0 0 8px rgba(255,160,32,0),inset 0 0 16px rgba(255,160,32,.25);}
-}
-@media(prefers-reduced-motion:reduce){
-body.onboarding-focus-active .onboarding-focus-target,
-body.onboarding-focus-active .onboarding-focus-target::after,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::before,
-body.onboarding-focus-active #tab-bar .onboarding-tab-target::after{
-animation:none !important;
-}
-}
-
 /* My Planets refresh: card-based territory dashboard, aligned with the RTS panel language */
 .myplanets-view-section{
   display:grid;
   gap:8px;
 }
-.map-myplanets-panel .myplanets-search-group,
-.map-myplanets-search-group{
+.map-myplanets-panel .myplanets-search-group{
   margin:0;
 }
 .myplanets-summary-grid{
@@ -3892,8 +3093,7 @@ animation:none !important;
   gap:8px;
   align-items:center;
 }
-.myplanets-card .myplanets-planet-name,
-.myplanets-table .myplanets-planet-name{
+.myplanets-card .myplanets-planet-name{
   appearance:none !important;
   -webkit-appearance:none !important;
   min-width:0 !important;
@@ -3957,8 +3157,7 @@ animation:none !important;
   color:var(--text-accent);
   opacity:.82;
 }
-.myplanets-card .myplanets-planet-name::after,
-.myplanets-table .myplanets-planet-name::after{
+.myplanets-card .myplanets-planet-name::after{
   content:none !important;
 }
 .myplanets-card .myplanets-planet-name:hover,
@@ -4124,9 +3323,6 @@ animation:none !important;
   border:1px solid rgba(68,208,191,.12);
   background:rgba(2,7,10,.24);
 }
-.map-myplanets-list{
-  display:block !important;
-}
 .map-myplanets-panel .myplanets-summary-grid{
   grid-template-columns:repeat(4,minmax(0,1fr));
   gap:4px;
@@ -4167,26 +3363,6 @@ animation:none !important;
 .map-myplanets-panel .myplanets-stat em{
   display:none;
 }
-#myplanets-header #myplanets-close{
-  background:rgba(5,12,18,.34)!important;
-  border:1px solid rgba(68,208,191,.30)!important;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)!important;
-  color:var(--text-muted)!important;
-  text-shadow:none!important;
-  transform:none!important;
-  filter:none!important;
-  border-radius:var(--radius)!important;
-  width:28px!important;
-  min-width:28px!important;
-  height:28px!important;
-  min-height:28px!important;
-  padding:0!important;
-}
-#myplanets-header #myplanets-close:hover:not(:disabled){
-  background:rgba(68,208,191,.10)!important;
-  border-color:rgba(68,208,191,.55)!important;
-  color:var(--text-accent)!important;
-}
 @container app (max-width:390px){
   .myplanets-summary-grid{
     grid-template-columns:repeat(2,minmax(0,1fr));
@@ -4214,9 +3390,6 @@ animation:none !important;
   margin:0 0 8px;
   padding:0;
   background:transparent;
-}
-.map-myplanets-search-group{
-  margin:8px 0;
 }
 .myplanets-location-chip{
   white-space:nowrap;
@@ -4285,12 +3458,14 @@ animation:none !important;
   opacity:1;
 }
 
-/* Planet View: keep the Capital star yellow even inside the entity title */
-.planet-title-inline .planet-capital-inline .rts-icon{
-  color:#ffd37c;
-  opacity:1;
+/* Capital badge (Planet header, Map selection, player profile) — render exactly like the My Planets
+   capital chip: a bright, solid-yellow star at 10px with the same tight 3px gap. */
+.capital-badge{
+  gap:3px;
 }
-
+.capital-badge .rts-icon{
+  width:10px;height:10px;flex:0 0 10px;color:#ffd37c;opacity:1;
+}
 
 /* My Planets: Move / You are here use the same button treatment as Open */
 .myplanets-card .myplanets-card-badges .myplanets-move-btn.btn,
@@ -4329,7 +3504,6 @@ animation:none !important;
   flex:0 0 12px !important;
 }
 
-
 /* My Planets: make the current-location status distinct from the Move action */
 .myplanets-card .myplanets-card-badges .myplanets-location-chip.btn.is-here{
   color:rgba(178,255,202,.96) !important;
@@ -4366,7 +3540,6 @@ top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-
 }
 }
 
-
 /* Desktop content width: apply the Manage Profile adaptation to regular views.
    Full-screen map surfaces keep their edge-to-edge layout via #map-screen exclusion. */
 @media(min-width:720px){
@@ -4379,7 +3552,6 @@ top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-
     max-width:100%;
   }
 }
-
 
 /* Mobile text input keyboard guard: keep the app layout stable when the virtual keyboard opens. */
 @media(max-width:640px){

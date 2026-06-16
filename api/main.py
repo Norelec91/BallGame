@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
@@ -19,7 +20,7 @@ class NoCacheStaticFiles(StaticFiles):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
-from api.endpoints import players, planets, ships, items, nodes
+from api.endpoints import players, planets, ships, items, nodes, galaxy
 from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions, events
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
@@ -109,6 +110,11 @@ app.add_middleware(
     expose_headers=["X-Auth-Token", "Date"],
 )
 
+# Gzip responses (the browser sends Accept-Encoding: gzip and decompresses transparently). The big win
+# is the full-galaxy /galaxy/graph payload — JSON text compresses ~5-10x, so the one-time map download
+# at scale drops from many MB to a fraction. minimum_size skips tiny responses where it isn't worth it.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
 # All HTTP API lives under /api so the webapp can own the site root.
 api_router = APIRouter(prefix="/api")
 api_router.include_router(players.router)
@@ -116,6 +122,7 @@ api_router.include_router(planets.router)
 api_router.include_router(ships.router)
 api_router.include_router(items.router)
 api_router.include_router(nodes.router)
+api_router.include_router(galaxy.router)
 api_router.include_router(auth.router, dependencies=[Depends(auth_rate_limit)])
 api_router.include_router(notifications.router)
 # Mutating game actions are rate-limited per player (reads in these routers pass free).

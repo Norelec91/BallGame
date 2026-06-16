@@ -8,6 +8,7 @@ from api.endpoints._deps import (
     inventory_response, list_response, or_404, require_admin,
 )
 from api.schemas.limits import SHIP_NAME_MAX_LENGTH
+from api.schemas.planet import PlanetResponse
 from api.schemas.ship import (
     DetectedShipListResponse,
     DetectedShipResponse,
@@ -32,7 +33,7 @@ from api.services.ship_service import (
 from sqlalchemy.orm import Session
 from game.galaxy_generation import is_reserved_ship_name
 from models import Item
-from repositories.ships import ships_in_orbit_with_tier
+from repositories.ships import orbit_planet, ships_in_orbit_with_tier
 
 router = APIRouter(prefix="/ships", tags=["ships"])
 
@@ -106,29 +107,37 @@ def read_detected_ships(
     return DetectedShipListResponse(ships=detected, count=len(detected))
 
 
-@router.get("/{ship_id}/recon/{target_ship_id}", response_model=ShipResponse)
-def read_recon_ship(
+@router.get("/{ship_id}/orbit-planet", response_model=Optional[PlanetResponse])
+def read_ship_orbit_planet(
     ship_id: int,
-    target_ship_id: int,
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
 ):
-    """Read-only detail for another player's ship, gated on the observer being able to
-    identify it ('intel' tier) on sensors. Mirrors the chat endpoint's auth: ship_id must be
-    the caller's own ship."""
+    """The planet the ship is currently orbiting (arrived on a planet node), or null when it is travelling
+    or sitting on an empty node. A targeted single-row lookup so the planet screen never has to fetch the
+    whole galaxy just to resolve 'the planet I'm parked at' (which stalled on large galaxies)."""
     ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
     _require_ship_view(ship, current_player)
-    target = get_recon_ship(db, ship, target_ship_id)
-    if target is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ship not in sensor range")
-    return target
+    return orbit_planet(db, ship)
 
 
 @router.get("/{ship_id}", response_model=ShipResponse)
 def read_ship(ship_id: int, db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    """Ship detail with access control — the single endpoint for both the player's own ship and the
+    read-only inspection of another player's ship. Own ships (or admin) get the full sheet. A foreign ship
+    is returned ONLY when it is intel-tier visible from one of the caller's ships, and then as a redacted
+    RECON view: the current energy is hidden (hull/modules/status are still shown). Cargo contents stay
+    behind the owner-only /ships/{id}/inventory endpoint, so they are never exposed here."""
     ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
-    _require_ship_view(ship, current_player)
-    return ship
+    if ship.owner_id == current_player.id or _is_admin_player(current_player):
+        return ship
+    # Foreign: allow only when intel-visible from one of the caller's ships → redacted recon view.
+    if any(get_recon_ship(db, my_ship, ship_id) is not None
+           for my_ship in get_ships_by_owner(db, current_player.id)):
+        recon = ShipResponse.model_validate(ship)
+        recon.energy = None   # don't reveal the enemy's current charge
+        return recon
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ship not in sensor range")
 
 
 @router.post("/", response_model=ShipResponse, status_code=201)
