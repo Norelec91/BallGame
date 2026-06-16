@@ -777,6 +777,55 @@ def _m_0036_compact_by_ownership(db) -> None:
     apply_galaxy_edges(db, edges)
 
 
+def _m_0037_compact_npc_then_players(db) -> None:
+    """Re-pack the galaxy from the centre out in priority order: NPC colonies innermost, then the real
+    (human) players, then the neutral (unowned) planets out to the rim. This supersedes the 0036
+    arrangement. PERMUTES the existing collision-free positions across nodes — the set of x/y is
+    unchanged, only which node sits where — so the guaranteed minimum spacing holds. Each node keeps
+    its id / planet / ship / name / items; only its x/y move. Then the edges are rebuilt for the new
+    positions and in-flight ships are snapped.
+
+    Tiers, centre -> rim: owner_id < 0 (NPC) -> owner_id > 0 (human) -> owner_id IS NULL (neutral).
+    Positions are ordered by distance from the galaxy centroid; nodes by (tier, id); the two are
+    zipped so the innermost positions go to NPCs and the outermost to neutrals. No-op on a fresh DB.
+    HEAVY at scale (a full rewire); rehearse on a copy of the database first."""
+    from game.galaxy_generation import (
+        apply_galaxy_edges, build_galaxy_edges, galaxy_graph_connected,
+    )
+    from models import SpaceNode
+
+    rows = db.execute(text(
+        "SELECT sn.id, sn.x, sn.y, p.owner_id "
+        "FROM space_nodes sn LEFT JOIN planets p ON p.node_id = sn.id "
+        "WHERE sn.x IS NOT NULL AND sn.y IS NOT NULL"
+    )).fetchall()
+    if not rows:
+        return
+
+    cx = sum(r[1] for r in rows) / len(rows)
+    cy = sum(r[2] for r in rows) / len(rows)
+    # Positions innermost -> outermost (distance from the centroid).
+    positions = sorted(((r[1], r[2]) for r in rows),
+                       key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+
+    def tier(owner_id) -> int:
+        if owner_id is None:
+            return 2          # neutral -> rim
+        return 0 if owner_id < 0 else 1   # NPC -> centre, human -> middle
+
+    nodes = sorted(rows, key=lambda r: (tier(r[3]), r[0]))
+    db.bulk_update_mappings(
+        SpaceNode,
+        [{"id": n[0], "x": px, "y": py} for n, (px, py) in zip(nodes, positions)],
+    )
+
+    node_ids = [r[0] for r in rows]
+    edges = build_galaxy_edges(db, node_ids)
+    if not galaxy_graph_connected(set(node_ids), edges):
+        raise RuntimeError("0037_compact_npc_then_players: rebuilt graph is not fully connected — aborting")
+    apply_galaxy_edges(db, edges)
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -954,6 +1003,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0036_compact_by_ownership",
         "Permute node positions by ownership (humans -> centre, NPCs -> rim, neutrals -> middle) keeping the collision-free spacing, then rebuild all edges and snap in-flight ships. Heavy — rehearse on a DB copy",
         _m_0036_compact_by_ownership,
+    ),
+    (
+        "0037_compact_npc_then_players",
+        "Re-pack from the centre out in priority order (NPCs -> real players -> neutrals at the rim) by permuting positions, keeping the collision-free spacing; then rebuild all edges and snap in-flight ships. Heavy — rehearse on a DB copy",
+        _m_0037_compact_npc_then_players,
     ),
 ]
 
