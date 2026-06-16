@@ -156,7 +156,12 @@ export async function moveShipTo(dest, btn = null) {
       if (fromCoords) { S.ship.x = fromCoords.x; S.ship.y = fromCoords.y; S.ship.z = fromCoords.z; }
       S.ship.current_node_id = result.current_node_id;
     }
-    S.ship.dest_x = dest.x; S.ship.dest_y = dest.y; S.ship.dest_z = dest.z;
+    // Destination coords come from the map's node positions (keyed by node id), NOT from the selection
+    // object: post-refactor the selection (planetForNode / GET /planets/{id}) carries no x/y, so reading
+    // dest.x left dest_x/dest_y undefined and shipVisuallyTraveling() (dest_x != null) failed → no ETA.
+    const destCoords = _map.nodeCoords[result.destination_node_id];
+    if (destCoords) { S.ship.dest_x = destCoords.x; S.ship.dest_y = destCoords.y; S.ship.dest_z = destCoords.z ?? 0; }
+    else { S.ship.dest_x = dest.x; S.ship.dest_y = dest.y; S.ship.dest_z = dest.z; }
     S.ship.destination_node_id = result.destination_node_id;
     S.ship.next_hop_node_id = result.next_hop_node_id;
     S.ship.arrival_epoch_seconds = result.arrival_epoch_seconds;
