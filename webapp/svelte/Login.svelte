@@ -45,7 +45,7 @@
         confirm_password: regConfirm, planet_name: regPlanet.trim(),
       });
       saveAuth(r.player, r.token);
-      await afterLogin({ showCapital: true });
+      await afterLogin();
       ensureEngine().catch((e) => console.warn('engine boot:', e));  // warm up the persistent world (mirrors boot's resume path)
     } catch (e) {
       alertMsg = errorMessage(e);

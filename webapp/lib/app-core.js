@@ -470,21 +470,16 @@ async function markAllRead() {
 }
 
 
-async function afterLogin({ showCapital = false } = {}) {
+async function afterLogin() {
   _installBackHandler();
   await refreshCurrentPlayer().catch(e => console.warn('refreshCurrentPlayer:', e));
   await loadShip();
-  const capital = await getShipOrbitPlanet(S.ship);
   await loadNotifications();
   startGameMusic();
   startSSE();
   registerPush();
-  if (showCapital && capital) {
-    S.currentPlanet = capital;
-    navigate('planet', { planet: capital });
-  } else {
-    navigate('map');
-  }
+  // Every entry (login, registration, resume) lands on the Space Map — no first-time capital exception.
+  navigate('map');
 }
 
 async function loadShip() {
