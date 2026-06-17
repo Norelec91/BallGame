@@ -252,6 +252,7 @@ function createGalaxyScene(deps) {
 
   let _routeDbgKey = null;   // TEMP: log buildRoute inputs/outputs once per distinct (route, current) pair
   let _routeHideKey = null;  // TEMP: log the "route hidden while traveling" case once per distinct state
+  let _routeSegCount = -1;   // segment count of the geometry currently in routeLine (see buildRoute)
   function buildRoute(st, ship, fromX, fromY, hex) {
     const sp = ship.serverPath;
     const idx = sp ? sp.indexOf(ship.current_node_id) : -1;
@@ -265,6 +266,17 @@ function createGalaxyScene(deps) {
       console.log('[RT draw] buildRoute', { serverPath: sp, serverPathLen: sp && sp.length, cur: ship.current_node_id, next: ship.next_hop_node_id, idx, restLen: rest.length, drawnSegments: pts.length / 3 - 1, missingCoordIds: _missing, willHide: pts.length < 6 });
     }
     if (pts.length < 6) { routeLine.visible = false; return; }
+    // When the segment count changes (hop advance / redirect), give routeLine a FRESH geometry. Reusing
+    // one Line2 across different-length setPositions leaves the instanced draw count pinned to the previous
+    // route's length (LineSegments2 draws min(geometry.instanceCount, instanceStart.count)), so a longer new
+    // route renders truncated until a page refresh rebuilds the scene. Recreate only on count change; reuse
+    // for the per-frame position updates (the ship's moving first point) where the count is unchanged.
+    const segCount = pts.length / 3 - 1;
+    if (segCount !== _routeSegCount) {
+      routeLine.geometry.dispose();
+      routeLine.geometry = new LineGeometry();
+      _routeSegCount = segCount;
+    }
     routeLine.geometry.setPositions(pts);
     routeLine.computeLineDistances();
     routeLine.material.dashSize = 4 / camera.zoom;   // keep dashes ~px-constant (distances are world units)
