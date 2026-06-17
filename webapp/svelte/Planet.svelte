@@ -532,15 +532,13 @@
           {/if}
         </span>
       </span>
-      <span class="chip chip-accent" id="planet-level-chip">Level {f(p.level)}</span>
     </div>
-    {#if p.is_capital || p.is_sanctuary || p.owner?.novice_protected}
-      <div class="planet-badges-row">
-        {#if p.is_capital}<CapitalBadge />{/if}
-        {#if p.is_sanctuary}<SanctuaryBadge />{/if}
-        {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
-      </div>
-    {/if}
+    <div class="planet-badges-row">
+      <span class="chip chip-accent" id="planet-level-chip">Level {f(p.level)}</span>
+      {#if p.is_capital}<CapitalBadge />{/if}
+      {#if p.is_sanctuary}<SanctuaryBadge />{/if}
+      {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
+    </div>
 
     {#if p.owner_id}
       <div class="row">
