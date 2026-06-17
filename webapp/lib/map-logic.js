@@ -21,11 +21,6 @@ export const MAP_SHIP_CLUSTER_MIN = 4;
 export const _map = {
   selected: null,
   path: [],
-  shipRoute: [],          // authoritative remaining route (node ids) for the OWN ship, from the server's
-                          // /path; the scene (buildRoute) draws this instead of a per-ship field, and
-                          // refreshShipRoute keeps it in sync so the dashed route can't go stale/blank.
-  shipRouteDest: null,    // destination_node_id the shipRoute was fetched for (refetch trigger)
-  shipRouteFetching: false,
   shipArrivalRefreshing: false,
   visibleShipsFetchedAt: 0,
   nodeCoords: {},
@@ -148,31 +143,6 @@ export async function refreshVisibleShips() {
   } catch { /* keep previous set on transient failure */ }
 }
 
-// Keep _map.shipRoute — the authoritative remaining route the scene draws for the OWN ship — in sync with
-// the server's /path (preview_route), the single reliable source. It replaces the old per-ship `serverPath`
-// field, which loadShip blanked on every hop and the SSE tick never refreshed, so the dashed route kept
-// truncating to a single segment (or vanishing). Self-throttling: a known route stays valid as hops advance
-// (buildRoute re-anchors via indexOf), so we refetch ONLY when the destination changes or the ship's current
-// node falls off the route (a server reroute). It never blanks the route mid-travel.
-export async function refreshShipRoute() {
-  const ship = S.ship;
-  if (!ship || !(ship.arrival_epoch_seconds > 0) || ship.destination_node_id == null || ship.current_node_id == null) {
-    if (_map.shipRoute.length) { _map.shipRoute = []; _map.shipRouteDest = null; }
-    return;
-  }
-  const dest = ship.destination_node_id;
-  const onRoute = _map.shipRoute.length > 0 && _map.shipRoute.indexOf(ship.current_node_id) >= 0;
-  if (dest === _map.shipRouteDest && onRoute) return;   // existing route still describes where the ship is
-  if (_map.shipRouteFetching) return;
-  _map.shipRouteFetching = true;
-  try {
-    const r = await api('GET', `/ships/${ship.id}/path/${dest}`);
-    _map.shipRoute = (r.path && r.path.length) ? r.path : [];
-    _map.shipRouteDest = dest;
-  } catch { /* keep the previous route on a transient failure; the loop retries next frame */ }
-  finally { _map.shipRouteFetching = false; }
-}
-
 // Plot a course to a planet/node. DOM-free (the optional button is disabled via withBtn by the caller).
 export async function moveShipTo(dest, btn = null) {
   if (!S.ship) return;
@@ -180,10 +150,7 @@ export async function moveShipTo(dest, btn = null) {
   await withBtn(btn, async () => {
     const destNodeId = dest.node_id ?? dest.id;
     const result = await api('POST', `/ships/${S.ship.id}/move`, { destination_node_id: destNodeId });
-    // Seed the authoritative remaining route from the move response so the dashed line is correct
-    // immediately; the engine's refreshShipRoute keeps it in sync afterward (no per-ship serverPath).
-    _map.shipRoute = result.path && result.path.length ? result.path : [];
-    _map.shipRouteDest = result.destination_node_id;
+    S.ship.serverPath = result.path && result.path.length ? result.path : null;
     if (result.current_node_id && result.current_node_id !== S.ship.current_node_id) {
       const fromCoords = _map.nodeCoords[result.current_node_id];
       if (fromCoords) { S.ship.x = fromCoords.x; S.ship.y = fromCoords.y; S.ship.z = fromCoords.z; }

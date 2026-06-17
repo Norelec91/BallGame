@@ -488,8 +488,12 @@ async function loadShip() {
     const ships = data.ships || [];
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
     anchorShipEnergy();
-    // The map's remaining route is owned by the engine (map-logic.refreshShipRoute), sourced from the
-    // authoritative /path and kept in _map — loadShip no longer carries a per-ship serverPath.
+    if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
+      try {
+        const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
+        if (S.ship) S.ship.serverPath = r.path || null;
+      } catch (_) {}
+    }
   } catch (e) { console.warn('loadShip:', e); S.ship = null; }
 }
 

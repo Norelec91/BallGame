@@ -21,7 +21,7 @@ import {
   travelAnimComplete, refreshShipHop, loadShip,
 } from './app-core.js';
 import {
-  _map, reloadMapData, refreshVisibleShips, refreshShipRoute, mapPickRadii, planetForNode,
+  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
 } from './map-logic.js';
 import { storeOf } from './app-state.js';
@@ -185,7 +185,7 @@ function getState() {
   return {
     planets: S.planets, otherNodes: S.otherNodes, edges: S.edges,
     nodeCoords: _map.nodeCoords, bounds: _map.bounds, ownerMap: _map.nodeOwnerMap,
-    selected: _map.selected, path: _map.path, shipRoute: _map.shipRoute, ship: S.ship, visibleShips: S.mapVisibleShips,
+    selected: _map.selected, path: _map.path, ship: S.ship, visibleShips: S.mapVisibleShips,
   };
 }
 
@@ -266,10 +266,6 @@ function _startLoop() {
           if (_map.dirty) { _map.dirty = false; scene.redraw(); }
           if (_map.colorDirty) { _map.colorDirty = false; scene.recolor(); }   // ownership recolour (cheap, in-place)
           if (_map.path !== lastPathRef) { lastPathRef = _map.path; scene.redrawPath(); }
-          // Keep the OWN ship's drawn route synced to the authoritative /path (self-throttling: fetches
-          // only on a destination change or a server reroute). A traveling ship animates each frame, so
-          // the updated _map.shipRoute is picked up by the next render — no dirty flag needed.
-          if (S.ship && S.ship.arrival_epoch_seconds > 0) refreshShipRoute();
           // P1 render governor: tick every rAF (cheap; advances camera + reports what's animating); render
           // every rAF at full-rate (panning etc.), ~30fps when only ambient (orbit/spin), and not at all
           // when idle. sinceRender (time since the last draw) is the dt passed to render and gates ambient.
