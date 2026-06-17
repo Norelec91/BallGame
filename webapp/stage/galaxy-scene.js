@@ -163,6 +163,8 @@ function createGalaxyScene(deps) {
   // visible subset is rebuilt only when panning into new grid cells (or on recolor), via the node grid.
   let _edgesByNode = null, _allEdges = null, _edgeViewKey = null, _edgesDirty = false;
   let pathLine = null;             // selected ship/route path
+  let sanctuaryGlow = null;        // additive glow Points behind sanctuary planets ("illuminated")
+  let _sanctMat = null;
   // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
   // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
   const _lineMaterials = [];
@@ -555,6 +557,7 @@ function createGalaxyScene(deps) {
         colAttr.needsUpdate = true;
       }
     }
+    buildSanctuaryGlow(st);   // sanctuary flag may have changed (SSE 'planet' delta) → refresh the glow
     _edgesDirty = true;   // territory edge colours follow ownership → rebuild the visible edges in render()
     _dirtyRender = true;
   }
@@ -628,6 +631,30 @@ function createGalaxyScene(deps) {
       nodePoints.renderOrder = 5;
       scene.add(nodePoints);
     }
+    buildSanctuaryGlow(st);
+  }
+
+  // A soft additive teal halo behind every sanctuary planet so they read as "illuminated" on the map.
+  // One Points cloud for all sanctuaries; rebuilt on geometry rebuild (buildNodes) and on recolour (the
+  // sanctuary flag changes via an SSE 'planet' delta → colorDirty → recolor).
+  function buildSanctuaryGlow(st) {
+    const sanct = (st.planets || []).filter((p) => p.is_sanctuary && st.nodeCoords[p.node_id]);
+    if (!_sanctMat) {
+      _sanctMat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: dotTex }, size: { value: NODE_PX * 4.5 * DPR }, uColor: { value: new THREE.Color('#5fd0c4') } },
+        vertexShader: `uniform float size; void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=size; }`,
+        fragmentShader: `uniform sampler2D map; uniform vec3 uColor; void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a; if(a<0.02) discard; gl_FragColor=vec4(uColor*t.rgb, a*0.55); }`,
+        transparent: true, depthTest: false, blending: THREE.AdditiveBlending,
+      });
+    }
+    if (!sanct.length) { if (sanctuaryGlow) sanctuaryGlow.visible = false; return; }
+    const pos = new Float32Array(sanct.length * 3);
+    let i = 0;
+    for (const p of sanct) { const c = st.nodeCoords[p.node_id]; pos[i * 3] = c.x; pos[i * 3 + 1] = c.y; pos[i * 3 + 2] = 0; i++; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (sanctuaryGlow) { sanctuaryGlow.geometry.dispose(); sanctuaryGlow.geometry = g; sanctuaryGlow.visible = true; }
+    else { sanctuaryGlow = new THREE.Points(g, _sanctMat); sanctuaryGlow.renderOrder = 4; sanctuaryGlow.frustumCulled = false; scene.add(sanctuaryGlow); }
   }
 
   // Visible-world rectangle (+ margin px) in world units — shared by the node-grid query and ship culling.
@@ -1059,7 +1086,7 @@ function createGalaxyScene(deps) {
     if (_fpsTimer) clearInterval(_fpsTimer);
     if (_fpsEl && _fpsEl.parentNode) _fpsEl.parentNode.removeChild(_fpsEl);
     controls.dispose();
-    [nodePoints, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
+    [nodePoints, sanctuaryGlow, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
       if (!o) return; scene.remove(o); overlayScene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
     for (const s of labels.values()) { overlayScene.remove(s.spr); s.spr.material.dispose(); }
