@@ -24,7 +24,7 @@ import { getRenderer, registerView, setViewActive, setViewportRect, onContextRes
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
 // 1. SURFACE MATERIAL
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
-// Terrain comes from the server height map (equirectangular, sampled by direction). The whole LOOK is a
+// Terrain comes from the client-baked height map (equirectangular, sampled by direction). The whole LOOK is a
 // continuous function of `atmosphere` and `temperature`: the biome colour ramp, snow line, polar caps and
 // sea level all ease smoothly with (a, t). NOISE_GLSL/HEIGHT_GLSL are shared by every shader below.
 
@@ -434,7 +434,7 @@ function disposeAtmosphere(shells) {
 // 3. WATER
 // ════════════════════════════════════════════════════════════════════════════════════════════════════
 // A translucent shell at sea level, shown only where the terrain is below the water line: it samples the
-// same server height map and discards land (h >= seaLevel); on the sea it shades depth, adds ripple normals,
+// same client-baked height map and discards land (h >= seaLevel); on the sea it shades depth, adds ripple normals,
 // a fresnel reflection, a sun glint and shoreline foam. Sea level comes from `atmosphere`.
 const WATER_VERT = /* glsl */`
 ${HEIGHT_GLSL}
