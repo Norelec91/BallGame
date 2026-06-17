@@ -799,6 +799,7 @@ function createGalaxyScene(deps) {
     minZoom: () => fitZoom * MIN_OUT_SCALE, maxZoom: 1e4,
     onChange: () => { deps.onCameraChange && deps.onCameraChange(); },
     onTap: (sx, sy) => deps.onPick && deps.onPick(sx, sy),
+    onRightTap: (sx, sy) => deps.onRightPick && deps.onRightPick(sx, sy),
     onDoubleTap: (sx, sy) => (deps.onDoubleTap ? deps.onDoubleTap(sx, sy) : false),
   });
 

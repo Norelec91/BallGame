@@ -62,6 +62,7 @@ function createGalaxyControls(camera, dom, opts = {}) {
   let _camMoved = false;                          // set on any camera change; consumed by the host render governor
   const fireChange = () => { _camMoved = true; onChange(); };
   const onTap = opts.onTap || null;             // (cssX, cssY) — a stationary press
+  const onRightTap = opts.onRightTap || null;   // (cssX, cssY) — desktop right-click (contextmenu)
   const onDoubleTap = opts.onDoubleTap || null; // (cssX, cssY) -> truthy if the host handled it (e.g. dive)
 
   let enabled = true;
@@ -381,11 +382,22 @@ function createGalaxyControls(camera, dom, opts = {}) {
     fireChange();
   }
 
+  // Desktop right-click: suppress the browser context menu over the map and forward as onRightTap (host
+  // turns it into "move here"). Skipped on touch (coarse pointer) so a long-press never moves the ship.
+  function onContextMenu(e) {
+    e.preventDefault();
+    if (!onRightTap) return;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+    const p = localPoint(e);
+    onRightTap(p.x, p.y);
+  }
+
   dom.addEventListener('pointerdown', onPointerDown);
   dom.addEventListener('pointermove', onPointerMove);
   dom.addEventListener('pointerup', onPointerUp);
   dom.addEventListener('pointercancel', onPointerUp);
   dom.addEventListener('wheel', onWheel, { passive: false });
+  dom.addEventListener('contextmenu', onContextMenu);
 
   return {
     update,

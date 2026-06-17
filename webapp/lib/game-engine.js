@@ -21,7 +21,7 @@ import {
   travelAnimComplete, refreshShipHop, loadShip,
 } from './app-core.js';
 import {
-  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode,
+  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, moveShipTo,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
 } from './map-logic.js';
 import { storeOf } from './app-state.js';
@@ -151,6 +151,17 @@ function handlePick(sx, sy) {
   scene.redraw();
 }
 
+// Desktop right-click → "move here": send the ship to the node/planet under the cursor. Picks the nearest
+// node only (ships/clusters ignored); the server validates the move (no-op if already there).
+function handleRightPick(sx, sy) {
+  if (!scene || !S.ship) return;
+  const r = mapPickRadii();
+  const planetPickR = Math.max(r.planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
+  let node = null, nd = planetPickR ** 2;
+  for (const ni of scene.nodeIndex) { if (!ni) continue; const p = scene.projectWorld(ni.x, ni.y); const d = (p.x - sx) ** 2 + (p.y - sy) ** 2; if (d < nd) { nd = d; node = ni; } }
+  if (node && node.ref) moveShipTo(node.ref);
+}
+
 // Double-tap on (or near) the currently selected planet animates an eased zoom into it, up to the
 // dive scale — so a double-tap "enters" the planet, GMaps-style. Returns true to suppress the
 // controller's default double-tap zoom-in step. Anywhere else, double-tap just zooms in.
@@ -209,7 +220,7 @@ export function ensureEngine() {
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },
-      onPick: handlePick, onDive: handleDive, onDoubleTap: handleDoubleTap,
+      onPick: handlePick, onRightPick: handleRightPick, onDive: handleDive, onDoubleTap: handleDoubleTap,
     });
     scene.redraw();
     const saved = S.mapCamera3;
