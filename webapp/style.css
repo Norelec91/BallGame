@@ -3482,6 +3482,14 @@ max-width:118px;
   display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 4px;
 }
 
+/* Space-map selection panel: dà alla riga dei badge la stessa striscia di sfondo
+   delle righe sorelle (nome/owner/produces) così non resta una banda staccata. */
+#map-info .planet-badges-row{
+  min-height:22px;padding:3px 5px;margin:0;
+  background:linear-gradient(90deg,rgba(5,10,13,.42),rgba(29,42,50,.12));
+  border-bottom:1px solid var(--line-soft);
+}
+
 /* Sanctuary badge — a chip-accent sibling of the capital badge: same chip shape/size, teal accent
    (the component renders `chip chip-accent sanctuary-badge`), with the same 10px icon treatment. */
 .sanctuary-badge .rts-icon{
