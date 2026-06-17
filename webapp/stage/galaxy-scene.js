@@ -198,8 +198,8 @@ function createGalaxyScene(deps) {
   const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 
   // ── ship layer (native three.js objects) ─────────────────────────────────────
-  // A handful of ships redrawn every frame: own ship (orbit when docked, interpolating with a dashed
-  // route in transit), foreign ships (orbiting/travelling), and clusters. Markers are one InstancedMesh
+  // A handful of ships redrawn every frame: own ship (orbit when docked, interpolating with a route
+  // line in transit), foreign ships (orbiting/travelling), and clusters. Markers are one InstancedMesh
   // of unit arrowheads scaled to px/zoom; ship NAME / "×N" text is the HTML label layer (Step 3). Hit
   // regions are rebuilt each frame for the host's tap picking.
   const SHIP_MAX = 1024;
@@ -207,9 +207,12 @@ function createGalaxyScene(deps) {
   shipMesh.count = 0; shipMesh.frustumCulled = false; shipMesh.renderOrder = 20;
   scene.add(shipMesh);
 
+  // Solid (not dashed): a dashed fat-line dashes by accumulated world distance, and on a long route the far
+  // end's large vLineDistance loses precision (mediump varying on mobile) so its dashes vanish — the route
+  // looked truncated. The owner colour keeps it distinct from the cyan solid preview line.
   const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
     color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, linewidth: ROUTE_LINE_PX, worldUnits: false,
-    dashed: true, dashSize: 1, gapSize: 1, depthTest: false })));
+    depthTest: false })));
   routeLine.visible = false; routeLine.frustumCulled = false; routeLine.renderOrder = 3;
   scene.add(routeLine);
 
@@ -250,25 +253,15 @@ function createGalaxyScene(deps) {
     shipHits.push({ x: p.x, y: p.y, wx, wy, r: SHIP_HIT_PX, kind, ship });
   }
 
-  let _routeDbgKey = null;   // TEMP diagnostic: log buildRoute inputs once per distinct route
   function buildRoute(st, ship, fromX, fromY, hex) {
     const sp = st.shipRoute;   // authoritative remaining route (engine-owned, kept in sync) — not a per-ship field
     const idx = sp ? sp.indexOf(ship.current_node_id) : -1;
     const rest = idx >= 0 ? sp.slice(idx + 1) : (ship.next_hop_node_id != null ? [ship.next_hop_node_id] : []);
     const pts = [fromX, fromY, 0];
-    const _missing = [];
-    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); else _missing.push(id); }
-    const _dbgKey = (sp || []).join(',') + '|' + ship.current_node_id;
-    if (_dbgKey !== _routeDbgKey) {
-      _routeDbgKey = _dbgKey;
-      console.log('[route-dbg]', { route: sp, cur: ship.current_node_id, nextHop: ship.next_hop_node_id, idx, restLen: rest.length, drawnSegments: pts.length / 3 - 1, missingCoordIds: _missing });
-    }
+    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
     if (pts.length < 6) { routeLine.visible = false; return; }
-    routeLine.geometry.setPositions(pts);
-    routeLine.computeLineDistances();
-    routeLine.material.dashSize = 4 / camera.zoom;   // keep dashes ~px-constant (distances are world units)
-    routeLine.material.gapSize = 6 / camera.zoom;
-    routeLine.material.color.set(hex);
+    routeLine.geometry.setPositions(pts);   // SOLID line: dashing was distance-accumulated and the far end of a
+    routeLine.material.color.set(hex);       // long route lost dash precision (mediump varying) and vanished.
     routeLine.visible = true;
   }
 
