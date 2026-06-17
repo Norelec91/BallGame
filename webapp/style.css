@@ -1114,7 +1114,7 @@ display:inline-flex !important;flex-direction:row !important;align-items:center 
 display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .planet-title-name #planet-name-label,.ship-title-name #ship-name-label{
-min-width:0;overflow:hidden;text-overflow:ellipsis;
+min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.3;
 }
 .planet-capital-inline,.planet-novice-inline{
 flex:0 0 auto;min-height:16px !important;padding:1px 4px !important;font-size:8px !important;line-height:1 !important;white-space:nowrap;

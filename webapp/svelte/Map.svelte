@@ -380,7 +380,7 @@
             {:else if selected.node_id !== undefined}
               <div class="row">
                 <span class="entity-name planet-title-inline">
-                  <span class="planet-title-name"><Icon name="planet" /> {selected.name || 'Unclaimed planet'}</span>
+                  <span class="planet-title-name">{selected.name || 'Unclaimed planet'}</span>
                 </span>
               </div>
               <div class="planet-badges-row">
