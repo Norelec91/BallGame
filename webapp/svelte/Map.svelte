@@ -167,8 +167,21 @@
   const dmTime = (m) => new Date(m.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   // ── recenter / swipe ──
+  // The ship's live world position: its interpolated point along the current hop while traveling (so the
+  // crosshair centers the SHIP, not the node it left), else the node it sits on. Mirrors galaxy-scene.
+  function shipWorldPos() {
+    const ship = S.ship;
+    const cur = ship && _map.nodeCoords[ship.current_node_id];
+    if (!cur) return null;
+    const next = (ship.arrival_epoch_seconds > 0 && ship.next_hop_node_id != null) ? _map.nodeCoords[ship.next_hop_node_id] : null;
+    if (!next) return { x: cur.x, y: cur.y };
+    const dep = ship.departure_epoch_seconds, arr = ship.arrival_epoch_seconds;
+    const now = ship.paused_epoch_seconds || serverNowEpoch();
+    const frac = arr > dep ? Math.max(0, Math.min(1, (now - dep) / (arr - dep))) : 1;
+    return { x: cur.x + (next.x - cur.x) * frac, y: cur.y + (next.y - cur.y) * frac };
+  }
   function recenterOnShip() {
-    const n = S.ship && _map.nodeCoords[S.ship.current_node_id];
+    const n = shipWorldPos();
     if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
     else showTopAlert('info', 'No ship to center on.');
   }
