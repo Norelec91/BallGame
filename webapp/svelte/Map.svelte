@@ -335,10 +335,12 @@
               <div class="row">
                 <span class="entity-name planet-title-inline">
                   <span class="planet-title-name"><Icon name="planet" /> {selected.name || 'Unclaimed planet'}</span>
-                  {#if selected.is_capital}<CapitalBadge />{/if}
-                  {#if selected.is_sanctuary}<SanctuaryBadge />{/if}
                 </span>
+              </div>
+              <div class="planet-badges-row">
                 <span class="chip chip-accent">Level {fmtNumber(selected.level)}</span>
+                {#if selected.is_capital}<CapitalBadge />{/if}
+                {#if selected.is_sanctuary}<SanctuaryBadge />{/if}
               </div>
               <Row label="Owner">
                 {#if selected.owner_id}
