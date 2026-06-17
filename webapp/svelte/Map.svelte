@@ -67,6 +67,10 @@
   let dmHistoryEl;
   let etaText = '';
   let recenter = { hidden: true, bottom: 12 };
+  let chatBtn = { hidden: true, bottom: 12 };   // floating "Chat" button (shown at a sanctuary)
+  let chat = null;                              // planet chat: { name, messages, loading, error }
+  let chatText = '';
+  let chatHistoryEl;
   let panelDy = 0, panelSwiping = false;
 
   // ── selection ── (the path-fetch + scene redraw live in the engine's selectWorld now)
@@ -203,6 +207,42 @@
     if (recenter.hidden !== false || recenter.bottom !== bottom) recenter = { hidden: false, bottom };
   }
 
+  // ── planet (public) chat — shown only when the ship is docked at a sanctuary ──
+  function updateChatBtn() {
+    const ship = S.ship;
+    const here = !!(ship && !shipVisuallyTraveling(ship) && ship.current_node_id != null);
+    const planet = here ? planetForNode(ship.current_node_id) : null;
+    const hidden = !(planet && planet.is_sanctuary);
+    const bottom = panelEl ? panelEl.offsetHeight + 12 : 12;
+    if (chatBtn.hidden !== hidden || chatBtn.bottom !== bottom) chatBtn = { hidden, bottom };
+  }
+  const chatTime = (m) => new Date(m.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function appendChatMsg(m) {
+    if (!chat || !m || chat.messages.some((x) => x.id === m.id)) return;
+    chat = { ...chat, messages: [...chat.messages, m] };
+    tick().then(() => { if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight; });
+  }
+  async function openPlanetChat() {
+    if (!S.ship) return;
+    chat = { name: planetForNode(S.ship.current_node_id)?.name || 'Planet', messages: [], loading: true, error: '' };
+    chatText = '';
+    try {
+      const r = await api('GET', `/ships/${S.ship.id}/planet-chat`);
+      chat = { ...chat, messages: r.messages || [], loading: false };
+      await tick(); if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight;
+    } catch (e) { chat = { ...chat, loading: false, error: errorMessage(e) }; }
+  }
+  function closePlanetChat() { chat = null; }
+  async function sendPlanetChat() {
+    const text = chatText.trim();
+    if (!text || !S.ship) return;
+    try {
+      const m = await api('POST', `/ships/${S.ship.id}/planet-chat`, { text });
+      chatText = '';
+      appendChatMsg(m);   // SSE echo is de-duped by id
+    } catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
+
   // ── lifecycle ──
   let offHandlers = [];
   let offFrame = null;
@@ -224,7 +264,7 @@
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
-    offFrame = onFrame(() => { updateEta(); updateRecenter(); });
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); });
     offHandlers = [
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
@@ -238,6 +278,7 @@
       onSSEEvent('galaxy_updated', scheduleReload),
       onSSEEvent('foreign_ship', () => { if (!shipVisuallyTraveling(S.ship)) refreshSensors().catch(() => {}); }),
       onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),
+      onSSEEvent('planet_chat', (m) => { if (chat && m && m.node_id === S.ship?.current_node_id) appendChatMsg(m); }),
     ];
   });
 
@@ -312,6 +353,11 @@
     <button id="map-recenter-btn" class="map-recenter-btn" type="button" hidden={recenter.hidden}
       style="bottom:{recenter.bottom}px" title="Center on ship" aria-label="Center map on your ship" on:click={recenterOnShip}>
       <Icon name="crosshair" />
+    </button>
+
+    <button id="map-chat-btn" class="map-chat-btn" type="button" hidden={chatBtn.hidden}
+      style="bottom:{chatBtn.bottom}px" title="Planet chat" aria-label="Open planet chat" on:click={openPlanetChat}>
+      <Icon name="msg" /> Chat
     </button>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -392,6 +438,37 @@
           <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off"
             bind:value={dmText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendDm(e); } }}>
           <button class="btn btn-primary" id="dm-send" type="button" on:click={sendDm}>SEND</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if chat}
+    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+    <div class="rts-modal message-modal open" on:click={(e) => { if (e.target === e.currentTarget) closePlanetChat(); }}>
+      <div class="rts-modal-box" role="dialog" aria-modal="true">
+        <div class="rts-modal-header">
+          <div class="rts-modal-title"><span class="rts-modal-title-text">PLANET: <span>{chat.name}</span></span></div>
+          <button class="btn btn-ghost btn-icon rts-modal-close" type="button" aria-label="Close" on:click={closePlanetChat}><Icon name="close" /></button>
+        </div>
+        <div class="rts-modal-body" bind:this={chatHistoryEl}>
+          {#if chat.loading}<div class="empty-muted">LOADING...</div>
+          {:else if chat.error}<div class="empty-muted">{chat.error}</div>
+          {:else if !chat.messages.length}<div class="empty-muted">NO MESSAGES</div>
+          {:else}
+            {#each chat.messages as m (m.id)}
+              {@const mine = m.sender_id === S.player?.id}
+              <div class="dm-msg" class:dm-mine={mine}>
+                <div class="dm-msg-meta">{mine ? 'YOU' : m.sender_username} · {chatTime(m)}</div>
+                <div class="dm-msg-text">{m.text}</div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+        <div class="rts-modal-compose">
+          <input type="text" maxlength="500" placeholder="Message..." autocomplete="off"
+            bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendPlanetChat(); } }}>
+          <button class="btn btn-primary" type="button" on:click={sendPlanetChat}>SEND</button>
         </div>
       </div>
     </div>

@@ -423,7 +423,7 @@
     navigate('player-profile', { player_id: p.owner_id, username: p.owner?.username || ownerName(p) });
   }
 
-  // ── sanctuary (owner toggle + public chat) ──
+  // ── sanctuary owner toggle (the planet chat itself now lives on the space map) ──
   let sanctuaryBusy = false;
   async function doSetSanctuary(on) {
     if (!p?.id || sanctuaryBusy) return;
@@ -435,39 +435,6 @@
     } catch (e) { showTopAlert('err', errorMessage(e)); }
     finally { sanctuaryBusy = false; }
   }
-
-  let chat = null;                 // { messages, loading, error }
-  let chatText = '';
-  let chatHistoryEl;
-  const chatTime = (m) => new Date(m.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  function appendChatMsg(m) {
-    if (!chat || !m || chat.messages.some((x) => x.id === m.id)) return;
-    chat = { ...chat, messages: [...chat.messages, m] };
-    tick().then(() => { if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight; });
-  }
-  async function openPlanetChat() {
-    if (!S.ship) return;
-    chat = { messages: [], loading: true, error: '' };
-    chatText = '';
-    try {
-      const r = await api('GET', `/ships/${S.ship.id}/planet-chat`);
-      chat = { ...chat, messages: r.messages || [], loading: false };
-      await tick(); if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight;
-    } catch (e) { chat = { ...chat, loading: false, error: errorMessage(e) }; }
-  }
-  function closePlanetChat() { chat = null; }
-  async function sendPlanetChat() {
-    const text = chatText.trim();
-    if (!text || !S.ship) return;
-    try {
-      const m = await api('POST', `/ships/${S.ship.id}/planet-chat`, { text });
-      chatText = '';
-      appendChatMsg(m);   // SSE echo is de-duped by id
-    } catch (e) { showTopAlert('err', errorMessage(e)); }
-  }
-  const offPlanetChat = onSSEEvent('planet_chat', (m) => {
-    if (chat && m && m.node_id === S.ship?.current_node_id) appendChatMsg(m);
-  });
 
   // ── lifecycle ──
   onMount(() => { load(); });
@@ -492,7 +459,6 @@
     clearInterval(_gateInterval);
     offPlanet && offPlanet();
     offShip && offShip();
-    offPlanetChat && offPlanetChat();
     surface();
     if (S.onTransferComplete) S.onTransferComplete = null;
   });
@@ -571,12 +537,6 @@
       </div>
     {/if}
   </div>
-
-  {#if p.is_sanctuary && shipHere}
-    <div class="section">
-      <button class="btn btn-ghost btn-full" type="button" on:click={openPlanetChat}><Icon name="msg" /> Planet chat</button>
-    </div>
-  {/if}
 
   {#if showClaim}
     <div class="section">
@@ -688,38 +648,6 @@
         </div>
         <div class="rts-modal-compose">
           <div class="rts-modal-status" aria-live="polite">{f(depositSummary.total)} units</div>
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  <!-- sanctuary public chat -->
-  {#if chat}
-    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div class="rts-modal message-modal open" on:click={(e) => { if (e.currentTarget === e.target) closePlanetChat(); }}>
-      <div class="rts-modal-box" role="dialog" aria-modal="true">
-        <div class="rts-modal-header">
-          <div class="rts-modal-title"><span class="rts-modal-title-text">PLANET: <span>{p.name}</span></span></div>
-          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closePlanetChat}><Icon name="close" /></button>
-        </div>
-        <div class="rts-modal-body" bind:this={chatHistoryEl}>
-          {#if chat.loading}<div class="empty-muted">LOADING...</div>
-          {:else if chat.error}<div class="empty-muted">{chat.error}</div>
-          {:else if !chat.messages.length}<div class="empty-muted">NO MESSAGES</div>
-          {:else}
-            {#each chat.messages as m (m.id)}
-              {@const mine = m.sender_id === S.player?.id}
-              <div class="dm-msg" class:dm-mine={mine}>
-                <div class="dm-msg-meta">{mine ? 'YOU' : m.sender_username} · {chatTime(m)}</div>
-                <div class="dm-msg-text">{m.text}</div>
-              </div>
-            {/each}
-          {/if}
-        </div>
-        <div class="rts-modal-compose">
-          <input type="text" maxlength="500" placeholder="Message..." autocomplete="off"
-            bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendPlanetChat(); } }}>
-          <button class="btn btn-primary" type="button" on:click={sendPlanetChat}>SEND</button>
         </div>
       </div>
     </div>
