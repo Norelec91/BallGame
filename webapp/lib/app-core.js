@@ -131,7 +131,6 @@ async function refreshShipArrival() {
 async function refreshShipHop(previousShip) {
   const previousNodeId = previousShip?.current_node_id ?? null;
   const previousArrival = previousShip?.arrival_epoch_seconds ?? 0;
-  console.log('[RT refreshShipHop] polling (will call loadShip, wiping+refetching serverPath)', { previousNodeId, previousArrival, serverPathBefore: previousShip?.serverPath });
   return refreshShipUntil(ship =>
     !ship ||
     shipVisuallyArrived(ship) ||
@@ -487,23 +486,13 @@ async function loadShip() {
   try {
     const data = await api('GET', `/ships/?owner_id=${S.player.id}`);
     const ships = data.ships || [];
-    const prevServerPath = S.ship?.serverPath;
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
     anchorShipEnergy();
-    // Preserve the route across the reload: the /ships list payload carries no serverPath, so without this
-    // it goes undefined for a window and buildRoute collapses to a single next-hop segment until the /path
-    // re-fetch lands (the visible "incomplete route" flicker on every hop). buildRoute re-anchors via
-    // indexOf, so the carried-over route stays correct as hops advance; the re-fetch below refreshes it.
-    if (S.ship && prevServerPath && !S.ship.serverPath) S.ship.serverPath = prevServerPath;
-    console.log('[RT loadShip] reloaded S.ship', { id: S.ship?.id, cur: S.ship?.current_node_id, next: S.ship?.next_hop_node_id, dest: S.ship?.destination_node_id, arr: S.ship?.arrival_epoch_seconds, serverPathAfterReload: S.ship?.serverPath, preservedFromPrev: !!(prevServerPath && S.ship && S.ship.serverPath === prevServerPath) });
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
         const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
-        console.log('[RT loadShip] re-fetched path', { fetchedForDest: S.ship.destination_node_id, gotPath: r.path, pathLen: r.path && r.path.length });
         if (S.ship) S.ship.serverPath = r.path || null;
-      } catch (e) { console.log('[RT loadShip] path re-fetch FAILED', e); }
-    } else {
-      console.log('[RT loadShip] SKIPPED path re-fetch', { arr: S.ship?.arrival_epoch_seconds, dest: S.ship?.destination_node_id, serverPathNow: S.ship?.serverPath });
+      } catch (_) {}
     }
   } catch (e) { console.warn('loadShip:', e); S.ship = null; }
 }
