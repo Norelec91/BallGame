@@ -148,6 +148,10 @@ export async function refreshVisibleShips() {
   } catch { /* keep previous set on transient failure */ }
 }
 
+// Monotonic token so a stale in-flight /path response can't clobber a newer route (a redirect's move seed,
+// or a later refetch). Mirrors the preview line's pathRequestFor guard. Bumped by moveShipTo too.
+let _shipRouteReq = 0;
+
 // Keep _map.shipRoute — the authoritative remaining route the scene draws for the OWN ship — in sync with
 // the server's /path (preview_route), the single reliable source. It replaces the old per-ship `serverPath`
 // field, which loadShip blanked on every hop and the SSE tick never refreshed, so the dashed route kept
@@ -165,10 +169,16 @@ export async function refreshShipRoute() {
   if (dest === _map.shipRouteDest && onRoute) return;   // existing route still describes where the ship is
   if (_map.shipRouteFetching) return;
   _map.shipRouteFetching = true;
+  const req = ++_shipRouteReq;
+  const shipId = ship.id;
   try {
-    const r = await api('GET', `/ships/${ship.id}/path/${dest}`);
-    _map.shipRoute = (r.path && r.path.length) ? r.path : [];
-    _map.shipRouteDest = dest;
+    const r = await api('GET', `/ships/${shipId}/path/${dest}`);
+    // Drop a stale response: a newer move/refresh superseded this request, or the ship/destination changed
+    // while it was in flight. Without this, a late reply overwrites a fresh move seed with an old route.
+    if (req === _shipRouteReq && S.ship && S.ship.id === shipId && S.ship.destination_node_id === dest) {
+      _map.shipRoute = (r.path && r.path.length) ? r.path : [];
+      _map.shipRouteDest = dest;
+    }
   } catch { /* keep the previous route on a transient failure; the loop retries next frame */ }
   finally { _map.shipRouteFetching = false; }
 }
@@ -182,6 +192,9 @@ export async function moveShipTo(dest, btn = null) {
     const result = await api('POST', `/ships/${S.ship.id}/move`, { destination_node_id: destNodeId });
     // Seed the authoritative remaining route from the move response so the dashed line is correct
     // immediately; the engine's refreshShipRoute keeps it in sync afterward (no per-ship serverPath).
+    // Bump the request token so any in-flight refreshShipRoute fetch (for the pre-redirect state) is
+    // dropped on arrival instead of clobbering this fresh seed.
+    _shipRouteReq++;
     _map.shipRoute = result.path && result.path.length ? result.path : [];
     _map.shipRouteDest = result.destination_node_id;
     if (result.current_node_id && result.current_node_id !== S.ship.current_node_id) {
