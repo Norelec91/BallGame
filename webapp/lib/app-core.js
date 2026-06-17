@@ -487,9 +487,15 @@ async function loadShip() {
   try {
     const data = await api('GET', `/ships/?owner_id=${S.player.id}`);
     const ships = data.ships || [];
+    const prevServerPath = S.ship?.serverPath;
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
     anchorShipEnergy();
-    console.log('[RT loadShip] reloaded S.ship (serverPath is now whatever the list payload had)', { id: S.ship?.id, cur: S.ship?.current_node_id, next: S.ship?.next_hop_node_id, dest: S.ship?.destination_node_id, arr: S.ship?.arrival_epoch_seconds, serverPathAfterReload: S.ship?.serverPath });
+    // Preserve the route across the reload: the /ships list payload carries no serverPath, so without this
+    // it goes undefined for a window and buildRoute collapses to a single next-hop segment until the /path
+    // re-fetch lands (the visible "incomplete route" flicker on every hop). buildRoute re-anchors via
+    // indexOf, so the carried-over route stays correct as hops advance; the re-fetch below refreshes it.
+    if (S.ship && prevServerPath && !S.ship.serverPath) S.ship.serverPath = prevServerPath;
+    console.log('[RT loadShip] reloaded S.ship', { id: S.ship?.id, cur: S.ship?.current_node_id, next: S.ship?.next_hop_node_id, dest: S.ship?.destination_node_id, arr: S.ship?.arrival_epoch_seconds, serverPathAfterReload: S.ship?.serverPath, preservedFromPrev: !!(prevServerPath && S.ship && S.ship.serverPath === prevServerPath) });
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
         const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
