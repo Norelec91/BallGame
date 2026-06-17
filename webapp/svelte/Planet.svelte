@@ -565,14 +565,20 @@
           </div></div>
         </button>
       </div>
+    {/if}
+  </div>
+
+  {#if isOwner}
+    <div class="section">
+      <div class="card-title secondary-title">OWNER CONTROLS</div>
       <button type="button" class="sanctuary-toggle" class:on={p.is_sanctuary} disabled={sanctuaryBusy}
         aria-pressed={p.is_sanctuary} on:click={() => doSetSanctuary(!p.is_sanctuary)}
         title="A sanctuary blocks attacks and conquest here and opens a public chat for ships present">
         <span class="sanctuary-toggle-text"><Icon name="shield" /> Sanctuary</span>
         <span class="sanctuary-switch" aria-hidden="true"><span class="sanctuary-knob"></span></span>
       </button>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   {#if p.is_sanctuary && shipHere}
     <div class="section">
