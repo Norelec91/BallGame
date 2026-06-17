@@ -73,6 +73,7 @@ def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
         .filter(
             Planet.tutorial_owner_id.is_(None),
             Planet.is_capital.is_(False),
+            Planet.is_sanctuary.is_(False),   # sanctuaries are safe zones — NPCs never target them
             or_(*clauses),
         )
         .all()
@@ -98,10 +99,10 @@ def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
 def _is_valid_target(db, planet: Planet, npc_player: NPCPlayer, npc_id: int) -> bool:
     """Re-validate a target under the lock (ownership/flags may have changed since selection). An
     unclaimed, non-tutorial world is a valid claim target only when can_claim is True; an owned one is
-    valid only if not the NPC's own, not a capital/tutorial colony, and not under novice protection. A
-    real player's world is valid only when can_attack_players is True and this NPC is hostile to them
-    (effective standing <= 0); a rival NPC's world only when can_attack_npcs is True."""
-    if planet.is_capital or planet.tutorial_owner_id is not None:
+    valid only if not the NPC's own, not a capital/sanctuary/tutorial colony, and not under novice
+    protection. A real player's world is valid only when can_attack_players is True and this NPC is hostile
+    to them (effective standing <= 0); a rival NPC's world only when can_attack_npcs is True."""
+    if planet.is_capital or planet.is_sanctuary or planet.tutorial_owner_id is not None:
         return False
     if planet.owner_id is None:
         return npc_player.can_claim  # unclaimed neutral world: claimed uncontested only when allowed
