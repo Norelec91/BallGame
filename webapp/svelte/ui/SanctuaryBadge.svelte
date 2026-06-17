@@ -4,4 +4,4 @@
   export let full = true;
 </script>
 
-<span class="sanctuary-badge"><Icon name="shield" /> {full ? 'Sanctuary' : ''}</span>
+<span class="chip chip-accent sanctuary-badge"><Icon name="shield" /> {full ? 'Sanctuary' : ''}</span>

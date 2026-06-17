@@ -1123,7 +1123,7 @@ width:10px !important;height:10px !important;margin-right:2px !important;
    which left the Capital/Novice badge boxes offset from the Level chip box. Vertically centre the row and
    the badges so the badge boxes line up with the Level chip. */
 .row:has(.planet-title-inline){align-items:center;}
-.planet-title-inline .capital-badge,.planet-title-inline .planet-novice-inline{align-self:center;}
+.planet-title-inline .capital-badge,.planet-title-inline .sanctuary-badge,.planet-title-inline .planet-novice-inline{align-self:center;}
 .hold-over{color:var(--danger) !important;}
 .cost-load{color:var(--accent);font-weight:700;}
 :root{
@@ -3467,10 +3467,8 @@ max-width:118px;
   width:10px;height:10px;flex:0 0 10px;color:#ffd37c;opacity:1;
 }
 
-/* Sanctuary badge — mirrors the capital badge, in a calm teal to read as a safe zone. */
-.sanctuary-badge{
-  display:inline-flex;align-items:center;gap:3px;
-}
+/* Sanctuary badge — a chip-accent sibling of the capital badge: same chip shape/size, teal accent
+   (the component renders `chip chip-accent sanctuary-badge`), with the same 10px icon treatment. */
 .sanctuary-badge .rts-icon{
   width:10px;height:10px;flex:0 0 10px;color:#5fd0c4;opacity:1;
 }
