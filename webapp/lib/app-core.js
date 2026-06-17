@@ -131,6 +131,7 @@ async function refreshShipArrival() {
 async function refreshShipHop(previousShip) {
   const previousNodeId = previousShip?.current_node_id ?? null;
   const previousArrival = previousShip?.arrival_epoch_seconds ?? 0;
+  console.log('[RT refreshShipHop] polling (will call loadShip, wiping+refetching serverPath)', { previousNodeId, previousArrival, serverPathBefore: previousShip?.serverPath });
   return refreshShipUntil(ship =>
     !ship ||
     shipVisuallyArrived(ship) ||
@@ -488,11 +489,15 @@ async function loadShip() {
     const ships = data.ships || [];
     S.ship = syncShipTravelAnimation(ships.length ? ships[0] : null);
     anchorShipEnergy();
+    console.log('[RT loadShip] reloaded S.ship (serverPath is now whatever the list payload had)', { id: S.ship?.id, cur: S.ship?.current_node_id, next: S.ship?.next_hop_node_id, dest: S.ship?.destination_node_id, arr: S.ship?.arrival_epoch_seconds, serverPathAfterReload: S.ship?.serverPath });
     if (S.ship?.arrival_epoch_seconds > 0 && S.ship.destination_node_id) {
       try {
         const r = await api('GET', `/ships/${S.ship.id}/path/${S.ship.destination_node_id}`);
+        console.log('[RT loadShip] re-fetched path', { fetchedForDest: S.ship.destination_node_id, gotPath: r.path, pathLen: r.path && r.path.length });
         if (S.ship) S.ship.serverPath = r.path || null;
-      } catch (_) {}
+      } catch (e) { console.log('[RT loadShip] path re-fetch FAILED', e); }
+    } else {
+      console.log('[RT loadShip] SKIPPED path re-fetch', { arr: S.ship?.arrival_epoch_seconds, dest: S.ship?.destination_node_id, serverPathNow: S.ship?.serverPath });
     }
   } catch (e) { console.warn('loadShip:', e); S.ship = null; }
 }

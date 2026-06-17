@@ -250,12 +250,20 @@ function createGalaxyScene(deps) {
     shipHits.push({ x: p.x, y: p.y, wx, wy, r: SHIP_HIT_PX, kind, ship });
   }
 
+  let _routeDbgKey = null;   // TEMP: log buildRoute inputs/outputs once per distinct (route, current) pair
+  let _routeHideKey = null;  // TEMP: log the "route hidden while traveling" case once per distinct state
   function buildRoute(st, ship, fromX, fromY, hex) {
     const sp = ship.serverPath;
     const idx = sp ? sp.indexOf(ship.current_node_id) : -1;
     const rest = idx >= 0 ? sp.slice(idx + 1) : (ship.next_hop_node_id != null ? [ship.next_hop_node_id] : []);
     const pts = [fromX, fromY, 0];
-    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
+    const _missing = [];
+    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); else _missing.push(id); }
+    const _k = (sp || []).join(',') + '|' + ship.current_node_id;
+    if (_k !== _routeDbgKey) {
+      _routeDbgKey = _k;
+      console.log('[RT draw] buildRoute', { serverPath: sp, serverPathLen: sp && sp.length, cur: ship.current_node_id, next: ship.next_hop_node_id, idx, restLen: rest.length, drawnSegments: pts.length / 3 - 1, missingCoordIds: _missing, willHide: pts.length < 6 });
+    }
     if (pts.length < 6) { routeLine.visible = false; return; }
     routeLine.geometry.setPositions(pts);
     routeLine.computeLineDistances();
@@ -371,7 +379,11 @@ function createGalaxyScene(deps) {
         setShip(i++, wx, wy, Math.atan2(next.y - cur.y, next.x - cur.x), 7, ownHex);
         pushHit(wx, wy, 'own', ship);
         buildRoute(st, ship, wx, wy, ownHex);
-      } else routeLine.visible = false;
+      } else {
+        const _hk = ship.current_node_id + '|' + nextId;
+        if (_hk !== _routeHideKey) { _routeHideKey = _hk; console.log('[RT draw] route HIDDEN (traveling but no cur/next coords)', { cur: ship.current_node_id, nextId, hasCurCoords: !!cur, hasNextCoords: !!next, serverPath: sp }); }
+        routeLine.visible = false;
+      }
     } else if (ship && ship.current_node_id != null && nc[ship.current_node_id]) {
       const node = nc[ship.current_node_id];
       const ang = phase % (Math.PI * 2);

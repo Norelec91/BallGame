@@ -150,6 +150,7 @@ export async function moveShipTo(dest, btn = null) {
   await withBtn(btn, async () => {
     const destNodeId = dest.node_id ?? dest.id;
     const result = await api('POST', `/ships/${S.ship.id}/move`, { destination_node_id: destNodeId });
+    console.log('[RT move] server result', { reqDest: destNodeId, resultPath: result.path, pathLen: result.path && result.path.length, resCur: result.current_node_id, resNext: result.next_hop_node_id, resDest: result.destination_node_id, shipCurBefore: S.ship.current_node_id, shipArrBefore: S.ship.arrival_epoch_seconds });
     S.ship.serverPath = result.path && result.path.length ? result.path : null;
     if (result.current_node_id && result.current_node_id !== S.ship.current_node_id) {
       const fromCoords = _map.nodeCoords[result.current_node_id];
@@ -168,6 +169,7 @@ export async function moveShipTo(dest, btn = null) {
     S.ship.departure_epoch_seconds = result.departure_epoch_seconds;
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
     RT.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
+    console.log('[RT move] applied to S.ship', { serverPath: S.ship.serverPath, serverPathLen: S.ship.serverPath && S.ship.serverPath.length, cur: S.ship.current_node_id, next: S.ship.next_hop_node_id, dest: S.ship.destination_node_id, arr: S.ship.arrival_epoch_seconds });
     S.currentPlanet = null;
     _map.selected = null;
     _map.dirty = true;

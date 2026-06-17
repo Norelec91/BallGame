@@ -72,7 +72,9 @@ function startSSE() {
   src.addEventListener('ship', (e) => {
     const data = JSON.parse(e.data);
     if (S.ship?.id === data.id) {
+      console.log('[RT sse ship] tick update', { dataHasServerPath: 'serverPath' in data, dataCur: data.current_node_id, dataNext: data.next_hop_node_id, dataDest: data.destination_node_id, dataArr: data.arrival_epoch_seconds, serverPathBefore: S.ship.serverPath, serverPathLenBefore: S.ship.serverPath && S.ship.serverPath.length });
       S.ship = _hooks.syncShipTravelAnimation({ ...S.ship, ...data });
+      console.log('[RT sse ship] after merge', { serverPathAfter: S.ship.serverPath, serverPathLenAfter: S.ship.serverPath && S.ship.serverPath.length, cur: S.ship.current_node_id, next: S.ship.next_hop_node_id, dest: S.ship.destination_node_id });
       _hooks.anchorShipEnergy();
       (_sseHandlers['ship'] || []).forEach(fn => fn(data));
     } else {
