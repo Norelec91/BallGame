@@ -640,19 +640,31 @@ function createGalaxyScene(deps) {
   function buildSanctuaryGlow(st) {
     const sanct = (st.planets || []).filter((p) => p.is_sanctuary && st.nodeCoords[p.node_id]);
     if (!_sanctMat) {
+      // Twinkle: size + alpha oscillate with uTime; a per-point aPhase makes each sanctuary sparkle out of sync.
       _sanctMat = new THREE.ShaderMaterial({
-        uniforms: { map: { value: dotTex }, size: { value: NODE_PX * 4.5 * DPR }, uColor: { value: new THREE.Color('#5fd0c4') } },
-        vertexShader: `uniform float size; void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=size; }`,
-        fragmentShader: `uniform sampler2D map; uniform vec3 uColor; void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a; if(a<0.02) discard; gl_FragColor=vec4(uColor*t.rgb, a*0.55); }`,
+        uniforms: { map: { value: dotTex }, size: { value: NODE_PX * 4.5 * DPR }, uColor: { value: new THREE.Color('#5fd0c4') }, uTime: { value: 0 } },
+        vertexShader: `
+          attribute float aPhase; uniform float size; uniform float uTime; varying float vTw;
+          void main(){
+            float tw = 0.5 + 0.5*sin(uTime*4.0 + aPhase);   // 0..1 twinkle
+            vTw = tw;
+            gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
+            gl_PointSize = size * (0.65 + 0.55*tw);
+          }`,
+        fragmentShader: `
+          uniform sampler2D map; uniform vec3 uColor; varying float vTw;
+          void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a; if(a<0.02) discard; gl_FragColor=vec4(uColor*t.rgb, a*(0.18 + 0.72*vTw)); }`,
         transparent: true, depthTest: false, blending: THREE.AdditiveBlending,
       });
     }
     if (!sanct.length) { if (sanctuaryGlow) sanctuaryGlow.visible = false; return; }
     const pos = new Float32Array(sanct.length * 3);
+    const phase = new Float32Array(sanct.length);
     let i = 0;
-    for (const p of sanct) { const c = st.nodeCoords[p.node_id]; pos[i * 3] = c.x; pos[i * 3 + 1] = c.y; pos[i * 3 + 2] = 0; i++; }
+    for (const p of sanct) { const c = st.nodeCoords[p.node_id]; pos[i * 3] = c.x; pos[i * 3 + 1] = c.y; pos[i * 3 + 2] = 0; phase[i] = Math.random() * 6.2832; i++; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
     if (sanctuaryGlow) { sanctuaryGlow.geometry.dispose(); sanctuaryGlow.geometry = g; sanctuaryGlow.visible = true; }
     else { sanctuaryGlow = new THREE.Points(g, _sanctMat); sanctuaryGlow.renderOrder = 4; sanctuaryGlow.frustumCulled = false; scene.add(sanctuaryGlow); }
   }
@@ -1032,12 +1044,15 @@ function createGalaxyScene(deps) {
     // Globes visible (zoomed in) → also full rate, so nothing animates at the old ambient 30fps — everything
     // renders at the display rate (aligned). Truly idle (zoomed out, no ships) still returns 0 → no render.
     if (need < 2 && getScale() >= DIVE_WARM) need = 2;
+    // Sanctuary glow twinkles — keep an ambient (~30fps) render going while it's on screen.
+    if (need < 1 && sanctuaryGlow && sanctuaryGlow.visible) need = 1;
     return need;
   }
 
   function render(dt) {
     const r = _rect();
     if (_fpsOn) _profT = performance.now();
+    if (_sanctMat && sanctuaryGlow && sanctuaryGlow.visible) _sanctMat.uniforms.uTime.value = performance.now() / 1000;
     prepDiveGlobes();                            _lap('globes');    // globe size/opacity (_diveState) FIRST, so
     updateShips();                               _lap('ships');     // the ship orbit, labels and selection ring
     updateLabels(dt || 0);                       _lap('labels');    // all track the real planet size this frame
