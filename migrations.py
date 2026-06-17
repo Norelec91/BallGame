@@ -844,6 +844,13 @@ def _m_0039_grant_norelec_owner(db) -> None:
     ))
 
 
+def _m_0040_planet_chat_external(db) -> None:
+    """Allow Telegram-bridged planet-chat messages with no player author: make sanctuary_messages.sender_id
+    nullable and add external_name. Idempotent; a no-op on a freshly created database."""
+    db.execute(text("ALTER TABLE sanctuary_messages ALTER COLUMN sender_id DROP NOT NULL"))
+    db.execute(text("ALTER TABLE sanctuary_messages ADD COLUMN IF NOT EXISTS external_name VARCHAR(64)"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1036,6 +1043,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0039_grant_norelec_owner",
         "Grant game-owner (players.is_owner = TRUE) to the player 'Norelec'",
         _m_0039_grant_norelec_owner,
+    ),
+    (
+        "0040_planet_chat_external",
+        "Planet chat: make sanctuary_messages.sender_id nullable and add external_name (Telegram bridge)",
+        _m_0040_planet_chat_external,
     ),
 ]
 

@@ -387,6 +387,9 @@ text-align:right;
 .dm-msg.dm-mine .dm-msg-text{
 text-align:right;color:var(--text-accent);
 }
+/* External (Telegram-bridged) messages: a distinct Telegram-blue so they read as coming from outside. */
+.dm-msg.dm-external .dm-msg-meta{color:#4aa8e0;}
+.dm-msg.dm-external .dm-msg-text{color:#7cc6f0;}
 #dm-compose{
 display:flex;gap:6px;
 }

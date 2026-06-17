@@ -48,3 +48,16 @@ def add_planet_chat_message(db: Session, node_id: int, sender_id: int, text: str
     )
     db.add(msg)
     return msg
+
+
+def add_external_planet_chat_message(db: Session, node_id: int, external_name: str, text: str) -> PlanetChatMessage:
+    """A planet-chat message with no player author (bridged in from Telegram); external_name is the display name."""
+    msg = PlanetChatMessage(
+        node_id=node_id,
+        sender_id=None,
+        external_name=external_name,
+        text=text,
+        created_at=int(time.time()),
+    )
+    db.add(msg)
+    return msg

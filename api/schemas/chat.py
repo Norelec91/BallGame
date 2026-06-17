@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -37,18 +37,21 @@ class DmSendRequest(BaseModel):
 class PlanetChatMessageResponse(BaseModel):
     id: int
     node_id: int
-    sender_id: int
+    sender_id: Optional[int] = None
     sender_username: str
+    is_external: bool = False   # True for messages bridged in from Telegram (no player author)
     text: str
     created_at: int
 
     @classmethod
     def from_msg(cls, msg) -> "PlanetChatMessageResponse":
+        external = getattr(msg, "external_name", None)
         return cls(
             id=msg.id,
             node_id=msg.node_id,
             sender_id=msg.sender_id,
-            sender_username=msg.sender.username if msg.sender else "?",
+            sender_username=external if external else (msg.sender.username if msg.sender else "?"),
+            is_external=external is not None,
             text=msg.text,
             created_at=msg.created_at,
         )

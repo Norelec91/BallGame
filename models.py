@@ -320,7 +320,9 @@ class PlanetChatMessage(Base):
 
     id         = Column(BigInteger, primary_key=True, autoincrement=True)
     node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_sanctmsg_node",   ondelete="CASCADE"), nullable=False, index=True)
-    sender_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_sanctmsg_sender", ondelete="CASCADE"), nullable=False, index=True)
+    # NULL for messages bridged in from Telegram (no player author); then external_name holds the display name.
+    sender_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_sanctmsg_sender", ondelete="CASCADE"), nullable=True, index=True)
+    external_name = Column(String(64), nullable=True)
     text       = Column(Text, nullable=False)
     created_at = Column(BigInteger, nullable=False)
     sender     = relationship("Player", foreign_keys=[sender_id])

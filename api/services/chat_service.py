@@ -7,7 +7,7 @@ from api.schemas.chat import (
     PlanetChatResponse,
 )
 from api.schemas.limits import CHAT_MESSAGE_MAX_LENGTH
-from api.services.after_commit import publish_after_commit
+from api.services.after_commit import enqueue_after_commit, publish_after_commit
 from models import Planet, Ship
 from repositories.chat import (
     add_direct_message,
@@ -78,4 +78,8 @@ def send_planet_chat_message(db, ship, text: str) -> PlanetChatMessageResponse:
         if present.owner_id and present.owner_id not in notified:
             publish_after_commit(db, present.owner_id, "planet_chat", payload)
             notified.add(present.owner_id)
+    # Mirror to the Telegram group when this is the bridged sanctuary (fires only on commit).
+    from api.services import telegram_chat_bridge_service
+    if telegram_chat_bridge_service.is_bridge_node(db, node_id):
+        enqueue_after_commit(db, lambda: telegram_chat_bridge_service.forward_to_group(response.sender_username, text))
     return response

@@ -220,6 +220,13 @@ def _get_updates(offset, timeout: int) -> list:
 # --- Message routing ---
 
 def _process_message(message: dict) -> None:
+    # Route messages from the chat-bridge group to the planet-chat bridge (this is the single getUpdates
+    # consumer, so the bridge piggybacks on it rather than starting a second poller).
+    from api.services import telegram_chat_bridge_service
+    if telegram_chat_bridge_service.maybe_handle(message):
+        return
+    if not CONQUISTER_ENABLED:
+        return  # poller may be running only for the chat bridge — don't run the minigame
     text = (message.get("text") or "").strip()
     if not text:
         return
@@ -320,14 +327,17 @@ def _poll_loop() -> None:
 
 
 def start() -> None:
-    """Start the minigame poller in a daemon thread when enabled and configured."""
-    if not CONQUISTER_ENABLED:
+    """Start the single Telegram getUpdates poller in a daemon thread. Runs when the conquister minigame is
+    enabled OR the planet-chat Telegram bridge is configured — both share this one poller (two getUpdates
+    consumers on the same bot token would conflict)."""
+    from api.services import telegram_chat_bridge_service
+    if not CONQUISTER_ENABLED and not telegram_chat_bridge_service.is_enabled():
         return
     if not TELEGRAM_BOT_TOKEN:
-        logger.warning("TELEGRAM_CONQUISTER_ENABLED is set but TELEGRAM_BOT_TOKEN is missing; poller not started")
+        logger.warning("Telegram poller requested but TELEGRAM_BOT_TOKEN is missing; poller not started")
         return
     _stop.clear()
-    threading.Thread(target=_poll_loop, name="conquister-poller", daemon=True).start()
+    threading.Thread(target=_poll_loop, name="telegram-poller", daemon=True).start()
 
 
 def stop() -> None:
