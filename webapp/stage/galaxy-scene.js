@@ -205,7 +205,9 @@ function createGalaxyScene(deps) {
   const SHIP_MAX = 1024;
   const shipMesh = new THREE.InstancedMesh(makeShipGeometry(), new THREE.MeshBasicMaterial({ depthTest: false, side: THREE.DoubleSide }), SHIP_MAX);
   shipMesh.count = 0; shipMesh.frustumCulled = false; shipMesh.renderOrder = 20;
-  scene.add(shipMesh);
+  // In the overlay pass (rendered AFTER the dive globes), so ships draw ON TOP of the planet globes
+  // instead of being painted over by them (the main scene renders before drawDiveGlobes).
+  overlayScene.add(shipMesh);
 
   const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
     color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, linewidth: ROUTE_LINE_PX, worldUnits: false,
@@ -213,7 +215,7 @@ function createGalaxyScene(deps) {
   routeLine.visible = false; routeLine.frustumCulled = false; routeLine.renderOrder = 3;
   scene.add(routeLine);
 
-  const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; scene.add(shipSelRing);
+  const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; overlayScene.add(shipSelRing);
 
   let shipHits = [], clusterHits = [];
   let _orbitPhase = 0, _orbitLastT = 0;   // integrated orbit angle + last sample time (zoom-aware orbit speed)
