@@ -85,6 +85,22 @@ function createGalaxyScene(deps) {
     const g = cv.getContext('2d'); g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 2, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
     const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   })();
+  // A 4-point star glint (soft core + cross spikes) for the twinkling sanctuary marker.
+  const starTex = (() => {
+    const s = 64, cx = s / 2, cy = s / 2, cv = document.createElement('canvas'); cv.width = cv.height = s;
+    const g = cv.getContext('2d');
+    let core = g.createRadialGradient(cx, cy, 0, cx, cy, s * 0.16);
+    core.addColorStop(0, 'rgba(255,255,255,1)'); core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core; g.beginPath(); g.arc(cx, cy, s * 0.16, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = 'lighter';
+    let hg = g.createLinearGradient(0, cy, s, cy);
+    hg.addColorStop(0, 'rgba(255,255,255,0)'); hg.addColorStop(0.5, 'rgba(255,255,255,0.95)'); hg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hg; g.fillRect(0, cy - 1, s, 2);
+    let vg = g.createLinearGradient(cx, 0, cx, s);
+    vg.addColorStop(0, 'rgba(255,255,255,0)'); vg.addColorStop(0.5, 'rgba(255,255,255,0.95)'); vg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = vg; g.fillRect(cx - 1, 0, 2, s);
+    const t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+  })();
 
   // Overlay scene: labels (text sprites) and the selection ring render here in a
   // pass AFTER the dive globes (all depthTest:false), so they sit on top of the globes. Being inside the
@@ -163,8 +179,9 @@ function createGalaxyScene(deps) {
   // visible subset is rebuilt only when panning into new grid cells (or on recolor), via the node grid.
   let _edgesByNode = null, _allEdges = null, _edgeViewKey = null, _edgesDirty = false;
   let pathLine = null;             // selected ship/route path
-  let sanctuaryGlow = null;        // additive glow Points behind sanctuary planets ("illuminated")
-  let _sanctMat = null;
+  let sanctuaryStar = null;        // twinkling star marker on sanctuary planets (visible from afar)
+  let _starMat = null;
+  let _sanctCount = 0;
   // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
   // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
   const _lineMaterials = [];
@@ -557,7 +574,7 @@ function createGalaxyScene(deps) {
         colAttr.needsUpdate = true;
       }
     }
-    buildSanctuaryGlow(st);   // sanctuary flag may have changed (SSE 'planet' delta) → refresh the glow
+    buildSanctuaryStars(st);   // sanctuary flag may have changed (SSE 'planet' delta) → refresh the glow
     _edgesDirty = true;   // territory edge colours follow ownership → rebuild the visible edges in render()
     _dirtyRender = true;
   }
@@ -631,33 +648,35 @@ function createGalaxyScene(deps) {
       nodePoints.renderOrder = 5;
       scene.add(nodePoints);
     }
-    buildSanctuaryGlow(st);
+    buildSanctuaryStars(st);
   }
 
   // A soft additive teal halo behind every sanctuary planet so they read as "illuminated" on the map.
   // One Points cloud for all sanctuaries; rebuilt on geometry rebuild (buildNodes) and on recolour (the
   // sanctuary flag changes via an SSE 'planet' delta → colorDirty → recolor).
-  function buildSanctuaryGlow(st) {
+  function buildSanctuaryStars(st) {
     const sanct = (st.planets || []).filter((p) => p.is_sanctuary && st.nodeCoords[p.node_id]);
-    if (!_sanctMat) {
-      // Twinkle: size + alpha oscillate with uTime; a per-point aPhase makes each sanctuary sparkle out of sync.
-      _sanctMat = new THREE.ShaderMaterial({
-        uniforms: { map: { value: dotTex }, size: { value: NODE_PX * 4.5 * DPR }, uColor: { value: new THREE.Color('#5fd0c4') }, uTime: { value: 0 } },
+    _sanctCount = sanct.length;
+    if (!_starMat) {
+      // A twinkling 4-point star: per-point aPhase makes each sanctuary sparkle out of sync; uFade hides the
+      // star as you zoom into the globe (it's a "from afar" effect). Sharp twinkle curve reads as a star.
+      _starMat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: starTex }, size: { value: NODE_PX * 3.2 * DPR }, uColor: { value: new THREE.Color('#bdeee6') }, uTime: { value: 0 }, uFade: { value: 1 } },
         vertexShader: `
           attribute float aPhase; uniform float size; uniform float uTime; varying float vTw;
           void main(){
-            float tw = 0.5 + 0.5*sin(uTime*4.0 + aPhase);   // 0..1 twinkle
+            float tw = pow(0.5 + 0.5*sin(uTime*5.0 + aPhase), 1.6);   // 0..1, sharpened
             vTw = tw;
             gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
-            gl_PointSize = size * (0.65 + 0.55*tw);
+            gl_PointSize = size * (0.5 + 0.9*tw);
           }`,
         fragmentShader: `
-          uniform sampler2D map; uniform vec3 uColor; varying float vTw;
-          void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a; if(a<0.02) discard; gl_FragColor=vec4(uColor*t.rgb, a*(0.18 + 0.72*vTw)); }`,
+          uniform sampler2D map; uniform vec3 uColor; uniform float uFade; varying float vTw;
+          void main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a*uFade*(0.15 + 0.85*vTw); if(a<0.01) discard; gl_FragColor=vec4(uColor, a); }`,
         transparent: true, depthTest: false, blending: THREE.AdditiveBlending,
       });
     }
-    if (!sanct.length) { if (sanctuaryGlow) sanctuaryGlow.visible = false; return; }
+    if (!sanct.length) { if (sanctuaryStar) sanctuaryStar.visible = false; return; }
     const pos = new Float32Array(sanct.length * 3);
     const phase = new Float32Array(sanct.length);
     let i = 0;
@@ -665,8 +684,8 @@ function createGalaxyScene(deps) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-    if (sanctuaryGlow) { sanctuaryGlow.geometry.dispose(); sanctuaryGlow.geometry = g; sanctuaryGlow.visible = true; }
-    else { sanctuaryGlow = new THREE.Points(g, _sanctMat); sanctuaryGlow.renderOrder = 4; sanctuaryGlow.frustumCulled = false; scene.add(sanctuaryGlow); }
+    if (sanctuaryStar) { sanctuaryStar.geometry.dispose(); sanctuaryStar.geometry = g; sanctuaryStar.visible = true; }
+    else { sanctuaryStar = new THREE.Points(g, _starMat); sanctuaryStar.renderOrder = 6; sanctuaryStar.frustumCulled = false; scene.add(sanctuaryStar); }
   }
 
   // Visible-world rectangle (+ margin px) in world units — shared by the node-grid query and ship culling.
@@ -1044,15 +1063,21 @@ function createGalaxyScene(deps) {
     // Globes visible (zoomed in) → also full rate, so nothing animates at the old ambient 30fps — everything
     // renders at the display rate (aligned). Truly idle (zoomed out, no ships) still returns 0 → no render.
     if (need < 2 && getScale() >= DIVE_WARM) need = 2;
-    // Sanctuary glow twinkles — keep an ambient (~30fps) render going while it's on screen.
-    if (need < 1 && sanctuaryGlow && sanctuaryGlow.visible) need = 1;
+    // Sanctuary star twinkles — keep an ambient (~30fps) render going while it's on screen.
+    if (need < 1 && sanctuaryStar && sanctuaryStar.visible) need = 1;
     return need;
   }
 
   function render(dt) {
     const r = _rect();
     if (_fpsOn) _profT = performance.now();
-    if (_sanctMat && sanctuaryGlow && sanctuaryGlow.visible) _sanctMat.uniforms.uTime.value = performance.now() / 1000;
+    if (_starMat && sanctuaryStar && _sanctCount > 0) {
+      const fade = clamp01(1 - (getScale() - DIVE_START) / (DIVE_FULL - DIVE_START));   // twinkle from afar; gone at the globe
+      sanctuaryStar.visible = fade > 0.01;
+      if (sanctuaryStar.visible) { _starMat.uniforms.uTime.value = performance.now() / 1000; _starMat.uniforms.uFade.value = fade; }
+    } else if (sanctuaryStar) {
+      sanctuaryStar.visible = false;
+    }
     prepDiveGlobes();                            _lap('globes');    // globe size/opacity (_diveState) FIRST, so
     updateShips();                               _lap('ships');     // the ship orbit, labels and selection ring
     updateLabels(dt || 0);                       _lap('labels');    // all track the real planet size this frame
@@ -1101,7 +1126,7 @@ function createGalaxyScene(deps) {
     if (_fpsTimer) clearInterval(_fpsTimer);
     if (_fpsEl && _fpsEl.parentNode) _fpsEl.parentNode.removeChild(_fpsEl);
     controls.dispose();
-    [nodePoints, sanctuaryGlow, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
+    [nodePoints, sanctuaryStar, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
       if (!o) return; scene.remove(o); overlayScene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
     for (const s of labels.values()) { overlayScene.remove(s.spr); s.spr.material.dispose(); }
@@ -1109,6 +1134,7 @@ function createGalaxyScene(deps) {
     for (const e of _texCache.values()) e.tex.dispose();
     _texCache.clear();
     dotTex.dispose();
+    starTex.dispose();
     clearStage();   // the renderer is shared (owned by webgl-stage); just clear the galaxy's last frame
   }
 
