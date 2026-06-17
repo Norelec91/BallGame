@@ -71,6 +71,13 @@ export async function fetchOwnership(api) {
   try { return (await api('GET', '/galaxy/ownership')).owners || []; } catch { return []; }
 }
 
+// Live appearance snapshot as [ [node_id, [atmosphere, temperature, grass, plants, trees, hue]], ... ] for
+// every visible planet. Like ownership it rides OUTSIDE the cached static graph, so terraforms show on the
+// map without a topology re-download; fetched at boot and re-synced, with per-planet SSE deltas in between.
+export async function fetchAppearance(api) {
+  try { return (await api('GET', '/galaxy/appearance')).appearance || []; } catch { return []; }
+}
+
 // Current server topology version (cheap), to decide whether a galaxy_updated means new nodes (re-download)
 // or just ownership churn (re-sync only).
 export async function fetchVersion(api) {

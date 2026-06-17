@@ -135,16 +135,13 @@ def galaxy_graph(db: Session, player) -> dict:
     _missing = [i for (i, _nm, x, y) in node_rows if x is None or y is None]
     _fallback = node_positions(_missing) if _missing else {}
     # Planet info per node. A node with no planet renders as a plain node, not a coloured planet. `pid` =
-    # planet id
-    # (for /planets/{id} detail on selection); `ap` = [atmosphere, temperature, grass, plants, trees, hue]
-    # so the in-map 3D globes skin locally with NO per-planet detail fetch. Appearance rides in the cached
-    # graph (cosmetic; the owner's live terraforms update via SSE, others' are eventual until a re-download).
+    # planet id (for /planets/{id} detail on selection). Appearance (terraform/cosmetic) is NOT baked here:
+    # it rides in the live galaxy_appearance snapshot so terraforms show on the map without a topology
+    # re-download (this graph is cached in IndexedDB under the topology version, which terraform never bumps).
     pinfo = {
-        nid: (pid, bool(cap), [a or 0, t or 0, g or 0, pl or 0, tr or 0, hue], bool(sanc))
-        for (nid, pid, cap, a, t, g, pl, tr, hue, sanc) in visible_planets_query(db, player).with_entities(
-            Planet.node_id, Planet.id, Planet.is_capital,
-            Planet.atmosphere, Planet.temperature, Planet.grass, Planet.plants, Planet.trees, Planet.hue,
-            Planet.is_sanctuary,
+        nid: (pid, bool(cap), bool(sanc))
+        for (nid, pid, cap, sanc) in visible_planets_query(db, player).with_entities(
+            Planet.node_id, Planet.id, Planet.is_capital, Planet.is_sanctuary,
         ).all()
     }
     nodes = []
@@ -153,10 +150,9 @@ def galaxy_graph(db: Session, player) -> dict:
         if x is None or y is None:
             x, y = _fallback[i]
         n = {"id": i, "name": nm, "x": x, "y": y, "p": 1 if info else 0,
-             "c": 1 if (info and info[1]) else 0, "s": 1 if (info and info[3]) else 0}
+             "c": 1 if (info and info[1]) else 0, "s": 1 if (info and info[2]) else 0}
         if info:
             n["pid"] = info[0]
-            n["ap"] = info[2]
         nodes.append(n)
     edges = [[a, b] for (a, b, _w) in map_edges(db, player)]
     return {"nodes": nodes, "edges": edges}
@@ -167,6 +163,20 @@ def galaxy_ownership(db: Session, player) -> dict:
     neutral on the client). Small (ints only); fetched once at boot, then kept fresh via SSE deltas."""
     rows = visible_planets_query(db, player).with_entities(Planet.node_id, Planet.owner_id).all()
     return {"owners": [[nid, oid] for (nid, oid) in rows if oid is not None]}
+
+
+def galaxy_appearance(db: Session, player) -> dict:
+    """Live appearance snapshot: [node_id, [atmosphere, temperature, grass, plants, trees, hue]] for every
+    visible planet, driving the in-map dive globe skins. Kept OUT of the cached static graph so terraforms
+    show on the map without a topology re-download; fetched at boot, then kept fresh via SSE deltas. Unlike
+    ownership this is NOT sparse — every visible planet is sent, since there is no single default to assume
+    client-side (and future per-planet random baselines would break an 'absence = barren' shorthand)."""
+    rows = visible_planets_query(db, player).with_entities(
+        Planet.node_id, Planet.atmosphere, Planet.temperature,
+        Planet.grass, Planet.plants, Planet.trees, Planet.hue,
+    ).all()
+    return {"appearance": [[nid, [a or 0, t or 0, g or 0, pl or 0, tr or 0, hue]]
+                           for (nid, a, t, g, pl, tr, hue) in rows]}
 
 
 

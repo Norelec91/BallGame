@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep
-from api.services.planet_service import galaxy_graph, galaxy_ownership, galaxy_version
+from api.services.planet_service import galaxy_appearance, galaxy_graph, galaxy_ownership, galaxy_version
 
 router = APIRouter(prefix="/galaxy", tags=["galaxy"])
 
@@ -33,3 +33,10 @@ def read_galaxy_graph(db: Session = Depends(get_db), current_player=Depends(get_
 def read_galaxy_ownership(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
     """Live ownership snapshot (node_id → owner_id) for colouring; refreshed via SSE after the boot fetch."""
     return galaxy_ownership(db, current_player)
+
+
+@router.get("/appearance")
+def read_galaxy_appearance(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    """Live appearance snapshot (node_id → terraform/cosmetic stats) for the in-map dive globes; refreshed
+    via SSE after the boot fetch. Kept out of the cached graph so terraforms show without a re-download."""
+    return galaxy_appearance(db, current_player)

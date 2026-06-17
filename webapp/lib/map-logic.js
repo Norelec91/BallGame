@@ -10,7 +10,7 @@ import {
   createTravelAnim, clearTopAlert, withBtn,
 } from './app-core.js';
 import { computeLayoutBounds } from './galaxy-layout.js';
-import { fetchGraph, fetchOwnership, fetchVersion } from './galaxy-store.js';
+import { fetchGraph, fetchOwnership, fetchVersion, fetchAppearance } from './galaxy-store.js';
 
 export const GAIA_COLOR = '#ffffff';
 export const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;
@@ -48,21 +48,28 @@ export function mapPickRadii() {
   };
 }
 
+// Build the node_id -> appearance map the dive globes skin from, out of the live snapshot rows
+// [ [node_id, [atmosphere, temperature, grass, plants, trees, hue]], ... ].
+function appearanceMap(rows) {
+  const m = {};
+  for (const [nid, a] of rows) m[nid] = { atmosphere: a[0], temperature: a[1], grass: a[2], plants: a[3], trees: a[4], hue: a[5] };
+  return m;
+}
+
 // Load the WHOLE galaxy from the local store (IndexedDB-cached static graph + live ownership) and build
 // the scene's working state. Positions are derived from the id, so nothing here is per-viewport — after
 // this, pan/zoom never touch the network. Called once on engine start and again only when the topology
 // version changes (new planets).
 export async function reloadMapData() {
-  const [graph, owners] = await Promise.all([fetchGraph(api), fetchOwnership(api)]);
+  const [graph, owners, appearance] = await Promise.all([fetchGraph(api), fetchOwnership(api), fetchAppearance(api)]);
   const nodes = (graph && graph.nodes) || [];
   _map.graphVersion = (graph && graph.version) || null;
 
   const ownerMap = {};
   for (const [nid, oid] of owners) ownerMap[nid] = oid;
-  // In-map globe appearance rides in the graph node's `ap` = [atmosphere,temperature,grass,plants,trees,hue].
-  const appMap = {};
-  for (const n of nodes) { const a = n.ap; if (a) appMap[n.id] = { atmosphere: a[0], temperature: a[1], grass: a[2], plants: a[3], trees: a[4], hue: a[5] }; }
-  _map.appearance = appMap;
+  // In-map globe appearance is a LIVE snapshot (not baked into the cached graph), so terraforms show on the
+  // map without a topology re-download: node_id -> [atmosphere,temperature,grass,plants,trees,hue].
+  _map.appearance = appearanceMap(appearance);
 
   // Positions are stored server-side (space_nodes.x/y, relaxed for non-overlap) and shipped per node,
   // so the client draws them directly instead of recomputing the id formula (computeGraphLayout).
