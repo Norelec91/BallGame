@@ -33,6 +33,7 @@ class PlanetBase(BaseModel):
     carnivores: int = 0
     last_mine_check: int = 0
     is_capital: bool = False
+    is_sanctuary: bool = False
     last_decay_check: int = 0
     grass_names: List[str] = Field(default_factory=list)
     plant_names: List[str] = Field(default_factory=list)
@@ -120,6 +121,7 @@ class MapPlanetResponse(OrmBaseModel):
     owner_id: Optional[int] = None
     owner: Optional[PlayerPublicResponse] = None
     is_capital: bool = False
+    is_sanctuary: bool = False
     level: int = 0
     stability: int = 0
     ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
