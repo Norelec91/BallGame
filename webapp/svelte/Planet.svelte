@@ -157,6 +157,7 @@
   let error = '';
   let mode = 'none';        // 'none' | 'enemy' | 'planet'
   let isOwner = false;
+  let isGameOwner = false;   // game owner/admin — may designate any planet a sanctuary
   let shipHere = false;
   let canAct = false;       // enemy view with ship in orbit
   let planetItems = [];     // owner deposit
@@ -248,6 +249,7 @@
     S.currentPlanet = pp;
     shipHere = shipAtPlanet(S.ship, pp);
     isOwner = pp.owner_id === S.player?.id;
+    isGameOwner = !!(S.player?.is_admin || S.player?.is_owner);
     if (!shipHere && !isOwner) { p = pp; mode = 'enemy'; canAct = false; loading = false; afterRender(); return; }
     try {
       const pd = await api('GET', `/planets/${pp.id}`);
@@ -568,7 +570,7 @@
     {/if}
   </div>
 
-  {#if isOwner}
+  {#if isGameOwner}
     <div class="section">
       <div class="card-title secondary-title">OWNER CONTROLS</div>
       <button type="button" class="sanctuary-toggle" class:on={p.is_sanctuary} disabled={sanctuaryBusy}

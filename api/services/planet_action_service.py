@@ -504,22 +504,23 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
 
 
 def set_sanctuary(db, planet: Planet, on: bool) -> bool:
-    """Owner toggles their planet's sanctuary safe zone on/off. Propagates a 'planet' SSE delta to the
-    owner and any ships present at the node (badges update live), then broadcasts galaxy_updated so
-    clients refetch the static graph (which carries the flag). Returns the new is_sanctuary state."""
+    """The GAME owner/admin toggles a planet's sanctuary safe zone on/off (any planet — owned or neutral).
+    Propagates a 'planet' SSE delta to the planet owner (if any) and any ships present at the node (badges
+    update live), then broadcasts galaxy_updated so clients refetch the static graph (which carries the
+    flag). Returns the new is_sanctuary state."""
     planet = lock_for_action(db, planet)
     if planet is None:
         raise HTTPException(status_code=404, detail="Planet not found")
-    if planet.owner_id is None:
-        raise HTTPException(status_code=400, detail="Only an owned planet can be a sanctuary")
     planet.is_sanctuary = bool(on)
     db.flush()
     try:
         from api.services.tick_service import _planet_payload
         from models import Ship as ShipModel
         payload = _planet_payload(planet)
-        notified = {planet.owner_id}
-        publish_after_commit(db, planet.owner_id, "planet", payload)
+        notified = set()
+        if planet.owner_id is not None:
+            notified.add(planet.owner_id)
+            publish_after_commit(db, planet.owner_id, "planet", payload)
         for watcher in db.query(ShipModel).filter(
             ShipModel.current_node_id == planet.node_id,
             ShipModel.arrival_epoch_seconds == 0,
@@ -563,6 +564,8 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
         raise HTTPException(status_code=400, detail="Ship is not orbiting this planet")
     if planet.owner_id is not None:
         raise HTTPException(status_code=400, detail="Planet is already owned")
+    if planet.is_sanctuary:
+        raise HTTPException(status_code=400, detail="Cannot claim a sanctuary")
     if planet.tutorial_owner_id is not None and planet.tutorial_owner_id != ship.owner_id:
         raise HTTPException(status_code=404, detail="Planet not found")
 

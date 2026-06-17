@@ -54,6 +54,7 @@ class PlayerPublicResponse(OrmBaseModel):
 
 class PlayerResponse(PlayerBase, OrmBaseModel):
     id: int
+    is_owner: bool = False   # game owner (super-admin); response-only, never accepted on create/update
 
     @computed_field
     @property

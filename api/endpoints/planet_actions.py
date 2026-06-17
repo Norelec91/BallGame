@@ -140,8 +140,10 @@ def do_terraform(planet_id: int, body: TerraformRequest, db=Depends(get_db), cur
 
 @router.post("/{planet_id}/sanctuary", response_model=SanctuaryResponse)
 def do_set_sanctuary(planet_id: int, body: SanctuaryRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    # Sanctuaries are designated by the GAME owner/admin, not the planet's owner.
+    if not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Game owner only")
     planet = get_planet_or_404(planet_id, db)
-    _require_planet_owner(planet, current_player)
     is_sanctuary = set_sanctuary(db, planet, body.on)
     return SanctuaryResponse(planet_id=planet_id, is_sanctuary=is_sanctuary)
 
