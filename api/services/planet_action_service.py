@@ -421,7 +421,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
             announce(
                 db,
                 planet_conquest_repelled(
-                    defender.username if defender else "A commander",
+                    defender.username if defender else "A player",
                     _planet_name(planet),
                     attacker_name,
                 ),
@@ -467,7 +467,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
             planet_conquered(
                 attacker_name,
                 _planet_name(planet),
-                defender.username if defender else "an unknown commander",
+                defender.username if defender else "an unknown player",
             ),
         )
 
@@ -615,7 +615,7 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
         pass
 
     owner = db.get(Player, ship.owner_id)
-    announce(db, planet_claimed(owner.username if owner else "A commander", node.name))
+    announce(db, planet_claimed(owner.username if owner else "A player", node.name))
 
     return ClaimResult(
         planet_id=planet.id,

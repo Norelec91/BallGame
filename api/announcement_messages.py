@@ -10,8 +10,8 @@ other string in English.
 """
 
 
-def commander_joined(username: str) -> str:
-    return f"🚀 Un nuovo comandante è entrato nella galassia: {username}!"
+def player_joined(username: str) -> str:
+    return f"🚀 Un nuovo giocatore è entrato nella galassia: {username}!"
 
 
 def planet_conquered(attacker: str, planet_name: str, defender: str) -> str:

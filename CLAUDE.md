@@ -192,7 +192,7 @@ wired by `app-core.js` at init — keeping the module a leaf and the import grap
 
 ## Telegram Announcer (Public Feed)
 
-A one-way public feed that posts notable game events (new commanders, conquests,
+A one-way public feed that posts notable game events (new players, conquests,
 combat outcomes) to a single Telegram channel/group. It runs inside the API
 process and is modeled on the FCM push path: fire-and-forget in a daemon thread,
 a no-op when unconfigured, and it never raises into the caller.

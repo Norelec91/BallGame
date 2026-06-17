@@ -214,7 +214,7 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
             counts[owner] = counts.get(owner, 0) + 1
 
     # Hostile NPC players (negative ids) are listed separately at the bottom under their own
-    # name, in their own palette color; real commanders (positive ids) are ranked above by planet count.
+    # name, in their own palette color; real players (positive ids) are ranked above by planet count.
     npc_counts = {o: c for o, c in counts.items() if o < 0}
     player_counts = {o: c for o, c in counts.items() if o >= 0}
 
@@ -222,7 +222,7 @@ def _draw_legend(draw: ImageDraw.ImageDraw, data: dict) -> None:
     ranked = sorted(player_counts.items(), key=lambda kv: kv[1], reverse=True)
     max_players = 14
     for owner, count in ranked[:max_players]:
-        label = data["owner_names"].get(owner, f"Comandante {owner}")
+        label = data["owner_names"].get(owner, f"Giocatore {owner}")
         entries.append((_player_color(owner, owner_colors.get(owner)), label, count))
     if len(ranked) > max_players:
         others = sum(c for _o, c in ranked[max_players:])
@@ -269,13 +269,13 @@ def build_caption(data: dict) -> str:
     """Italian player-facing caption summarizing the snapshot."""
     planets = data["planets"]
     total = len(planets)
-    # Hostile NPC players live in the negative id space; real commanders keep positive ids.
+    # Hostile NPC players live in the negative id space; real players keep positive ids.
     npc = sum(1 for _n, o, _c in planets if o is not None and o < 0)
     neutral = sum(1 for _n, o, _c in planets if o is None)
     conquered = total - npc - neutral
-    commanders = len({o for _n, o, _c in planets if o is not None and o >= 0})
+    players = len({o for _n, o, _c in planets if o is not None and o >= 0})
     return (f"🗺 La galassia adesso — {total} pianeti: {conquered} conquistati da "
-            f"{commanders} comandanti, {npc} di fazioni ostili, {neutral} liberi.")
+            f"{players} giocatori, {npc} di fazioni ostili, {neutral} liberi.")
 
 
 # ── Telegram I/O ─────────────────────────────────────────────────────────────

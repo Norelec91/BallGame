@@ -211,7 +211,7 @@ async function withBtn(btn, fn) {
 // else falls back to a deterministic rotation keyed by player id. Real players (positive ids) walk
 // the palette from the FRONT (id 1 -> color 1 Blue, id 2 -> color 2 Red, ...); NPC players (negative
 // ids) walk it from the BACK, so -1 -> color 12 (last), -2 -> color 11, -3 -> color 10, ... This
-// keeps NPCs visually clear of the early commanders. Both directions wrap, so the palette repeats
+// keeps NPCs visually clear of the early players. Both directions wrap, so the palette repeats
 // once there are more than twelve of either; a player always renders in the same color. No hue is
 // reserved: route preview and on-path highlights are drawn in the player's own color (see
 // galaxy-scene.js), so player colors no longer compete with the UI accent/warn.

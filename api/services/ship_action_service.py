@@ -442,7 +442,7 @@ def _execute_boarding(db, ship: Ship, target: Ship) -> list:
             db,
             ship_boarded(
                 attacker_name,
-                target_owner.username if target_owner else "a commander",
+                target_owner.username if target_owner else "a player",
                 target.name,
             ),
         )
@@ -584,9 +584,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         announce(
             db,
             ship_defeated(
-                winner_owner.username if winner_owner else "A commander",
+                winner_owner.username if winner_owner else "A player",
                 result.winner.name,
-                loser_owner.username if loser_owner else "a commander",
+                loser_owner.username if loser_owner else "a player",
                 result.loser.name,
             ),
         )

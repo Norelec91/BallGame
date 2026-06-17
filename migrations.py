@@ -726,7 +726,7 @@ def _m_0035_reposition_galaxy(db) -> None:
 
 
 def _m_0036_compact_by_ownership(db) -> None:
-    """Re-pack players by ownership: human commanders to the galaxy centre, NPCs out at the arm
+    """Re-pack players by ownership: human players to the galaxy centre, NPCs out at the arm
     extremes (rim), neutral planets filling the middle. This PERMUTES the existing collision-free
     positions across nodes — the set of x/y stays identical, only which node sits where changes — so
     the guaranteed minimum separation is preserved. Each node keeps its id / planet / ship / name /

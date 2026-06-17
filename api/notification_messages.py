@@ -130,7 +130,7 @@ def planet_conquest_repelled_notice(planet_name: str, attacker: str) -> str:
 
 def novice_protection_ended_notice() -> str:
     return (
-        "You attacked another commander, so your novice protection has ended. "
+        "You attacked another player, so your novice protection has ended. "
         "Your ships and planets can now be targeted by other players."
     )
 

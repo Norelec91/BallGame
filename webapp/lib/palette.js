@@ -1,6 +1,6 @@
 'use strict';
 
-/* Player/owner colour palette: the 12 commander colours and override-aware resolution. Depends only
+/* Player/owner colour palette: the 12 player colours and override-aware resolution. Depends only
  * on app-state (S.player), so it's a leaf module.
  */
 

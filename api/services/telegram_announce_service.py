@@ -1,6 +1,6 @@
 """Public game-event announcements delivered to a Telegram channel.
 
-A one-way outbound feed: notable game events (new commanders, conquests, combat
+A one-way outbound feed: notable game events (new players, conquests, combat
 outcomes) are posted to a single Telegram channel/group. Modeled on the FCM
 push_service — fire-and-forget in a daemon thread, a no-op when unconfigured,
 and it never raises into the caller.
