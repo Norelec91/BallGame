@@ -34,7 +34,7 @@ class DmSendRequest(BaseModel):
     text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)
 
 
-class SanctuaryMessageResponse(BaseModel):
+class PlanetChatMessageResponse(BaseModel):
     id: int
     node_id: int
     sender_id: int
@@ -43,7 +43,7 @@ class SanctuaryMessageResponse(BaseModel):
     created_at: int
 
     @classmethod
-    def from_msg(cls, msg) -> "SanctuaryMessageResponse":
+    def from_msg(cls, msg) -> "PlanetChatMessageResponse":
         return cls(
             id=msg.id,
             node_id=msg.node_id,
@@ -54,10 +54,10 @@ class SanctuaryMessageResponse(BaseModel):
         )
 
 
-class SanctuaryChatResponse(BaseModel):
-    messages: List[SanctuaryMessageResponse]
+class PlanetChatResponse(BaseModel):
+    messages: List[PlanetChatMessageResponse]
     count: int
 
 
-class SanctuarySendRequest(BaseModel):
+class PlanetChatSendRequest(BaseModel):
     text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)

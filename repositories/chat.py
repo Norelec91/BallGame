@@ -2,7 +2,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from models import DirectMessage, SanctuaryMessage
+from models import DirectMessage, PlanetChatMessage
 
 
 def get_conversation(db: Session, player_a: int, player_b: int, limit: int = 50) -> list:
@@ -29,18 +29,18 @@ def add_direct_message(db: Session, sender_id: int, recipient_id: int, text: str
     return msg
 
 
-def get_sanctuary_messages(db: Session, node_id: int, limit: int = 50) -> list:
+def get_planet_chat_messages(db: Session, node_id: int, limit: int = 50) -> list:
     return (
-        db.query(SanctuaryMessage)
-        .filter(SanctuaryMessage.node_id == node_id)
-        .order_by(SanctuaryMessage.created_at.asc())
+        db.query(PlanetChatMessage)
+        .filter(PlanetChatMessage.node_id == node_id)
+        .order_by(PlanetChatMessage.created_at.asc())
         .limit(limit)
         .all()
     )
 
 
-def add_sanctuary_message(db: Session, node_id: int, sender_id: int, text: str) -> SanctuaryMessage:
-    msg = SanctuaryMessage(
+def add_planet_chat_message(db: Session, node_id: int, sender_id: int, text: str) -> PlanetChatMessage:
+    msg = PlanetChatMessage(
         node_id=node_id,
         sender_id=sender_id,
         text=text,

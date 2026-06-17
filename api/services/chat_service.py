@@ -3,17 +3,17 @@ from fastapi import HTTPException
 from api.schemas.chat import (
     ConversationResponse,
     DirectMessageResponse,
-    SanctuaryChatResponse,
-    SanctuaryMessageResponse,
+    PlanetChatMessageResponse,
+    PlanetChatResponse,
 )
 from api.schemas.limits import CHAT_MESSAGE_MAX_LENGTH
 from api.services.after_commit import publish_after_commit
 from models import Planet, Ship
 from repositories.chat import (
     add_direct_message,
-    add_sanctuary_message,
+    add_planet_chat_message,
     get_conversation,
-    get_sanctuary_messages,
+    get_planet_chat_messages,
 )
 from repositories.notifications import add_notification
 
@@ -38,36 +38,37 @@ def send_direct_message(db, ship, recipient_id: int, text: str) -> DirectMessage
     return response
 
 
-def _sanctuary_node_or_400(db, ship) -> int:
-    """Validate the ship is present at a sanctuary (arrived, on the node) and return that node id."""
+def _planet_chat_node_or_400(db, ship) -> int:
+    """Validate the ship is present at a planet-chat-enabled planet (a sanctuary: arrived, on the node)
+    and return that node id."""
     if ship.arrival_epoch_seconds != 0:
-        raise HTTPException(400, "Ship must be at the sanctuary")
+        raise HTTPException(400, "Ship must be at the planet")
     node_id = ship.current_node_id
     if node_id is None:
         raise HTTPException(400, "Ship has no position")
     planet = db.query(Planet).filter(Planet.node_id == node_id).first()
     if planet is None or not planet.is_sanctuary:
-        raise HTTPException(400, "Not at a sanctuary")
+        raise HTTPException(400, "Planet chat is not available here")
     return node_id
 
 
-def get_sanctuary_history(db, ship) -> SanctuaryChatResponse:
-    node_id = _sanctuary_node_or_400(db, ship)
-    msgs = [SanctuaryMessageResponse.from_msg(m) for m in get_sanctuary_messages(db, node_id)]
-    return SanctuaryChatResponse(messages=msgs, count=len(msgs))
+def get_planet_chat_history(db, ship) -> PlanetChatResponse:
+    node_id = _planet_chat_node_or_400(db, ship)
+    msgs = [PlanetChatMessageResponse.from_msg(m) for m in get_planet_chat_messages(db, node_id)]
+    return PlanetChatResponse(messages=msgs, count=len(msgs))
 
 
-def send_sanctuary_message(db, ship, text: str) -> SanctuaryMessageResponse:
-    node_id = _sanctuary_node_or_400(db, ship)
+def send_planet_chat_message(db, ship, text: str) -> PlanetChatMessageResponse:
+    node_id = _planet_chat_node_or_400(db, ship)
     text = text.strip()
     if not text:
         raise HTTPException(422, "Message cannot be empty")
     if len(text) > CHAT_MESSAGE_MAX_LENGTH:
         raise HTTPException(422, f"Message too long (max {CHAT_MESSAGE_MAX_LENGTH} chars)")
-    msg = add_sanctuary_message(db, node_id, ship.owner_id, text)
+    msg = add_planet_chat_message(db, node_id, ship.owner_id, text)
     db.flush()
-    response = SanctuaryMessageResponse.from_msg(msg)
-    # Live delivery to everyone currently present at this sanctuary (one push per distinct owner).
+    response = PlanetChatMessageResponse.from_msg(msg)
+    # Live delivery to everyone currently present at this planet (one push per distinct owner).
     payload = response.model_dump()
     notified: set[int] = set()
     for present in db.query(Ship).filter(
@@ -75,6 +76,6 @@ def send_sanctuary_message(db, ship, text: str) -> SanctuaryMessageResponse:
         Ship.arrival_epoch_seconds == 0,
     ).all():
         if present.owner_id and present.owner_id not in notified:
-            publish_after_commit(db, present.owner_id, "sanctuary_chat", payload)
+            publish_after_commit(db, present.owner_id, "planet_chat", payload)
             notified.add(present.owner_id)
     return response

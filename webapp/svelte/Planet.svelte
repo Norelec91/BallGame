@@ -445,27 +445,27 @@
     chat = { ...chat, messages: [...chat.messages, m] };
     tick().then(() => { if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight; });
   }
-  async function openSanctuaryChat() {
+  async function openPlanetChat() {
     if (!S.ship) return;
     chat = { messages: [], loading: true, error: '' };
     chatText = '';
     try {
-      const r = await api('GET', `/ships/${S.ship.id}/sanctuary-chat`);
+      const r = await api('GET', `/ships/${S.ship.id}/planet-chat`);
       chat = { ...chat, messages: r.messages || [], loading: false };
       await tick(); if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight;
     } catch (e) { chat = { ...chat, loading: false, error: errorMessage(e) }; }
   }
-  function closeSanctuaryChat() { chat = null; }
-  async function sendSanctuaryChat() {
+  function closePlanetChat() { chat = null; }
+  async function sendPlanetChat() {
     const text = chatText.trim();
     if (!text || !S.ship) return;
     try {
-      const m = await api('POST', `/ships/${S.ship.id}/sanctuary-chat`, { text });
+      const m = await api('POST', `/ships/${S.ship.id}/planet-chat`, { text });
       chatText = '';
       appendChatMsg(m);   // SSE echo is de-duped by id
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
-  const offSanctuaryChat = onSSEEvent('sanctuary_chat', (m) => {
+  const offPlanetChat = onSSEEvent('planet_chat', (m) => {
     if (chat && m && m.node_id === S.ship?.current_node_id) appendChatMsg(m);
   });
 
@@ -492,7 +492,7 @@
     clearInterval(_gateInterval);
     offPlanet && offPlanet();
     offShip && offShip();
-    offSanctuaryChat && offSanctuaryChat();
+    offPlanetChat && offPlanetChat();
     surface();
     if (S.onTransferComplete) S.onTransferComplete = null;
   });
@@ -574,7 +574,7 @@
 
   {#if p.is_sanctuary && shipHere}
     <div class="section">
-      <button class="btn btn-ghost btn-full" type="button" on:click={openSanctuaryChat}><Icon name="msg" /> Planet chat</button>
+      <button class="btn btn-ghost btn-full" type="button" on:click={openPlanetChat}><Icon name="msg" /> Planet chat</button>
     </div>
   {/if}
 
@@ -696,11 +696,11 @@
   <!-- sanctuary public chat -->
   {#if chat}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div class="rts-modal message-modal open" on:click={(e) => { if (e.currentTarget === e.target) closeSanctuaryChat(); }}>
+    <div class="rts-modal message-modal open" on:click={(e) => { if (e.currentTarget === e.target) closePlanetChat(); }}>
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
           <div class="rts-modal-title"><span class="rts-modal-title-text">PLANET: <span>{p.name}</span></span></div>
-          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closeSanctuaryChat}><Icon name="close" /></button>
+          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closePlanetChat}><Icon name="close" /></button>
         </div>
         <div class="rts-modal-body" bind:this={chatHistoryEl}>
           {#if chat.loading}<div class="empty-muted">LOADING...</div>
@@ -718,8 +718,8 @@
         </div>
         <div class="rts-modal-compose">
           <input type="text" maxlength="500" placeholder="Message..." autocomplete="off"
-            bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendSanctuaryChat(); } }}>
-          <button class="btn btn-primary" type="button" on:click={sendSanctuaryChat}>SEND</button>
+            bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendPlanetChat(); } }}>
+          <button class="btn btn-primary" type="button" on:click={sendPlanetChat}>SEND</button>
         </div>
       </div>
     </div>

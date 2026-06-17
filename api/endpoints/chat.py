@@ -8,15 +8,15 @@ from api.schemas.chat import (
     ConversationResponse,
     DirectMessageResponse,
     DmSendRequest,
-    SanctuaryChatResponse,
-    SanctuaryMessageResponse,
-    SanctuarySendRequest,
+    PlanetChatMessageResponse,
+    PlanetChatResponse,
+    PlanetChatSendRequest,
 )
 from api.services.chat_service import (
     get_dm_history,
-    get_sanctuary_history,
+    get_planet_chat_history,
     send_direct_message,
-    send_sanctuary_message,
+    send_planet_chat_message,
 )
 from api.services.ship_service import get_ship_by_id
 
@@ -50,27 +50,27 @@ def post_ship_dm(
     return send_direct_message(db, ship, target_player_id, body.text)
 
 
-@router.get("/{ship_id}/sanctuary-chat", response_model=SanctuaryChatResponse)
-def get_ship_sanctuary_chat(
+@router.get("/{ship_id}/planet-chat", response_model=PlanetChatResponse)
+def get_ship_planet_chat(
     ship_id: int,
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
 ):
-    """Public chat for the sanctuary the ship is currently at (room keyed by the ship's node)."""
+    """Public chat for the planet the ship is currently at (room keyed by the ship's node; sanctuaries)."""
     ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your ship")
-    return get_sanctuary_history(db, ship)
+    return get_planet_chat_history(db, ship)
 
 
-@router.post("/{ship_id}/sanctuary-chat", response_model=SanctuaryMessageResponse, status_code=201)
-def post_ship_sanctuary_chat(
+@router.post("/{ship_id}/planet-chat", response_model=PlanetChatMessageResponse, status_code=201)
+def post_ship_planet_chat(
     ship_id: int,
-    body: SanctuarySendRequest,
+    body: PlanetChatSendRequest,
     db: Session = Depends(get_db),
     current_player=Depends(get_current_player_dep),
 ):
     ship = or_404(get_ship_by_id(db, ship_id), "Ship not found")
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your ship")
-    return send_sanctuary_message(db, ship, body.text)
+    return send_planet_chat_message(db, ship, body.text)

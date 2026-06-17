@@ -311,9 +311,11 @@ class DirectMessage(Base):
     recipient    = relationship("Player", foreign_keys=[recipient_id])
 
 
-class SanctuaryMessage(Base):
-    """A public chat message scoped to a sanctuary planet's space node. Mirrors DirectMessage but is
-    keyed by node_id (the room) instead of a recipient; only ships present at the node read/post it."""
+class PlanetChatMessage(Base):
+    """A public planet-chat message scoped to a planet's space node (a chat room offered on sanctuary
+    planets). Keyed by node_id (the room) instead of a recipient; only ships present at the node read/post
+    it. NOTE: the physical table keeps its original name `sanctuary_messages` (renaming it would need a
+    data migration); only the code names use 'planet chat'."""
     __tablename__ = "sanctuary_messages"
 
     id         = Column(BigInteger, primary_key=True, autoincrement=True)
