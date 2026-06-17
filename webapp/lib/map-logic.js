@@ -77,7 +77,7 @@ export async function reloadMapData() {
     const c = coords[n.id];
     const x = c ? c.x : 0, y = c ? c.y : 0;
     if (n.p) {
-      const p = { id: n.pid, node_id: n.id, owner_id: ownerMap[n.id] ?? null, is_capital: n.c === 1, name: n.name, x, y, z: 0 };
+      const p = { id: n.pid, node_id: n.id, owner_id: ownerMap[n.id] ?? null, is_capital: n.c === 1, is_sanctuary: n.s === 1, name: n.name, x, y, z: 0 };
       planets.push(p);
       _planetByNode.set(n.id, p);
     } else {
@@ -104,6 +104,14 @@ export function applyOwnership(nodeId, ownerId) {
   const p = _planetByNode.get(nid);
   if (p) p.owner_id = ownerId ?? null;
   _map.colorDirty = true;   // recolour in place — no full geometry rebuild
+}
+
+// Apply an SSE sanctuary toggle ('planet' delta) to the local planet ref so the map/badge reflect it
+// without a full reload. (S.planets entries and _planetByNode share the same object.)
+export function applySanctuary(nodeId, on) {
+  const p = _planetByNode.get(Number(nodeId));
+  if (p) p.is_sanctuary = !!on;
+  _map.colorDirty = true;
 }
 
 // Apply an SSE 'planet' appearance delta (terraform/bio) for one of your planets, so its in-map globe

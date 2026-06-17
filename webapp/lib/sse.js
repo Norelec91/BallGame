@@ -100,6 +100,11 @@ function startSSE() {
     const data = JSON.parse(e.data);
     (_sseHandlers['chat'] || []).forEach(fn => fn(data));
   });
+  // Named event: incoming sanctuary (public) chat message for a node the player is present at
+  src.addEventListener('sanctuary_chat', (e) => {
+    const data = JSON.parse(e.data);
+    (_sseHandlers['sanctuary_chat'] || []).forEach(fn => fn(data));
+  });
   src.onerror = () => {
     src.close();
     RT.sseSource = null;

@@ -826,6 +826,15 @@ def _m_0037_compact_npc_then_players(db) -> None:
     apply_galaxy_edges(db, edges)
 
 
+def _m_0038_planets_is_sanctuary(db) -> None:
+    """Add planets.is_sanctuary (owner-toggled safe zone: no attacks/conquest at the node, plus a
+    per-node public chat). Idempotent; a no-op on a freshly created database."""
+    db.execute(text(
+        "ALTER TABLE planets ADD COLUMN IF NOT EXISTS "
+        "is_sanctuary BOOLEAN NOT NULL DEFAULT FALSE"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1008,6 +1017,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0037_compact_npc_then_players",
         "Re-pack from the centre out in priority order (NPCs -> real players -> neutrals at the rim) by permuting positions, keeping the collision-free spacing; then rebuild all edges and snap in-flight ships. Heavy — rehearse on a DB copy",
         _m_0037_compact_npc_then_players,
+    ),
+    (
+        "0038_planets_is_sanctuary",
+        "Add planets.is_sanctuary (BOOLEAN NOT NULL DEFAULT FALSE) for owner-toggled sanctuary safe zones",
+        _m_0038_planets_is_sanctuary,
     ),
 ]
 

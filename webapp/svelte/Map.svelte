@@ -12,7 +12,7 @@
     withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
   } from '../lib/app-core.js';
   import {
-    _map, applyOwnership, applyAppearance, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
+    _map, applyOwnership, applyAppearance, applySanctuary, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
   } from '../lib/map-logic.js';
   // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
@@ -29,6 +29,7 @@
   import Row from './ui/Row.svelte';
   import Alert from './ui/Alert.svelte';
   import CapitalBadge from './ui/CapitalBadge.svelte';
+  import SanctuaryBadge from './ui/SanctuaryBadge.svelte';
 
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -215,6 +216,10 @@
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
         applyOwnership(data.node_id, data.owner_id ?? null);
+        if (data.is_sanctuary !== undefined) {
+          applySanctuary(data.node_id, data.is_sanctuary);
+          if (S.worldSelection && S.worldSelection.node_id === data.node_id) S.worldSelection.is_sanctuary = !!data.is_sanctuary;
+        }
         if (data.atmosphere !== undefined) { applyAppearance(data.node_id, data); clearDiveCache(); }
       }),
       onSSEEvent('galaxy_updated', scheduleReload),
@@ -318,6 +323,7 @@
                 <span class="entity-name planet-title-inline">
                   <span class="planet-title-name"><Icon name="planet" /> {selected.name || 'Unclaimed planet'}</span>
                   {#if selected.is_capital}<CapitalBadge />{/if}
+                  {#if selected.is_sanctuary}<SanctuaryBadge />{/if}
                 </span>
                 <span class="chip chip-accent">Level {fmtNumber(selected.level)}</span>
               </div>

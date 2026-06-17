@@ -32,3 +32,32 @@ class ConversationResponse(BaseModel):
 
 class DmSendRequest(BaseModel):
     text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)
+
+
+class SanctuaryMessageResponse(BaseModel):
+    id: int
+    node_id: int
+    sender_id: int
+    sender_username: str
+    text: str
+    created_at: int
+
+    @classmethod
+    def from_msg(cls, msg) -> "SanctuaryMessageResponse":
+        return cls(
+            id=msg.id,
+            node_id=msg.node_id,
+            sender_id=msg.sender_id,
+            sender_username=msg.sender.username if msg.sender else "?",
+            text=msg.text,
+            created_at=msg.created_at,
+        )
+
+
+class SanctuaryChatResponse(BaseModel):
+    messages: List[SanctuaryMessageResponse]
+    count: int
+
+
+class SanctuarySendRequest(BaseModel):
+    text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)

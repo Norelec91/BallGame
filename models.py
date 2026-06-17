@@ -114,6 +114,9 @@ class Planet(Base):
     carnivores        = Column(Integer,    default=0)
     last_mine_check   = Column(BigInteger, default=0)
     is_capital        = Column(Boolean,    default=False)
+    # Owner-toggled safe zone: no ship-vs-ship attacks and no conquest at this planet's node, plus a
+    # per-node public chat for ships present here. See api/services/planet_action_service.set_sanctuary.
+    is_sanctuary      = Column(Boolean,    default=False, server_default="false", nullable=False)
     last_decay_check  = Column(BigInteger, default=0)
     # When this planet's Doronzo defender ship was destroyed, so the tick re-seeds a fresh one after
     # DORONZO_DEFENDER_RESPAWN_SECONDS. NULL = no respawn pending (defender alive, or never seeded).
@@ -306,6 +309,19 @@ class DirectMessage(Base):
     created_at   = Column(BigInteger, nullable=False)
     sender       = relationship("Player", foreign_keys=[sender_id])
     recipient    = relationship("Player", foreign_keys=[recipient_id])
+
+
+class SanctuaryMessage(Base):
+    """A public chat message scoped to a sanctuary planet's space node. Mirrors DirectMessage but is
+    keyed by node_id (the room) instead of a recipient; only ships present at the node read/post it."""
+    __tablename__ = "sanctuary_messages"
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_sanctmsg_node",   ondelete="CASCADE"), nullable=False, index=True)
+    sender_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_sanctmsg_sender", ondelete="CASCADE"), nullable=False, index=True)
+    text       = Column(Text, nullable=False)
+    created_at = Column(BigInteger, nullable=False)
+    sender     = relationship("Player", foreign_keys=[sender_id])
 
 
 class PlayerNpcRelationship(Base):

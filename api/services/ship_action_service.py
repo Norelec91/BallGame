@@ -42,6 +42,7 @@ from api.announcement_messages import ship_boarded, ship_defeated
 from api.services.telegram_announce_service import announce
 from api.services.combat_helpers import (
     forfeit_protection,
+    require_not_sanctuary,
     require_ready_to_fight,
     require_target_attackable,
 )
@@ -456,7 +457,7 @@ def _conquerable_defended_planet(db, ship: Ship, target: Ship):
     if target.hp > 1 or target.owner_id is None or target.owner_id == ship.owner_id:
         return None, None, None
     planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
-    if planet is None or planet.owner_id != target.owner_id or planet.is_capital:
+    if planet is None or planet.owner_id != target.owner_id or planet.is_capital or planet.is_sanctuary:
         return None, None, None
     return planet.id, planet.name, planet.node_id
 
@@ -485,6 +486,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
     target = _require_target_ship(db, ship, target_ship_id, "attack")
+    require_not_sanctuary(db, ship.current_node_id, "attack")   # same-node enforced above → covers both ships
     require_target_attackable(db, target.owner_id, "attacked")
     forfeit_protection(db, ship.owner_id)
     # Attacking an NPC-owned ship is a hostile act: lower the attacker's standing with that NPC by

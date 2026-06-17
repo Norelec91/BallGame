@@ -366,6 +366,8 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Cannot conquer own planet")
     if planet.is_capital:
         raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
+    if planet.is_sanctuary:
+        raise HTTPException(status_code=400, detail="Cannot conquer a sanctuary")
     require_target_attackable(db, planet.owner_id, "conquered")
     forfeit_protection(db, ship.owner_id)
     # Attempting to conquer an NPC-owned world is a hostile act (whether it succeeds or is
@@ -499,6 +501,36 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         ship_damage_taken=combat.ship_damage_taken,
         message=f"Planet \"{_planet_name(planet)}\" conquered.",
     )
+
+
+def set_sanctuary(db, planet: Planet, on: bool) -> bool:
+    """Owner toggles their planet's sanctuary safe zone on/off. Propagates a 'planet' SSE delta to the
+    owner and any ships present at the node (badges update live), then broadcasts galaxy_updated so
+    clients refetch the static graph (which carries the flag). Returns the new is_sanctuary state."""
+    planet = lock_for_action(db, planet)
+    if planet is None:
+        raise HTTPException(status_code=404, detail="Planet not found")
+    if planet.owner_id is None:
+        raise HTTPException(status_code=400, detail="Only an owned planet can be a sanctuary")
+    planet.is_sanctuary = bool(on)
+    db.flush()
+    try:
+        from api.services.tick_service import _planet_payload
+        from models import Ship as ShipModel
+        payload = _planet_payload(planet)
+        notified = {planet.owner_id}
+        publish_after_commit(db, planet.owner_id, "planet", payload)
+        for watcher in db.query(ShipModel).filter(
+            ShipModel.current_node_id == planet.node_id,
+            ShipModel.arrival_epoch_seconds == 0,
+        ).all():
+            if watcher.owner_id and watcher.owner_id not in notified:
+                publish_after_commit(db, watcher.owner_id, "planet", payload)
+                notified.add(watcher.owner_id)
+        broadcast_after_commit(db, "galaxy_updated", {})
+    except Exception:
+        pass
+    return planet.is_sanctuary
 
 
 @dataclass

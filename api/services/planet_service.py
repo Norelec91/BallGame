@@ -110,7 +110,7 @@ def map_planets(db: Session, player) -> List[Planet]:
 
 # Bump when the /galaxy/graph PAYLOAD SHAPE changes (new per-node fields, etc.) so clients drop their
 # IndexedDB-cached graph even when the topology counts are unchanged.
-_GRAPH_SCHEMA = "g3"  # bumped: graph now carries stored node positions (x/y) — clients refetch once
+_GRAPH_SCHEMA = "g4"  # bumped: graph now carries the sanctuary flag (`s`) — clients refetch once
 
 
 def galaxy_version(db: Session, player) -> str:
@@ -140,10 +140,11 @@ def galaxy_graph(db: Session, player) -> dict:
     # so the in-map 3D globes skin locally with NO per-planet detail fetch. Appearance rides in the cached
     # graph (cosmetic; the owner's live terraforms update via SSE, others' are eventual until a re-download).
     pinfo = {
-        nid: (pid, bool(cap), [a or 0, t or 0, g or 0, pl or 0, tr or 0, hue])
-        for (nid, pid, cap, a, t, g, pl, tr, hue) in visible_planets_query(db, player).with_entities(
+        nid: (pid, bool(cap), [a or 0, t or 0, g or 0, pl or 0, tr or 0, hue], bool(sanc))
+        for (nid, pid, cap, a, t, g, pl, tr, hue, sanc) in visible_planets_query(db, player).with_entities(
             Planet.node_id, Planet.id, Planet.is_capital,
             Planet.atmosphere, Planet.temperature, Planet.grass, Planet.plants, Planet.trees, Planet.hue,
+            Planet.is_sanctuary,
         ).all()
     }
     nodes = []
@@ -151,7 +152,8 @@ def galaxy_graph(db: Session, player) -> dict:
         info = pinfo.get(i)
         if x is None or y is None:
             x, y = _fallback[i]
-        n = {"id": i, "name": nm, "x": x, "y": y, "p": 1 if info else 0, "c": 1 if (info and info[1]) else 0}
+        n = {"id": i, "name": nm, "x": x, "y": y, "p": 1 if info else 0,
+             "c": 1 if (info and info[1]) else 0, "s": 1 if (info and info[3]) else 0}
         if info:
             n["pid"] = info[0]
             n["ap"] = info[2]

@@ -18,6 +18,7 @@ from api.services.planet_action_service import (
     conquer_planet,
     destroy_item,
     load_item,
+    set_sanctuary,
     terraform,
     unload_item,
 )
@@ -108,6 +109,15 @@ class BuyBioResponse(BaseModel):
     new_stability: int
 
 
+class SanctuaryRequest(BaseModel):
+    on: bool
+
+
+class SanctuaryResponse(BaseModel):
+    planet_id: int
+    is_sanctuary: bool
+
+
 def _require_ship_owner(ship, current_player):
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
@@ -126,6 +136,14 @@ def do_terraform(planet_id: int, body: TerraformRequest, db=Depends(get_db), cur
     result = terraform(db, ship, planet, body.attribute, body.increase, body.steps,
                        debug=current_player.debug_mode)
     return asdict(result)
+
+
+@router.post("/{planet_id}/sanctuary", response_model=SanctuaryResponse)
+def do_set_sanctuary(planet_id: int, body: SanctuaryRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    planet = get_planet_or_404(planet_id, db)
+    _require_planet_owner(planet, current_player)
+    is_sanctuary = set_sanctuary(db, planet, body.on)
+    return SanctuaryResponse(planet_id=planet_id, is_sanctuary=is_sanctuary)
 
 
 @router.post("/{planet_id}/load-item", response_model=ItemTransferResponse)

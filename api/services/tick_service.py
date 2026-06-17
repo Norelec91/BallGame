@@ -60,6 +60,7 @@ def _planet_payload(planet) -> dict:
         "id": planet.id,
         "node_id": planet.node_id,
         "owner_id": planet.owner_id,
+        "is_sanctuary": planet.is_sanctuary,
         "atmosphere": planet.atmosphere,
         "temperature": planet.temperature,
         "level": planet.level,

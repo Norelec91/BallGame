@@ -2,7 +2,7 @@
 from fastapi import HTTPException
 
 from game.protection import is_novice_protected
-from models import Player, Ship
+from models import Planet, Player, Ship
 from repositories.notifications import add_notification
 from api.notification_messages import novice_protection_ended_notice
 from api.announcement_messages import novice_protection_ended
@@ -31,6 +31,16 @@ def require_target_attackable(db, owner_id, verb: str) -> None:
             status_code=400,
             detail=f"{owner.username} is under novice protection and cannot be {verb}",
         )
+
+
+def require_not_sanctuary(db, node_id, verb: str) -> None:
+    """Reject combat at a sanctuary planet's node (a safe zone). `verb` is the infinitive for the
+    error, e.g. "attack" / "conquer". A node with no planet, or a non-sanctuary planet, is allowed."""
+    if node_id is None:
+        return
+    planet = db.query(Planet).filter(Planet.node_id == node_id).first()
+    if planet is not None and planet.is_sanctuary:
+        raise HTTPException(status_code=400, detail=f"Cannot {verb} at a sanctuary")
 
 
 def forfeit_protection(db, attacker_owner_id) -> None:
