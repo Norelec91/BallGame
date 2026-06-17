@@ -162,7 +162,10 @@ function createGalaxyScene(deps) {
   // maps a node id → its incident edge indices; `_allEdges` is the [a,b] pairs. Built once on redraw; the
   // visible subset is rebuilt only when panning into new grid cells (or on recolor), via the node grid.
   let _edgesByNode = null, _allEdges = null, _edgeViewKey = null, _edgesDirty = false;
-  let pathLine = null;             // selected ship/route path
+  let pathLine = null;             // selected ship/route path (persistent; updated per frame in buildPath)
+  let _pathSegCount = -1;          // segment count currently in pathLine's geometry (recreate on change)
+  let _ownShipLive = null;         // own ship's live drawn position { x, y, node } this frame, so the
+                                   // selection path can start AT the ship, not the node behind it
   // Fat-line (Line2) materials render lines as antialiased, joined, width-controllable quads — no 1px
   // GL-line aliasing or joint gaps. Each needs its pixel resolution kept in sync with the map-area size.
   const _lineMaterials = [];
@@ -368,6 +371,7 @@ function createGalaxyScene(deps) {
 
     // Own ship on top.
     const ship = st.ship;
+    _ownShipLive = null;   // set below to the own ship's drawn position so the selection path starts at it
     if (ship && ship.arrival_epoch_seconds > 0) {
       const cur = nc[ship.current_node_id];
       // Next hop: prefer the server route, but ONLY when the current node is actually on it. A stale
@@ -384,6 +388,7 @@ function createGalaxyScene(deps) {
         const wx = cur.x + (next.x - cur.x) * frac, wy = cur.y + (next.y - cur.y) * frac;
         setShip(i++, wx, wy, Math.atan2(next.y - cur.y, next.x - cur.x), 7, ownHex);
         pushHit(wx, wy, 'own', ship);
+        _ownShipLive = { x: wx, y: wy, node: ship.current_node_id };
         buildRoute(st, ship, wx, wy, ownHex);
       } else routeLine.visible = false;
     } else if (ship && ship.current_node_id != null && nc[ship.current_node_id]) {
@@ -392,6 +397,7 @@ function createGalaxyScene(deps) {
       const wx = node.x + Math.cos(ang) * radius, wy = node.y + Math.sin(ang) * radius;
       setShip(i++, wx, wy, ang + Math.PI / 2, 5, ownHex);
       pushHit(wx, wy, 'own', ship);
+      _ownShipLive = { x: wx, y: wy, node: ship.current_node_id };
       routeLine.visible = false;
     } else {
       routeLine.visible = false;
@@ -401,6 +407,7 @@ function createGalaxyScene(deps) {
     shipMesh.instanceMatrix.needsUpdate = true;
     if (shipMesh.instanceColor) shipMesh.instanceColor.needsUpdate = true;
     updateShipSelection(st);
+    buildPath(st);   // refresh the selection path each frame so its start tracks the moving ship (_ownShipLive)
   }
 
   function updateShipSelection(st) {
@@ -735,22 +742,30 @@ function createGalaxyScene(deps) {
   }
 
   function buildPath(st) {
-    if (pathLine) {
-      scene.remove(pathLine);
-      const i = _lineMaterials.indexOf(pathLine.material); if (i >= 0) _lineMaterials.splice(i, 1);
-      pathLine.geometry.dispose(); pathLine.material.dispose(); pathLine = null;
-    }
     const path = st.path || [];
-    if (path.length < 2) return;
+    // Start AT the ship: when the path is anchored at the own ship's current node, replace that first node
+    // with the ship's live drawn position (_ownShipLive), so the selection route leaves the ship — not the
+    // node behind it while it's mid-flight. Falls back to node coords when there's no own-ship anchor.
     const pts = [];
-    for (const id of path) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
-    if (pts.length < 6) return;
-    const routeHex = deps.routeColor ? deps.routeColor() : '#00b4d8';
-    const g = new LineGeometry(); g.setPositions(pts);
-    const mat = registerLineMaterial(new LineMaterial({ color: new THREE.Color(routeHex), transparent: true, opacity: 0.85, linewidth: PATH_LINE_PX, worldUnits: false, depthTest: false }));
-    pathLine = new Line2(g, mat);
-    pathLine.renderOrder = 2; pathLine.frustumCulled = false;
-    scene.add(pathLine);
+    let i0 = 0;
+    // Anchor at the ship: find its current node anywhere on the path and start the line from the ship's live
+    // position, drawing only the remainder — so the selection route leaves the ship and shrinks as it advances.
+    const k = _ownShipLive ? path.indexOf(_ownShipLive.node) : -1;
+    if (k >= 0) { pts.push(_ownShipLive.x, _ownShipLive.y, 0); i0 = k + 1; }
+    for (let i = i0; i < path.length; i++) { const c = st.nodeCoords[path[i]]; if (c) pts.push(c.x, c.y, 0); }
+    if (pts.length < 6) { if (pathLine) pathLine.visible = false; return; }
+    if (!pathLine) {
+      pathLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
+        color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.85, linewidth: PATH_LINE_PX, worldUnits: false, depthTest: false })));
+      pathLine.frustumCulled = false; pathLine.renderOrder = 2; scene.add(pathLine);
+    }
+    // Reused Line2: recreate the geometry when the segment count changes (else the instanced draw count
+    // stays pinned to the previous length and the line renders truncated — same trap as routeLine).
+    const segCount = pts.length / 3 - 1;
+    if (segCount !== _pathSegCount) { pathLine.geometry.dispose(); pathLine.geometry = new LineGeometry(); _pathSegCount = segCount; }
+    pathLine.geometry.setPositions(pts);
+    pathLine.material.color.set(deps.routeColor ? deps.routeColor() : '#00b4d8');
+    pathLine.visible = true;
   }
 
   // Selection ring (3D outline in the overlay scene): scaled to the planet's current on-screen diameter
