@@ -250,12 +250,19 @@ function createGalaxyScene(deps) {
     shipHits.push({ x: p.x, y: p.y, wx, wy, r: SHIP_HIT_PX, kind, ship });
   }
 
+  let _routeDbgKey = null;   // TEMP diagnostic: log buildRoute inputs once per distinct route
   function buildRoute(st, ship, fromX, fromY, hex) {
     const sp = st.shipRoute;   // authoritative remaining route (engine-owned, kept in sync) — not a per-ship field
     const idx = sp ? sp.indexOf(ship.current_node_id) : -1;
     const rest = idx >= 0 ? sp.slice(idx + 1) : (ship.next_hop_node_id != null ? [ship.next_hop_node_id] : []);
     const pts = [fromX, fromY, 0];
-    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); }
+    const _missing = [];
+    for (const id of rest) { const c = st.nodeCoords[id]; if (c) pts.push(c.x, c.y, 0); else _missing.push(id); }
+    const _dbgKey = (sp || []).join(',') + '|' + ship.current_node_id;
+    if (_dbgKey !== _routeDbgKey) {
+      _routeDbgKey = _dbgKey;
+      console.log('[route-dbg]', { route: sp, cur: ship.current_node_id, nextHop: ship.next_hop_node_id, idx, restLen: rest.length, drawnSegments: pts.length / 3 - 1, missingCoordIds: _missing });
+    }
     if (pts.length < 6) { routeLine.visible = false; return; }
     routeLine.geometry.setPositions(pts);
     routeLine.computeLineDistances();

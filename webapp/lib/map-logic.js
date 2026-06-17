@@ -171,11 +171,14 @@ export async function refreshShipRoute() {
   _map.shipRouteFetching = true;
   const req = ++_shipRouteReq;
   const shipId = ship.id;
+  console.log('[route-refetch-dbg] FETCH', { dest, prevDest: _map.shipRouteDest, onRoute, cur: ship.current_node_id, prevRoute: _map.shipRoute.slice() });
   try {
     const r = await api('GET', `/ships/${shipId}/path/${dest}`);
     // Drop a stale response: a newer move/refresh superseded this request, or the ship/destination changed
     // while it was in flight. Without this, a late reply overwrites a fresh move seed with an old route.
-    if (req === _shipRouteReq && S.ship && S.ship.id === shipId && S.ship.destination_node_id === dest) {
+    const applied = (req === _shipRouteReq && S.ship && S.ship.id === shipId && S.ship.destination_node_id === dest);
+    console.log('[route-refetch-dbg] GOT', { gotPath: r.path, applied, reqStillLatest: req === _shipRouteReq, shipDestNow: S.ship && S.ship.destination_node_id });
+    if (applied) {
       _map.shipRoute = (r.path && r.path.length) ? r.path : [];
       _map.shipRouteDest = dest;
     }
@@ -190,6 +193,7 @@ export async function moveShipTo(dest, btn = null) {
   await withBtn(btn, async () => {
     const destNodeId = dest.node_id ?? dest.id;
     const result = await api('POST', `/ships/${S.ship.id}/move`, { destination_node_id: destNodeId });
+    console.log('[move-dbg]', { resultPath: result.path, resCur: result.current_node_id, resNext: result.next_hop_node_id, resDest: result.destination_node_id, shipCurBefore: S.ship.current_node_id, shipArrivalBefore: S.ship.arrival_epoch_seconds });
     // Seed the authoritative remaining route from the move response so the dashed line is correct
     // immediately; the engine's refreshShipRoute keeps it in sync afterward (no per-ship serverPath).
     // Bump the request token so any in-flight refreshShipRoute fetch (for the pre-redirect state) is
