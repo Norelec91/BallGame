@@ -85,25 +85,18 @@ function _ensureInputLayer() {
 export function selectWorld(item) {
   S.worldSelection = item || null;
   _map.selected = item || null;
+  // Selection-path preview disabled: only the ship's actual route (serverPath) is drawn. We no longer
+  // fetch /ships/{id}/path/{node} on select, so _map.path stays empty and buildPath draws nothing.
+  _map.path = [];
   if (item && !item.__shipKind) {
-    const nodeId = item.node_id !== undefined ? item.node_id : item.id;
-    _map.path = [];
-    _map.pathRequestFor = nodeId;
-    if (S.ship?.current_node_id && nodeId !== S.ship.current_node_id) {
-      api('GET', `/ships/${S.ship.id}/path/${nodeId}`)
-        .then((r) => { if (_map.pathRequestFor === nodeId) { _map.path = r.path || []; if (scene) scene.redrawPath(); } })
-        .catch(() => {});
-    }
     // Local-graph planets carry no owner/level/ball_color, so fetch full detail for the HUD panel on select.
     if (item.id != null && item.node_id !== undefined && item.owner === undefined) {
       api('GET', `/planets/${item.id}`)
         .then((full) => { if (_map.selected === item) { S.worldSelection = full; _map.selected = full; } })
         .catch(() => {});
     }
-  } else {
-    _map.path = [];
   }
-  if (scene) scene.redrawPath();   // selection ring + route only — never rebuilds the static graph geometry
+  if (scene) scene.redrawPath();   // selection ring + clear any path — never rebuilds the static graph geometry
 }
 
 const selectShip = (ship, kind) =>
