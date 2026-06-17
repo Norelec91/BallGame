@@ -574,7 +574,7 @@
 
   {#if p.is_sanctuary && shipHere}
     <div class="section">
-      <button class="btn btn-ghost btn-full" type="button" on:click={openSanctuaryChat}><Icon name="msg" /> Sanctuary chat</button>
+      <button class="btn btn-ghost btn-full" type="button" on:click={openSanctuaryChat}><Icon name="msg" /> Planet chat</button>
     </div>
   {/if}
 
@@ -699,7 +699,7 @@
     <div class="rts-modal message-modal open" on:click={(e) => { if (e.currentTarget === e.target) closeSanctuaryChat(); }}>
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
-          <div class="rts-modal-title"><span class="rts-modal-title-text">SANCTUARY: <span>{p.name}</span></span></div>
+          <div class="rts-modal-title"><span class="rts-modal-title-text">PLANET: <span>{p.name}</span></span></div>
           <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closeSanctuaryChat}><Icon name="close" /></button>
         </div>
         <div class="rts-modal-body" bind:this={chatHistoryEl}>
