@@ -3467,6 +3467,11 @@ max-width:118px;
   width:10px;height:10px;flex:0 0 10px;color:#ffd37c;opacity:1;
 }
 
+/* Planet badges (capital / sanctuary / novice) on their own row just under the planet name. */
+.planet-badges-row{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 4px;
+}
+
 /* Sanctuary badge — a chip-accent sibling of the capital badge: same chip shape/size, teal accent
    (the component renders `chip chip-accent sanctuary-badge`), with the same 10px icon treatment. */
 .sanctuary-badge .rts-icon{

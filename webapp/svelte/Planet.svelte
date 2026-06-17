@@ -531,12 +531,16 @@
             {#if isOwner}<button class="btn btn-ghost btn-icon icon-button" title="Rename" on:click={startRename}><Icon name="edit" /></button>{/if}
           {/if}
         </span>
-        {#if p.is_capital}<CapitalBadge />{/if}
-        {#if p.is_sanctuary}<SanctuaryBadge />{/if}
-        {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
       </span>
       <span class="chip chip-accent" id="planet-level-chip">Level {f(p.level)}</span>
     </div>
+    {#if p.is_capital || p.is_sanctuary || p.owner?.novice_protected}
+      <div class="planet-badges-row">
+        {#if p.is_capital}<CapitalBadge />{/if}
+        {#if p.is_sanctuary}<SanctuaryBadge />{/if}
+        {#if p.owner?.novice_protected}<span class="chip chip-accent planet-novice-inline" title="Owner under novice protection — cannot be conquered"><Icon name="shield" /> Novice</span>{/if}
+      </div>
+    {/if}
 
     {#if p.owner_id}
       <div class="row">
@@ -569,18 +573,6 @@
       </div>
     {/if}
   </div>
-
-  {#if isGameOwner}
-    <div class="section">
-      <div class="card-title secondary-title">OWNER CONTROLS</div>
-      <button type="button" class="sanctuary-toggle" class:on={p.is_sanctuary} disabled={sanctuaryBusy}
-        aria-pressed={p.is_sanctuary} on:click={() => doSetSanctuary(!p.is_sanctuary)}
-        title="A sanctuary blocks attacks and conquest here and opens a public chat for ships present">
-        <span class="sanctuary-toggle-text"><Icon name="shield" /> Sanctuary</span>
-        <span class="sanctuary-switch" aria-hidden="true"><span class="sanctuary-knob"></span></span>
-      </button>
-    </div>
-  {/if}
 
   {#if p.is_sanctuary && shipHere}
     <div class="section">
@@ -663,6 +655,18 @@
           </div>
         </div>
       </div>
+    </div>
+  {/if}
+
+  {#if isGameOwner}
+    <div class="section">
+      <div class="card-title secondary-title">OWNER CONTROLS</div>
+      <button type="button" class="sanctuary-toggle" class:on={p.is_sanctuary} disabled={sanctuaryBusy}
+        aria-pressed={p.is_sanctuary} on:click={() => doSetSanctuary(!p.is_sanctuary)}
+        title="A sanctuary blocks attacks and conquest here and opens a public chat for ships present">
+        <span class="sanctuary-toggle-text"><Icon name="shield" /> Sanctuary</span>
+        <span class="sanctuary-switch" aria-hidden="true"><span class="sanctuary-knob"></span></span>
+      </button>
     </div>
   {/if}
 
