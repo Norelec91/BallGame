@@ -835,6 +835,15 @@ def _m_0038_planets_is_sanctuary(db) -> None:
     ))
 
 
+def _m_0039_grant_norelec_owner(db) -> None:
+    """Grant game-owner to the player 'Norelec' (case-insensitive). Idempotent: a no-op if the player
+    is absent or already an owner."""
+    db.execute(text(
+        "UPDATE players SET is_owner = TRUE "
+        "WHERE LOWER(username) = 'norelec' AND is_owner = FALSE"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1022,6 +1031,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0038_planets_is_sanctuary",
         "Add planets.is_sanctuary (BOOLEAN NOT NULL DEFAULT FALSE) for owner-toggled sanctuary safe zones",
         _m_0038_planets_is_sanctuary,
+    ),
+    (
+        "0039_grant_norelec_owner",
+        "Grant game-owner (players.is_owner = TRUE) to the player 'Norelec'",
+        _m_0039_grant_norelec_owner,
     ),
 ]
 
