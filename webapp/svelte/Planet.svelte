@@ -599,8 +599,8 @@
   {#if mode === 'enemy' && canAct}
     <div class="section">
       <div class="card-title secondary-title">CONQUER</div>
-      <div class="text-muted" style="margin-bottom:8px">{p.is_capital ? 'Enemy capitals cannot be conquered' : ''}</div>
-      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" disabled={p.is_capital} on:click={doConquer}><Icon name="attack" /> Conquer</button>
+      <div class="text-muted" style="margin-bottom:8px">{p.is_capital ? 'Enemy capitals cannot be conquered' : p.is_sanctuary ? 'Sanctuaries cannot be conquered' : ''}</div>
+      <button class="btn btn-danger btn-full" id="conquer-btn" type="button" disabled={p.is_capital || p.is_sanctuary} on:click={doConquer}><Icon name="attack" /> Conquer</button>
       <div><StanceButton /></div>
     </div>
   {/if}
