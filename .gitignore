@@ -23,6 +23,10 @@ build/
 # Pre-migration database backups (pg_dump snapshots)
 backups/
 
+# Legacy per-planet terrain height-map cache (terrain is now baked on the client GPU; no longer
+# written, but the dir may persist locally from the old server-side terrain)
+cache/heightmaps/
+
 review_artifacts/pdf_pages/
 review_artifacts/*.err
 review_artifacts/*.out
