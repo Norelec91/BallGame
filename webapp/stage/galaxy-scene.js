@@ -29,7 +29,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { createGalaxyControls } from './galaxy-controls.js';
 import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
 import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
-import { buildHullGeometry } from './ship-viewer.js';
+import { buildHullGeometry, buildBandsGeometry } from './ship-viewer.js';
 import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage, onContextRestore, getContextStats } from './webgl-stage.js';
 
 // Scale tiers for zoom-gating. getScale() returns zoom / fitZoom, where "1.0 == whole-galaxy fit",
@@ -229,11 +229,19 @@ function createGalaxyScene(deps) {
   // per-instance matrix; during the fade the ship pass writes BOTH (_shipTargets) and blends by opacity.
   const shipFlat = new THREE.InstancedMesh(makeFlatShipGeometry(), new THREE.MeshBasicMaterial({ depthTest: false, side: THREE.DoubleSide, transparent: true }), SHIP_MAX);
   shipFlat.count = 0; shipFlat.frustumCulled = false; shipFlat.renderOrder = 20;
-  // 3D hull: real depth (test+write) so the model self-occludes; the overlay pass clears depth first so
-  // ships still sit ON TOP of the graph + dive globes (see frame()).
-  const shipMesh = new THREE.InstancedMesh(makeShipGeometry(), new THREE.MeshLambertMaterial({ side: THREE.FrontSide, transparent: true }), SHIP_MAX);
+  shipFlat.userData.ownerColored = true;   // the flat far-zoom marker is the per-owner glyph
+  // 3D hull: a NEUTRAL gunmetal model (no per-owner tint) — ownership shows only on the wing bands below.
+  // Real depth (test+write) so the model self-occludes; the overlay pass clears depth first so ships still
+  // sit ON TOP of the graph + dive globes (see frame()).
+  const shipMesh = new THREE.InstancedMesh(makeShipGeometry(), new THREE.MeshLambertMaterial({ color: 0x8d99a8, side: THREE.FrontSide, transparent: true }), SHIP_MAX);
   shipMesh.count = 0; shipMesh.frustumCulled = false; shipMesh.renderOrder = 20;
-  const _shipTargets = [];   // mesh(es) the ship pass writes this frame: [flat], [hull], or both (cross-fade)
+  shipMesh.userData.ownerColored = false;
+  // Wing bands: the per-owner accent on the 3D ship (instanced, tinted via instanceColor like the flat marker).
+  const shipBands = new THREE.InstancedMesh(makeBandsGeometry(), new THREE.MeshLambertMaterial({ side: THREE.FrontSide, transparent: true }), SHIP_MAX);
+  shipBands.count = 0; shipBands.frustumCulled = false; shipBands.renderOrder = 21;
+  shipBands.userData.ownerColored = true;
+  const _shipTargets = [];   // mesh(es) the ship pass writes this frame (flat / hull+bands / cross-fade)
+  let _shipLodOp = 0;        // current LOD fade (0 = flat arrow, 1 = 3D hull) — sizes the selection ring
   // Lighting for the lit 3D hulls (only affects lit materials — the MeshBasic labels/rings/sprites/flat
   // ships in the overlay are unaffected). Key light comes roughly from the camera (+Z) so the decks read.
   overlayScene.add(new THREE.AmbientLight(0xffffff, 1.3));
@@ -242,6 +250,7 @@ function createGalaxyScene(deps) {
   // instead of being painted over by them (the main scene renders before drawDiveGlobes).
   overlayScene.add(shipFlat);
   overlayScene.add(shipMesh);
+  overlayScene.add(shipBands);
 
   const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
     color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, linewidth: ROUTE_LINE_PX, worldUnits: false,
@@ -271,14 +280,14 @@ function createGalaxyScene(deps) {
     return g;
   }
 
-  function makeShipGeometry() {
-    // The shared 3D hull (ship-viewer.js) reoriented for the top-down map: nose +Z → +X (the travel
-    // direction; setShip then rotates the instance around Z), deck +Y → +Z (toward the ortho camera).
-    const g = buildHullGeometry();
-    g.applyMatrix4(new THREE.Matrix4().makeBasis(
-      new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
-    return g;
+  // Reorient a ship-space geometry for the top-down map: nose +Z → +X (the travel direction; setShip then
+  // rotates the instance around Z), deck +Y → +Z (toward the ortho camera). (Inlined, not a shared const,
+  // so these hoisted fns are safe to call during the mesh setup above.)
+  function mapOrient() {
+    return new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0));
   }
+  function makeShipGeometry() { const g = buildHullGeometry(); g.applyMatrix4(mapOrient()); return g; }
+  function makeBandsGeometry() { const g = buildBandsGeometry(); g.applyMatrix4(mapOrient()); return g; }
 
   function setShip(i, wx, wy, angle, sizePx, hex) {
     if (i >= SHIP_MAX) return;   // never write past the instance buffer — overrunning it (count > capacity)
@@ -287,12 +296,12 @@ function createGalaxyScene(deps) {
     _p.set(wx, wy, 0); _e.set(0, 0, angle); _q.setFromEuler(_e); _sc.set(s, s, s);   // uniform: 3D hull has depth
     _m.compose(_p, _q, _sc);
     col.set(hex);
-    for (const tgt of _shipTargets) { tgt.setMatrixAt(i, _m); tgt.setColorAt(i, col); }
+    for (const tgt of _shipTargets) { tgt.setMatrixAt(i, _m); if (tgt.userData.ownerColored) tgt.setColorAt(i, col); }
   }
 
-  function pushHit(wx, wy, kind, ship) {
+  function pushHit(wx, wy, kind, ship, sizePx = 6) {
     const p = projectWorld(wx, wy);
-    shipHits.push({ x: p.x, y: p.y, wx, wy, r: SHIP_HIT_PX, kind, ship });
+    shipHits.push({ x: p.x, y: p.y, wx, wy, r: SHIP_HIT_PX, kind, ship, sizePx });
   }
 
   let _routeSegCount = -1;   // segment count of the geometry currently in routeLine (see buildRoute)
@@ -340,12 +349,14 @@ function createGalaxyScene(deps) {
     // the dot size), so ship flat→3D fades in lockstep with planet dot→globe. 0 = flat arrowhead, 1 = 3D hull.
     const side = Math.min(Math.min(W, H) * DIVE_MAX_FRAC, MIN_GLOBE_SPACING * camera.zoom);
     const op = clamp01((side - NODE_PX * 1.4) / (NODE_PX * 2));
+    _shipLodOp = op;
     shipFlat.material.opacity = 1 - op;
     shipMesh.material.opacity = op;
+    shipBands.material.opacity = op;
     _shipTargets.length = 0;
     if (op < 0.999) _shipTargets.push(shipFlat); else shipFlat.count = 0;
-    if (op > 0.001) _shipTargets.push(shipMesh); else shipMesh.count = 0;
-    const st = deps.getState(); if (!st) { shipMesh.count = 0; shipFlat.count = 0; return; }
+    if (op > 0.001) _shipTargets.push(shipMesh, shipBands); else { shipMesh.count = 0; shipBands.count = 0; }
+    const st = deps.getState(); if (!st) { shipMesh.count = 0; shipBands.count = 0; shipFlat.count = 0; return; }
     const nc = st.nodeCoords;
     const now = deps.now ? deps.now() : Date.now() / 1000;
     const ownHex = deps.ownColor ? deps.ownColor() : '#00b4d8';
@@ -413,7 +424,7 @@ function createGalaxyScene(deps) {
           const ang = (phase + (m.id % 12) * (Math.PI / 6)) % (Math.PI * 2);
           const wx = cur.x + Math.cos(ang) * radius, wy = cur.y + Math.sin(ang) * radius;
           setShip(i++, wx, wy, ang + Math.PI / 2, 5, hex);
-          pushHit(wx, wy, 'visible', m);
+          pushHit(wx, wy, 'visible', m, 5);
         }
       }
     }
@@ -435,7 +446,7 @@ function createGalaxyScene(deps) {
                                                : (arr > dep ? clamp01((now - dep) / (arr - dep)) : 1);
         const wx = cur.x + (next.x - cur.x) * frac, wy = cur.y + (next.y - cur.y) * frac;
         setShip(i++, wx, wy, Math.atan2(next.y - cur.y, next.x - cur.x), 7, ownHex);
-        pushHit(wx, wy, 'own', ship);
+        pushHit(wx, wy, 'own', ship, 7);
         buildRoute(st, ship, wx, wy, ownHex);
       } else routeLine.visible = false;
     } else if (ship && ship.current_node_id != null && nc[ship.current_node_id]) {
@@ -443,7 +454,7 @@ function createGalaxyScene(deps) {
       const ang = phase % (Math.PI * 2);
       const wx = node.x + Math.cos(ang) * radius, wy = node.y + Math.sin(ang) * radius;
       setShip(i++, wx, wy, ang + Math.PI / 2, 5, ownHex);
-      pushHit(wx, wy, 'own', ship);
+      pushHit(wx, wy, 'own', ship, 5);
       routeLine.visible = false;
     } else {
       routeLine.visible = false;
@@ -464,7 +475,10 @@ function createGalaxyScene(deps) {
     const hit = shipHits.find(h => sel.__shipKind === 'own' ? h.kind === 'own' : (h.kind === 'visible' && h.ship && sel.ship && h.ship.id === sel.ship.id));
     if (!hit) { shipSelRing.visible = false; return; }
     shipSelRing.position.set(hit.wx, hit.wy, 1);
-    const px = 11 / camera.zoom; shipSelRing.scale.set(px, px, 1);
+    // Follow the ship's on-screen size: the marker radius ≈ E·sizePx (E ~1 for the flat arrow → ~2.4 for
+    // the 3D hull), interpolated by the LOD fade + a small margin — like the planet ring tracks dot→globe.
+    const E = 1.0 + _shipLodOp * 1.4;
+    const px = (E * (hit.sizePx || 6) + 4) / camera.zoom; shipSelRing.scale.set(px, px, 1);
     shipSelRing.material.color.set(deps.ownColor ? deps.ownColor() : '#00b4d8');
     shipSelRing.visible = true;
   }

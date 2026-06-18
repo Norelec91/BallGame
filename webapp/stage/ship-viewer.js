@@ -26,39 +26,67 @@ import { getRenderer, registerView, setViewActive, setViewportRect } from './web
 // map uses one flat per-owner colour over the shared geometry.
 const COL_HULL = 0x8d99a8, COL_HULL_DARK = 0x596473, COL_PANEL = 0x4d5663, COL_RED = 0xc1413a, COL_GLASS = 0x0d181e;
 
-// X-wing part placement, SHARED by the merged geometry, the detail accents and the module sockets, so
-// modules land exactly on the hull features (cannons on the wingtips, thrusters in the nacelles, …).
-const NAC = [[0.33, 0.24], [0.33, -0.24], [-0.33, 0.24], [-0.33, -0.24]];   // nacelle [x, y]
+// Part placement, SHARED by the merged geometry, the detail accents and the module sockets, so modules
+// land exactly on the hull features (cannons on the wingtips, thrusters in the nacelles, …).
+const NAC = [[0.33, 0], [-0.33, 0]];                                       // nacelle [x, y] (one per wing)
 const NAC_Z = -0.95, NAC_LEN = 1.1, NAC_REAR = NAC_Z - NAC_LEN / 2;        // rear face z
-const WINGS = [
-  // [rootX, rootY, sweep, dihedral, spanOff, tipX, tipY]
-  [ 0.25,  0.2, -0.16,  0.36,  0.85,  1.45,  0.55],   // upper-right
-  [ 0.25, -0.2, -0.16, -0.36,  0.85,  1.45, -0.55],   // lower-right
-  [-0.25,  0.2,  0.16, -0.36, -0.85, -1.45,  0.55],   // upper-left
-  [-0.25, -0.2,  0.16,  0.36, -0.85, -1.45, -0.55],   // lower-left
-];
+const SIDES = [1, -1];   // +1 = right wing, -1 = left wing
+// Gull wing: a flat inner segment + an UP-bent outer segment (silhouette "\--/", not a straight "—").
+const WING = { rootX: 0.25, z: -0.8, sweep: 0.16, innerSpan: 1.0, outerSpan: 0.95, chord: 0.6, dihedral: 0.5 };
 const CANNON_Z = -0.3, CANNON_LEN = 1.9, CANNON_TIP_Z = CANNON_Z + CANNON_LEN / 2;   // muzzle z
 
 // translate * rotate(euler XYZ).
 function place(x, y, z, rx = 0, ry = 0, rz = 0) {
   return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
 }
-// S-foil placement: a +X-spanning panel shifted out along its span, tilted by the dihedral about Z, swept
-// back about Y, then moved to the rear (extraY lifts a stripe just off the panel surface).
-function wingMatrix(rootX, rootY, sweep, dihedral, spanOff, extraY = 0) {
-  const m = place(rootX, rootY, -0.8);
-  m.multiply(new THREE.Matrix4().makeRotationY(sweep));
-  m.multiply(new THREE.Matrix4().makeRotationZ(dihedral));
-  m.multiply(new THREE.Matrix4().makeTranslation(spanOff, extraY, 0));
-  return m;
+// Transforms for one wing side (sgn = +1 right, -1 left): the flat inner panel, the up-bent outer panel
+// (hinged at the inner's end), and the world-space outer tip (for the wingtip cannon/muzzle). The wing is
+// swept back about Y; the outer segment is rotated up about Z at the hinge so the tip rises → "\--/".
+function wingGeom(sgn) {
+  const base = place(sgn * WING.rootX, 0, WING.z, 0, sgn * WING.sweep, 0);
+  const inner = base.clone().multiply(new THREE.Matrix4().makeTranslation(sgn * WING.innerSpan / 2, 0, 0));
+  const hinge = base.clone().multiply(new THREE.Matrix4().makeTranslation(sgn * WING.innerSpan, 0, 0));
+  hinge.multiply(new THREE.Matrix4().makeRotationZ(sgn * WING.dihedral));
+  const outer = hinge.clone().multiply(new THREE.Matrix4().makeTranslation(sgn * WING.outerSpan / 2, 0, 0));
+  const t = new THREE.Vector3(sgn * WING.outerSpan / 2, 0, 0).applyMatrix4(outer);
+  return { inner, outer, tip: [t.x, t.y, t.z] };
+}
+
+// Concatenate baked (non-indexed) primitive geometries into one position+normal BufferGeometry.
+function mergeToGeometry(parts) {
+  let n = 0; for (const p of parts) n += p.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  let o = 0;
+  for (const p of parts) {
+    pos.set(p.attributes.position.array, o * 3);
+    nor.set(p.attributes.normal.array, o * 3);
+    o += p.attributes.position.count;
+    p.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return g;
+}
+
+// The two wing bands (one per side, on the up-bent outer panel near the tip) — the OWNER-COLOURED accent.
+// Shared geometry/placement so the detail stripes and the map's per-owner band markers match exactly.
+function bandMatrix(sgn) {
+  return wingGeom(sgn).outer.clone().multiply(new THREE.Matrix4().makeTranslation(sgn * 0.2, 0.045, 0));
+}
+function bandGeo() { return new THREE.BoxGeometry(0.5, 0.055, WING.chord * 0.85); }
+
+// Merged geometry of just the two wing bands, for the galaxy map (one instanced mesh tinted per owner).
+export function buildBandsGeometry() {
+  return mergeToGeometry(SIDES.map((sgn) => { const g = bandGeo(); g.applyMatrix4(bandMatrix(sgn)); return g.toNonIndexed(); }));
 }
 
 // The hull lies along +Z (nose forward). Each module is a small system built INTO a hull feature so it
 // reads as one piece: structural greys match the hull, only emissive accents carry the slot colour.
 const SLOTS = {
-  weapon:    { pos: [0, 0, 0],        color: 0xff5a47 },   // muzzle emitters on the 4 wingtip cannons
+  weapon:    { pos: [0, 0, 0],        color: 0xff5a47 },   // muzzle emitters on the wingtip cannons
   shields:   { pos: [0, 0, 0.2],      color: 0x5fd0c4 },   // hull shimmer (no socket mesh)
-  engine:    { pos: [0, 0, 0],        color: 0x49b0ff },   // thruster glows in the 4 nacelles
+  engine:    { pos: [0, 0, 0],        color: 0x49b0ff },   // thruster glows in the nacelles
   sensors:   { pos: [0, 0.30, -0.05], color: 0xc9b3ff },   // dish on a mast behind the cockpit
   terraform: { pos: [0, -0.24, 0.7],  color: 0x57d6b0 },   // underslung projector pod
   generator: { pos: [0, 0.2, -0.45],  color: 0x9be870 },   // dorsal reactor vent
@@ -66,7 +94,7 @@ const SLOTS = {
   cloaking:  { pos: [0, 0, -0.2],     color: 0x9fd8ff },   // flank panels both sides
 };
 
-// Camera pulled back enough that the whole X-wing (wingspan + nose) stays inside the circular slot at every
+// Camera pulled back enough that the whole ship (wingspan + nose) stays inside the circular slot at every
 // rotation angle, so the level ring frames it cleanly without clipping.
 const CFG = { camPos: [5.4, 2.8, 5.9], autoRotateSpeed: 0.7 };
 
@@ -87,9 +115,9 @@ function accentMat(base, info) {
   });
 }
 
-// One merged, index-free hull geometry shaped like an X-wing: a slender fuselage with a pointed nose and
-// cockpit canopy, four rear engine nacelles, four S-foil wings splayed into an X, and four wingtip laser
-// cannons. Nose along +Z, deck +Y. Shared by the detail viewer (one lit Mesh + module sockets) AND the
+// One merged, index-free hull geometry: a slender fuselage with a pointed nose and cockpit canopy, twin
+// rear engine nacelles, a straight horizontal wing pair (a "—", deliberately not an X), and a wingtip
+// cannon on each. Nose along +Z, deck +Y. Shared by the detail viewer (one lit Mesh + module sockets) AND the
 // galaxy map (instanced lit markers) so both render the SAME model. No BufferGeometryUtils dependency —
 // each primitive is baked to its place and the position/normal arrays are concatenated.
 export function buildHullGeometry() {
@@ -102,43 +130,34 @@ export function buildHullGeometry() {
   add(new THREE.BoxGeometry(0.26, 0.22, 0.55), place(0, 0.20, 0.55));           // cockpit canopy
   add(new THREE.BoxGeometry(0.20, 0.18, 0.30), place(0, 0.26, 0.05));           // astromech socket
 
-  // ── 4 engine nacelles at the wing roots (rear), axis Y → Z ──
+  // ── engine nacelles at the wing roots (rear), axis Y → Z ──
   for (const [nx, ny] of NAC)
     add(new THREE.CylinderGeometry(0.15, 0.13, NAC_LEN, 8), place(nx, ny, NAC_Z, Math.PI / 2));
 
-  // ── 4 S-foil wings in an X + a wingtip laser cannon each ──
-  for (const [rx, ry, sw, dh, so, tx, ty] of WINGS) {
-    add(new THREE.BoxGeometry(1.5, 0.05, 0.62), wingMatrix(rx, ry, sw, dh, so));                 // S-foil panel
-    add(new THREE.CylinderGeometry(0.045, 0.045, CANNON_LEN, 5), place(tx, ty, CANNON_Z, Math.PI / 2));   // cannon
+  // ── gull wings (flat inner + up-bent outer) + a wingtip laser cannon each ──
+  for (const sgn of SIDES) {
+    const w = wingGeom(sgn);
+    add(new THREE.BoxGeometry(WING.innerSpan, 0.05, WING.chord), w.inner);
+    add(new THREE.BoxGeometry(WING.outerSpan, 0.05, WING.chord * 0.85), w.outer);
+    add(new THREE.CylinderGeometry(0.045, 0.045, CANNON_LEN, 5), place(w.tip[0], w.tip[1], CANNON_Z, Math.PI / 2));
   }
 
-  let n = 0; for (const p of parts) n += p.attributes.position.count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
-  let o = 0;
-  for (const p of parts) {
-    pos.set(p.attributes.position.array, o * 3);
-    nor.set(p.attributes.normal.array, o * 3);
-    o += p.attributes.position.count;
-    p.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  return g;
+  return mergeToGeometry(parts);
 }
 
 // Detail-view hull: the shared geometry as one lit Mesh (kept as children[0] for the shield shimmer), plus
-// cosmetic accents — red squadron stripes on the S-foils and dark canopy glass — for a richer look. The
-// map keeps the bare instanced geometry, so these are detail-only.
-function buildHull() {
+// cosmetic accents — red stripes on the wings and dark canopy glass — for a richer look. The map keeps the
+// bare instanced geometry, so these are detail-only.
+function buildHull(ownerColor) {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(buildHullGeometry(), hullMaterial()));
 
-  const redMat = new THREE.MeshStandardMaterial({ color: COL_RED, metalness: 0.3, roughness: 0.55 });
-  for (const [rx, ry, sw, dh, so] of WINGS) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.052, 0.64), redMat);
-    stripe.applyMatrix4(wingMatrix(rx, ry, sw, dh, so + 0.5, 0.04));   // sit just proud of the panel, near the tip
-    g.add(stripe);
+  // Wing bands carry the OWNER colour (the squadron/identity accent), not a fixed red.
+  const bandMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(ownerColor || COL_RED), metalness: 0.3, roughness: 0.55 });
+  for (const sgn of SIDES) {
+    const band = new THREE.Mesh(bandGeo(), bandMat);
+    band.applyMatrix4(bandMatrix(sgn));
+    g.add(band);
   }
 
   const glass = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.5),
@@ -179,9 +198,9 @@ function buildModuleMesh(slot, base, info) {
   const tubeZ = (r1, r2, len, seg, m) => { const x = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m); x.rotation.x = Math.PI / 2; return x; };
 
   switch (slot) {
-    case 'weapon':            // glowing muzzle assembly on each of the 4 wingtip cannons
-      for (const w of WINGS) {
-        const tx = w[5], ty = w[6];
+    case 'weapon':            // glowing muzzle assembly on each wingtip cannon
+      for (const sgn of SIDES) {
+        const [tx, ty] = wingGeom(sgn).tip;
         const collar = tubeZ(0.06, 0.06, 0.18, 8, body); collar.position.set(tx, ty, CANNON_TIP_Z - 0.05); g.add(collar);
         const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), acc); muzzle.position.set(tx, ty, CANNON_TIP_Z + 0.06); g.add(muzzle);
       }
@@ -284,7 +303,7 @@ window.initShipViewer = function (slotEl, loadout = {}, opts = {}) {
   const key = new THREE.DirectionalLight(0xffffff, 1.15); key.position.set(4, 6, 5); scene.add(key);
   const fill = new THREE.DirectionalLight(0x335577, 0.5); fill.position.set(-4, -2, -3); scene.add(fill);
 
-  const hull = buildHull();
+  const hull = buildHull(opts.ownerColor);
   const hullMat = hull.children[0].material;
   shieldShimmerMaterial(hullMat);     // inject the shield shimmer (inert until uShieldAmt > 0)
   scene.add(hull);

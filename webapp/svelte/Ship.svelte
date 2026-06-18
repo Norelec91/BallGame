@@ -11,7 +11,7 @@
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
     openAttackPreviewModal, openAttackResultModal,
-    fmtNumber,
+    fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
   import InventoryList from './InventoryList.svelte';
@@ -142,8 +142,11 @@
     if (readOnly || !slot || !ship) return;
     if (typeof window === 'undefined' || !window.initShipViewer) return;
     const lo = buildLoadout(ship);
-    if (!_shipViewerMounted) { window.initShipViewer(slot, lo, { onPick: (sl) => openModuleModal(sl) }); _shipViewerMounted = true; }
-    else window.updateShipViewer(lo);
+    if (!_shipViewerMounted) {
+      const ownerColor = playerColor(readOnly ? (ship.owner_id ?? null) : S.player?.id);
+      window.initShipViewer(slot, lo, { onPick: (sl) => openModuleModal(sl), ownerColor });
+      _shipViewerMounted = true;
+    } else window.updateShipViewer(lo);
   }
 
   // ── energy projection timer ──
