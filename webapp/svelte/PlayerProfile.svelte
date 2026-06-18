@@ -3,7 +3,7 @@
   // player's worlds; for an NPC (negative id: Doronzo, TheConquister, Kio) it shows the current
   // player's standing instead, on a red->green meter that updates live from the npc_relationships SSE.
   import { onMount, onDestroy } from 'svelte';
-  import { S, api, sortPlanets, fmtNumber, onSSEEvent } from '../lib/app-core.js';
+  import { S, api, sortPlanets, fmtNumber, onSSEEvent, showTopAlert, errorMessage } from '../lib/app-core.js';
   import Row from './ui/Row.svelte';
   import Icon from './ui/Icon.svelte';
   import CapitalBadge from './ui/CapitalBadge.svelte';
@@ -18,6 +18,31 @@
   let planets = [];
   let playerData = null;
   let rel = null;          // numeric relationship value (NPC only), updated live
+  let titles = [];         // titles this player holds: [{ title_id, text, created_at, obtained_at }]
+  let catalog = [];        // owner-only: catalog of existing titles for the "choose or create" datalist
+  let assignText = '';     // owner-only: title text to assign
+
+  // The game owner can award/remove titles from any profile.
+  const isGameOwner = !!(S.player?.is_admin || S.player?.is_owner);
+  const titleDate = (sec) => new Date((Number(sec) || 0) * 1000).toLocaleDateString();
+
+  async function refreshTitles() {
+    try { titles = await api('GET', `/players/${player_id}/titles`); } catch { titles = []; }
+  }
+  async function assignTitle() {
+    const text = assignText.trim();
+    if (!text) return;
+    try {
+      await api('POST', `/players/${player_id}/titles`, { text });
+      assignText = '';
+      await refreshTitles();
+      try { catalog = await api('GET', '/titles'); } catch { /* datalist refresh is best-effort */ }
+    } catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
+  async function removeTitle(titleId) {
+    try { await api('DELETE', `/players/${player_id}/titles/${titleId}`); await refreshTitles(); }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
 
   const clamp = (v) => Math.max(-100, Math.min(100, Number(v) || 0));
   // Relationship meter colour: red at -100, through yellow at 0, to green at +100.
@@ -44,6 +69,10 @@
         const entry = (relData.relationships || []).find((r) => Number(r.npc_id) === Number(player_id));
         if (entry) rel = clamp(entry.value);
       } catch { /* relationship optional */ }
+    }
+    if (!isNpc) {
+      await refreshTitles();
+      if (isGameOwner) { try { catalog = await api('GET', '/titles'); } catch { /* optional */ } }
     }
     loading = false;
   });
@@ -75,6 +104,33 @@
       </div>
     {/if}
   </div>
+
+  {#if !isNpc && (titles.length || isGameOwner)}
+    <div class="section">
+      <div class="card-title">Titles</div>
+      {#if titles.length}
+        {#each titles as t (t.title_id)}
+          <div class="row">
+            <span class="label">{t.text}</span>
+            <span class="value text-muted">
+              {titleDate(t.obtained_at)}
+              {#if isGameOwner}<button class="btn btn-danger btn-sm btn-icon" type="button" title="Remove title" aria-label="Remove title" on:click={() => removeTitle(t.title_id)}><Icon name="close" /></button>{/if}
+            </span>
+          </div>
+        {/each}
+      {:else}
+        <div class="row text-muted">No titles yet</div>
+      {/if}
+      {#if isGameOwner}
+        <div class="form-group" style="display:flex;gap:6px;margin-top:8px">
+          <input type="text" list="title-catalog" maxlength="64" placeholder="Choose or type a title…" autocomplete="off"
+            bind:value={assignText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); assignTitle(); } }}>
+          <datalist id="title-catalog">{#each catalog as c (c.id)}<option value={c.text}></option>{/each}</datalist>
+          <button class="btn btn-primary" type="button" on:click={assignTitle}>Assign</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if !isNpc && planets.length}
     <div class="section">

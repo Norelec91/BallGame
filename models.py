@@ -353,3 +353,28 @@ class FcmToken(Base):
     player_id  = Column(BigInteger, ForeignKey("players.id", name="fk_fcm_tokens_player", ondelete="CASCADE"), nullable=False)
     token      = Column(String(512), nullable=False, unique=True)
     created_at = Column(BigInteger, nullable=False)
+
+
+class Title(Base):
+    """A catalog entry: a distinct title (by text) that the game owner can award to players. The same
+    title is shared across everyone who holds it (assignments live in player_titles)."""
+    __tablename__ = "titles"
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    text       = Column(String(64), nullable=False, unique=True)   # unique → "choose or create" dedupes by text
+    created_at = Column(BigInteger, nullable=False)                # when the title was created in the catalog
+
+
+class PlayerTitle(Base):
+    """A player holding a catalog title (many-to-many). One row per (player, title); obtained_at is the
+    date that player earned it."""
+    __tablename__ = "player_titles"
+    __table_args__ = (
+        UniqueConstraint("player_id", "title_id", name="uq_player_titles"),
+    )
+
+    id          = Column(BigInteger, primary_key=True, autoincrement=True)
+    player_id   = Column(BigInteger, ForeignKey("players.id", name="fk_player_titles_player", ondelete="CASCADE"), nullable=False, index=True)
+    title_id    = Column(BigInteger, ForeignKey("titles.id",  name="fk_player_titles_title",  ondelete="CASCADE"), nullable=False, index=True)
+    obtained_at = Column(BigInteger, nullable=False)
+    title       = relationship("Title", foreign_keys=[title_id])

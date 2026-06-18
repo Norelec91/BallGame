@@ -9,6 +9,8 @@ from api.schemas.player import (
     LeaderboardEntry, LeaderboardResponse, PlayerPublicResponse,
     NpcRelationshipsResponse,
 )
+from api.schemas.titles import AssignTitleRequest, PlayerTitleResponse
+from api.services import title_service
 from api.services.player_service import (
     get_player_by_id,
     get_player_by_username,
@@ -64,6 +66,41 @@ def read_player_relationships(player_id: int, db: Session = Depends(get_db), _cu
     """The player's standing with every hostile NPC (effective value + hostile flag)."""
     player = or_404(get_player_by_id(db, player_id), "Player not found")
     return NpcRelationshipsResponse(relationships=relationships_payload(db, player))
+
+
+@router.get("/{player_id}/titles", response_model=list[PlayerTitleResponse])
+def read_player_titles(player_id: int, db: Session = Depends(get_db), _current_player=Depends(get_current_player_dep)):
+    """The titles a player holds (text + creation/obtained dates). Public to any authenticated player."""
+    or_404(get_player_by_id(db, player_id), "Player not found")
+    return title_service.player_titles(db, player_id)
+
+
+@router.post("/{player_id}/titles", response_model=PlayerTitleResponse, status_code=201)
+def add_player_title(
+    player_id: int,
+    body: AssignTitleRequest,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    """Assign a title to a player (creating the catalog entry if new). Game owner only."""
+    if not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Game owner only")
+    or_404(get_player_by_id(db, player_id), "Player not found")
+    return title_service.assign(db, player_id, body.text)
+
+
+@router.delete("/{player_id}/titles/{title_id}", status_code=204)
+def remove_player_title_route(
+    player_id: int,
+    title_id: int,
+    db: Session = Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    """Remove a title from a player (the catalog entry is kept). Game owner only."""
+    if not (current_player.is_admin or current_player.is_owner):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Game owner only")
+    delete_or_404(title_service.remove(db, player_id, title_id), "Title not found on player")
+    return None
 
 
 @router.get("/{player_id}", response_model=PlayerPublicResponse)
