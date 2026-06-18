@@ -1566,7 +1566,8 @@ grid-column:1 / -1;
    with an opaque app-style background, and the message list grows to fill it. (Background-click-to-close no
    longer applies since the box covers the overlay; the × in the header closes it.) */
 .message-modal{
-padding:0 !important;align-items:stretch !important;justify-content:stretch !important;background:var(--bg)!important;background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,var(--tint-accent-scanline)3px,var(--tint-accent-scanline)4px)!important;
+/* Above the top bar (header is z-index:500) and the account dropdown (530) so the chat covers EVERYTHING. */
+z-index:560 !important;padding:0 !important;align-items:stretch !important;justify-content:stretch !important;background:var(--bg)!important;background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,var(--tint-accent-scanline)3px,var(--tint-accent-scanline)4px)!important;
 }
 .message-modal .rts-modal-box{
 width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;box-shadow:none !important;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px calc(env(safe-area-inset-bottom,0px) + 12px)!important;
