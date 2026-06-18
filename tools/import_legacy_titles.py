@@ -71,6 +71,46 @@ def parse_mapping(args) -> list[tuple[str, str]]:
     return pairs
 
 
+REPORT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "norelecbot_titles_report.txt")
+LEDGER_HEADER = "=== IMPORTED LEDGER (auto — old -> new accounts already carried over) ==="
+
+
+def already_in_ledger() -> set[str]:
+    """The 'old -> new' pairs already recorded in the report's ledger (so we don't double-record)."""
+    if not os.path.exists(REPORT_PATH):
+        return set()
+    with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    if LEDGER_HEADER not in text:
+        return set()
+    pairs = set()
+    for line in text.split(LEDGER_HEADER, 1)[1].splitlines():
+        line = line.strip()
+        if "->" in line:
+            pairs.add(line.split("  ", 1)[-1].strip())   # drop the leading date, keep "old -> new"
+    return pairs
+
+
+def update_ledger(done: list[tuple[str, str]]) -> None:
+    """Append newly-imported 'old -> new' pairs (with today's date) to the report's ledger, idempotently."""
+    import datetime
+    listed = already_in_ledger()
+    today = datetime.date.today().isoformat()
+    fresh = [f"{today}  {old} -> {new}" for (old, new) in done if f"{old} -> {new}" not in listed]
+    if not fresh:
+        print("report ledger: already up to date (nothing new to record)")
+        return
+    existing = ""
+    if os.path.exists(REPORT_PATH):
+        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+            existing = fh.read().rstrip("\n")
+    if LEDGER_HEADER not in existing:
+        existing = (existing + "\n\n" if existing else "") + LEDGER_HEADER
+    with open(REPORT_PATH, "w", encoding="utf-8") as fh:
+        fh.write(existing + "\n" + "\n".join(fresh) + "\n")
+    print(f"report ledger: recorded {len(fresh)} entr{'y' if len(fresh) == 1 else 'ies'} in {REPORT_PATH}")
+
+
 def old_user_title_ids(cur, old_username: str) -> list[int]:
     """Title ids held by the old player matching `old_username` on either username or current_username."""
     cur.execute(
@@ -107,6 +147,8 @@ def main() -> None:
     from models import Player, Title, PlayerTitle
 
     granted = skipped = already = 0
+    done: list[tuple[str, str]] = []   # (old, new) pairs whose titles are now present (for the report ledger)
+    ledger = already_in_ledger()
     with get_db() as db:
         for old, new in pairs:
             if not new or new == "-":
@@ -122,7 +164,9 @@ def main() -> None:
                 print(f"WARN  {old} -> {new}: current player not found in game DB — skipped")
                 skipped += 1
                 continue
-            print(f"{old} -> {new} (player #{player.id}):")
+            seen = "   (already in report ledger)" if f"{old} -> {new}" in ledger else ""
+            print(f"{old} -> {new} (player #{player.id}):{seen}")
+            user_touched = 0
             for tid in old_ids:
                 ttext = OLD_TITLE_TO_NEW_TEXT.get(tid)
                 if ttext is None:
@@ -136,18 +180,24 @@ def main() -> None:
                 if exists:
                     print(f"    =  already has: {ttext}")
                     already += 1
+                    user_touched += 1
                     continue
                 if args.apply:
                     db.add(PlayerTitle(player_id=player.id, title_id=title.id, obtained_at=title.created_at))
                 print(f"    {'+' if args.apply else '~'}  {'granted' if args.apply else 'would grant'}: {ttext}")
                 granted += 1
+                user_touched += 1
+            if user_touched:
+                done.append((old, new))
         if args.apply:
             db.commit()
 
     my.close()
+    if args.apply:
+        update_ledger(done)   # record carried-over accounts in the report txt
     verb = "granted" if args.apply else "would grant"
     print(f"\n{verb}: {granted} | already had: {already} | skipped users: {skipped}"
-          + ("" if args.apply else "   (dry run — re-run with --apply to write)"))
+          + ("" if args.apply else "   (dry run — re-run with --apply to write; the report ledger is updated only on --apply)"))
 
 
 if __name__ == "__main__":
