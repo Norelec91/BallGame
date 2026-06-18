@@ -1,36 +1,41 @@
-"""Import legacy NorelecBot titles onto players' CURRENT game accounts.
+"""Generate a migration that grants legacy NorelecBot titles to players' CURRENT accounts.
 
-Reads the old MySQL `norelecbot` DB (titles / players_titles / players) and, given an old->new username
-mapping, grants each current account the catalog titles its old account held. Idempotent and DRY-RUN by
-default (prints what it would do); pass --apply to write.
+Reads the old MySQL `norelecbot` DB and, given an old->new username mapping, APPENDS a new forward
+migration to migrations.py. The migration (applied automatically at deploy) looks up each new player by
+username and each title by text and assigns it (idempotent: ON CONFLICT DO NOTHING; missing players/titles
+skipped). This avoids touching the live DB directly — you just commit & push the generated migration.
 
 The old DB's title texts use '?' where the original emoji were lost, so we bridge old title id -> new
-catalog text (the emoji-restored seed from migration 0041) instead of matching by text.
+catalog text (the emoji-restored seed from migration 0041).
 
-Usage:
-  # dry run (prints the plan), pairs inline:
+Usage (run from the repo root):
+  # preview the migration it would add (no file changes):
   MYSQL_PASSWORD=... python tools/import_legacy_titles.py --map OldUser=NewUser --map Other=Other2
-  # from a file (one "OldUser=NewUser" per line; '#' comments ok; empty/'-' new name = skip):
-  MYSQL_PASSWORD=... python tools/import_legacy_titles.py --map-file mapping.txt --apply
+  # actually append it to migrations.py + record in the report ledger:
+  MYSQL_PASSWORD=... python tools/import_legacy_titles.py --map-file mapping.txt --write
+  (mapping file: one "OldUser=NewUser" per line; '#' comments ok; empty/'-' new name = skip)
 
-The GAME DB is whatever your .env / DATABASE_URL points to (point it at prod to migrate prod).
-MySQL connection via env: MYSQL_HOST (localhost), MYSQL_USER (root), MYSQL_PASSWORD (required), MYSQL_DB (norelecbot).
+MySQL via env: MYSQL_HOST (localhost), MYSQL_USER (root), MYSQL_PASSWORD (required), MYSQL_DB (norelecbot).
 """
 import argparse
 import os
+import re
+import subprocess
 import sys
+from collections import OrderedDict
 
 import pymysql
-from dotenv import load_dotenv
-
-# Make the app importable when run as `python tools/import_legacy_titles.py` from the repo root.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Titles contain emoji; make printing them safe on a non-UTF-8 console (e.g. Windows cp1252).
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MIGRATIONS_PATH = os.path.join(_ROOT, "migrations.py")
+REPORT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "norelecbot_titles_report.txt")
+LEDGER_HEADER = "=== IMPORTED LEDGER (auto — old -> new accounts already carried over) ==="
 
 # Old catalog title id -> new game catalog text (emoji-restored; identical to migration 0041's seed). The
 # old NorelecBot catalog is fixed (12 titles), so this covers any future user too.
@@ -51,7 +56,6 @@ OLD_TITLE_TO_NEW_TEXT = {
 
 
 def parse_mapping(args) -> list[tuple[str, str]]:
-    """Collect (old_username, new_username) pairs from --map and --map-file. A blank/'-' new name = skip."""
     pairs: list[tuple[str, str]] = []
     for item in args.map or []:
         if "=" not in item:
@@ -71,48 +75,7 @@ def parse_mapping(args) -> list[tuple[str, str]]:
     return pairs
 
 
-REPORT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "norelecbot_titles_report.txt")
-LEDGER_HEADER = "=== IMPORTED LEDGER (auto — old -> new accounts already carried over) ==="
-
-
-def already_in_ledger() -> set[str]:
-    """The 'old -> new' pairs already recorded in the report's ledger (so we don't double-record)."""
-    if not os.path.exists(REPORT_PATH):
-        return set()
-    with open(REPORT_PATH, "r", encoding="utf-8") as fh:
-        text = fh.read()
-    if LEDGER_HEADER not in text:
-        return set()
-    pairs = set()
-    for line in text.split(LEDGER_HEADER, 1)[1].splitlines():
-        line = line.strip()
-        if "->" in line:
-            pairs.add(line.split("  ", 1)[-1].strip())   # drop the leading date, keep "old -> new"
-    return pairs
-
-
-def update_ledger(done: list[tuple[str, str]]) -> None:
-    """Append newly-imported 'old -> new' pairs (with today's date) to the report's ledger, idempotently."""
-    import datetime
-    listed = already_in_ledger()
-    today = datetime.date.today().isoformat()
-    fresh = [f"{today}  {old} -> {new}" for (old, new) in done if f"{old} -> {new}" not in listed]
-    if not fresh:
-        print("report ledger: already up to date (nothing new to record)")
-        return
-    existing = ""
-    if os.path.exists(REPORT_PATH):
-        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
-            existing = fh.read().rstrip("\n")
-    if LEDGER_HEADER not in existing:
-        existing = (existing + "\n\n" if existing else "") + LEDGER_HEADER
-    with open(REPORT_PATH, "w", encoding="utf-8") as fh:
-        fh.write(existing + "\n" + "\n".join(fresh) + "\n")
-    print(f"report ledger: recorded {len(fresh)} entr{'y' if len(fresh) == 1 else 'ies'} in {REPORT_PATH}")
-
-
 def old_user_title_ids(cur, old_username: str) -> list[int]:
-    """Title ids held by the old player matching `old_username` on either username or current_username."""
     cur.execute(
         "SELECT pt.id_title FROM players p JOIN players_titles pt ON pt.id_player = p.id "
         "WHERE p.username = %s OR p.current_username = %s",
@@ -121,18 +84,125 @@ def old_user_title_ids(cur, old_username: str) -> list[int]:
     return [r[0] for r in cur.fetchall()]
 
 
+def build_grants(cur, pairs):
+    """new_username -> [new title texts]; plus a list of (old, reason) that were skipped."""
+    grants: "OrderedDict[str, list[str]]" = OrderedDict()
+    done: list[tuple[str, str]] = []
+    skipped: list[tuple[str, str]] = []
+    for old, new in pairs:
+        if not new or new == "-":
+            skipped.append((old, "no current account"))
+            continue
+        texts = [OLD_TITLE_TO_NEW_TEXT[t] for t in old_user_title_ids(cur, old) if t in OLD_TITLE_TO_NEW_TEXT]
+        if not texts:
+            skipped.append((old, "not found / no mapped titles"))
+            continue
+        bucket = grants.setdefault(new, [])
+        for t in texts:
+            if t not in bucket:
+                bucket.append(t)
+        done.append((old, new))
+    return grants, done, skipped
+
+
+def next_migration_id() -> int:
+    with open(MIGRATIONS_PATH, "r", encoding="utf-8") as fh:
+        src = fh.read()
+    nums = [int(m) for m in re.findall(r'"(\d{4})_', src)]
+    return (max(nums) + 1) if nums else 1
+
+
+def render_migration(mid: str, fname: str, grants) -> str:
+    lines = [
+        f"def {fname}(db) -> None:",
+        '    """Assign legacy NorelecBot titles to current accounts (generated by',
+        "    tools/import_legacy_titles.py). Matches the player by username and the title by text;",
+        '    idempotent (ON CONFLICT DO NOTHING); missing players/titles are skipped."""',
+        "    grants = {",
+    ]
+    for new, texts in grants.items():
+        lines.append(f"        {new!r}: [")
+        for t in texts:
+            lines.append(f"            {t!r},")
+        lines.append("        ],")
+    lines += [
+        "    }",
+        "    for username, texts in grants.items():",
+        '        pid = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": username}).scalar()',
+        "        if pid is None:",
+        "            continue",
+        "        for ttext in texts:",
+        '            row = db.execute(text("SELECT id, created_at FROM titles WHERE text = :t"), {"t": ttext}).first()',
+        "            if row is None:",
+        "                continue",
+        "            db.execute(",
+        '                text("INSERT INTO player_titles (player_id, title_id, obtained_at) VALUES (:p, :ti, :o) "',
+        '                     "ON CONFLICT (player_id, title_id) DO NOTHING"),',
+        '                {"p": pid, "ti": row[0], "o": row[1]},',
+        "            )",
+    ]
+    return "\n".join(lines)
+
+
+def append_migration(mid: str, fname: str, func_src: str) -> None:
+    with open(MIGRATIONS_PATH, "r", encoding="utf-8") as fh:
+        src = fh.read()
+    marker = "# Ordered list of (id, description, apply_fn)."
+    if marker not in src or "MIGRATIONS:" not in src:
+        sys.exit("could not locate the MIGRATIONS section in migrations.py")
+    i = src.index(marker)
+    src = src[:i].rstrip() + "\n\n\n" + func_src.rstrip() + "\n\n\n" + src[i:]
+    tuple_src = (
+        "    (\n"
+        f'        "{mid}",\n'
+        '        "Assign legacy NorelecBot titles to current accounts (generated)",\n'
+        f"        {fname},\n"
+        "    ),\n"
+    )
+    src, n = re.subn(
+        r"(MIGRATIONS:.*?=\s*\[)(.*?)(\n\])",
+        lambda m: m.group(1) + m.group(2) + "\n" + tuple_src.rstrip("\n") + m.group(3),
+        src, count=1, flags=re.S,
+    )
+    if n != 1:
+        sys.exit("could not insert into the MIGRATIONS list")
+    with open(MIGRATIONS_PATH, "w", encoding="utf-8") as fh:
+        fh.write(src)
+
+
+def update_ledger(done: list[tuple[str, str]], mid: str) -> None:
+    import datetime
+    listed = set()
+    existing = ""
+    if os.path.exists(REPORT_PATH):
+        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+            existing = fh.read()
+        if LEDGER_HEADER in existing:
+            for line in existing.split(LEDGER_HEADER, 1)[1].splitlines():
+                if "->" in line:
+                    listed.add(line.split("  ", 1)[-1].strip())
+    today = datetime.date.today().isoformat()
+    fresh = [f"{today}  {old} -> {new}  ({mid})" for (old, new) in done if f"{old} -> {new}" not in {p.rsplit('  (', 1)[0] for p in listed}]
+    if not fresh:
+        return
+    existing = existing.rstrip("\n")
+    if LEDGER_HEADER not in existing:
+        existing = (existing + "\n\n" if existing else "") + LEDGER_HEADER
+    with open(REPORT_PATH, "w", encoding="utf-8") as fh:
+        fh.write(existing + "\n" + "\n".join(fresh) + "\n")
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Import legacy NorelecBot titles onto current accounts.")
+    ap = argparse.ArgumentParser(description="Generate a migration that grants legacy titles to current accounts.")
     ap.add_argument("--map", action="append", help="OldUser=NewUser (repeatable)")
     ap.add_argument("--map-file", help="file with one OldUser=NewUser per line")
-    ap.add_argument("--apply", action="store_true", help="write changes (default: dry run)")
+    ap.add_argument("--write", action="store_true", help="append the migration to migrations.py (default: preview only)")
     args = ap.parse_args()
 
     pairs = parse_mapping(args)
     if not pairs:
         sys.exit("no mappings given (use --map or --map-file)")
 
-    load_dotenv()
     my = pymysql.connect(
         host=os.getenv("MYSQL_HOST", "localhost"),
         user=os.getenv("MYSQL_USER", "root"),
@@ -140,64 +210,37 @@ def main() -> None:
         database=os.getenv("MYSQL_DB", "norelecbot"),
         charset="utf8mb4",
     )
-    mcur = my.cursor()
-
-    from sqlalchemy import func
-    from database import get_db
-    from models import Player, Title, PlayerTitle
-
-    granted = skipped = already = 0
-    done: list[tuple[str, str]] = []   # (old, new) pairs whose titles are now present (for the report ledger)
-    ledger = already_in_ledger()
-    with get_db() as db:
-        for old, new in pairs:
-            if not new or new == "-":
-                print(f"SKIP  {old} -> (no current account)")
-                continue
-            old_ids = old_user_title_ids(mcur, old)
-            if not old_ids:
-                print(f"WARN  {old}: not found in old DB or holds no titles")
-                skipped += 1
-                continue
-            player = db.query(Player).filter(func.lower(Player.username) == new.lower()).first()
-            if player is None:
-                print(f"WARN  {old} -> {new}: current player not found in game DB — skipped")
-                skipped += 1
-                continue
-            seen = "   (already in report ledger)" if f"{old} -> {new}" in ledger else ""
-            print(f"{old} -> {new} (player #{player.id}):{seen}")
-            user_touched = 0
-            for tid in old_ids:
-                ttext = OLD_TITLE_TO_NEW_TEXT.get(tid)
-                if ttext is None:
-                    print(f"    ?  old title id {tid}: no mapping — skipped")
-                    continue
-                title = db.query(Title).filter(Title.text == ttext).first()
-                if title is None:
-                    print(f"    !  '{ttext[:40]}…' not in game catalog (run migration 0041) — skipped")
-                    continue
-                exists = db.query(PlayerTitle).filter_by(player_id=player.id, title_id=title.id).first()
-                if exists:
-                    print(f"    =  already has: {ttext}")
-                    already += 1
-                    user_touched += 1
-                    continue
-                if args.apply:
-                    db.add(PlayerTitle(player_id=player.id, title_id=title.id, obtained_at=title.created_at))
-                print(f"    {'+' if args.apply else '~'}  {'granted' if args.apply else 'would grant'}: {ttext}")
-                granted += 1
-                user_touched += 1
-            if user_touched:
-                done.append((old, new))
-        if args.apply:
-            db.commit()
-
+    grants, done, skipped = build_grants(my.cursor(), pairs)
     my.close()
-    if args.apply:
-        update_ledger(done)   # record carried-over accounts in the report txt
-    verb = "granted" if args.apply else "would grant"
-    print(f"\n{verb}: {granted} | already had: {already} | skipped users: {skipped}"
-          + ("" if args.apply else "   (dry run — re-run with --apply to write; the report ledger is updated only on --apply)"))
+
+    for old, reason in skipped:
+        print(f"SKIP  {old}: {reason}")
+    if not grants:
+        sys.exit("nothing to grant — no migration generated.")
+
+    num = next_migration_id()
+    mid = f"{num:04d}_assign_legacy_titles"
+    fname = f"_m_{num:04d}_assign_legacy_titles"
+    func_src = render_migration(mid, fname, grants)
+
+    print(f"\n--- migration {mid} ---")
+    for new, texts in grants.items():
+        print(f"  {new}: {len(texts)} title(s)")
+        for t in texts:
+            print(f"      - {t}")
+
+    if not args.write:
+        print("\n(preview only — re-run with --write to append it to migrations.py)")
+        return
+
+    append_migration(mid, fname, func_src)
+    update_ledger(done, mid)
+    # Validate the edited file compiles.
+    r = subprocess.run([sys.executable, "-m", "py_compile", MIGRATIONS_PATH], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"WARNING: migrations.py failed to compile after the edit:\n{r.stderr}")
+    print(f"\nAppended {mid} to migrations.py and recorded it in the report ledger.")
+    print("Review it, then commit & push — it applies automatically at deploy.")
 
 
 if __name__ == "__main__":
