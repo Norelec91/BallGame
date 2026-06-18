@@ -78,6 +78,12 @@ export async function fetchAppearance(api) {
   try { return (await api('GET', '/galaxy/appearance')).appearance || []; } catch { return []; }
 }
 
+// Live sanctuary snapshot: node_ids of sanctuary planets. Like ownership/appearance it rides OUTSIDE the
+// cached static graph, so sanctuary toggles show without a topology re-download; fetched at boot and resync.
+export async function fetchSanctuaries(api) {
+  try { return (await api('GET', '/galaxy/sanctuaries')).sanctuaries || []; } catch { return []; }
+}
+
 // Current server topology version (cheap), to decide whether a galaxy_updated means new nodes (re-download)
 // or just ownership churn (re-sync only).
 export async function fetchVersion(api) {

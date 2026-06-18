@@ -10,7 +10,7 @@ import {
   createTravelAnim, clearTopAlert, withBtn,
 } from './app-core.js';
 import { computeLayoutBounds } from './galaxy-layout.js';
-import { fetchGraph, fetchOwnership, fetchVersion, fetchAppearance } from './galaxy-store.js';
+import { fetchGraph, fetchOwnership, fetchVersion, fetchAppearance, fetchSanctuaries } from './galaxy-store.js';
 
 export const GAIA_COLOR = '#ffffff';
 export const MAP_VISIBLE_SHIPS_INTERVAL_MS = 4000;
@@ -61,12 +61,14 @@ function appearanceMap(rows) {
 // this, pan/zoom never touch the network. Called once on engine start and again only when the topology
 // version changes (new planets).
 export async function reloadMapData() {
-  const [graph, owners, appearance] = await Promise.all([fetchGraph(api), fetchOwnership(api), fetchAppearance(api)]);
+  const [graph, owners, appearance, sanctuaries] = await Promise.all([fetchGraph(api), fetchOwnership(api), fetchAppearance(api), fetchSanctuaries(api)]);
   const nodes = (graph && graph.nodes) || [];
   _map.graphVersion = (graph && graph.version) || null;
 
   const ownerMap = {};
   for (const [nid, oid] of owners) ownerMap[nid] = oid;
+  // Sanctuary is a LIVE snapshot too (owner-toggled without a topology bump), not baked into the cached graph.
+  const sanctSet = new Set(sanctuaries.map(Number));
   // In-map globe appearance is a LIVE snapshot (not baked into the cached graph), so terraforms show on the
   // map without a topology re-download: node_id -> [atmosphere,temperature,grass,plants,trees,hue].
   _map.appearance = appearanceMap(appearance);
@@ -84,7 +86,7 @@ export async function reloadMapData() {
     const c = coords[n.id];
     const x = c ? c.x : 0, y = c ? c.y : 0;
     if (n.p) {
-      const p = { id: n.pid, node_id: n.id, owner_id: ownerMap[n.id] ?? null, is_capital: n.c === 1, is_sanctuary: n.s === 1, name: n.name, x, y, z: 0 };
+      const p = { id: n.pid, node_id: n.id, owner_id: ownerMap[n.id] ?? null, is_capital: n.c === 1, is_sanctuary: sanctSet.has(Number(n.id)), name: n.name, x, y, z: 0 };
       planets.push(p);
       _planetByNode.set(n.id, p);
     } else {
@@ -131,15 +133,16 @@ export function applyAppearance(nodeId, data) {
   _map.colorDirty = true;   // triggers a re-render (the globe re-skins via the cleared dive cache)
 }
 
-// Re-sync the whole ownership snapshot (cheap, ints only) — used on galaxy_updated when the topology
-// hasn't changed (only owners churned).
+// Re-sync the live snapshots that ride outside the cached graph (ownership + sanctuary) — used on
+// galaxy_updated when the topology hasn't changed (owners churned / sanctuaries toggled by others).
 export async function resyncOwnership() {
-  const owners = await fetchOwnership(api);
+  const [owners, sanctuaries] = await Promise.all([fetchOwnership(api), fetchSanctuaries(api)]);
   const ownerMap = {};
   for (const [nid, oid] of owners) ownerMap[nid] = oid;
   _map.nodeOwnerMap = ownerMap;
-  for (const [nid, p] of _planetByNode) p.owner_id = ownerMap[nid] ?? null;
-  _map.colorDirty = true;   // recolour in place — no full geometry rebuild
+  const sanctSet = new Set(sanctuaries.map(Number));
+  for (const [nid, p] of _planetByNode) { p.owner_id = ownerMap[nid] ?? null; p.is_sanctuary = sanctSet.has(Number(nid)); }
+  _map.colorDirty = true;   // recolour in place (also rebuilds sanctuary stars) — no full geometry rebuild
 }
 
 // galaxy_updated: cheap version check — if the topology grew (new planets) re-download the graph,

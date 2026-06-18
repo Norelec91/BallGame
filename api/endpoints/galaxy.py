@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep
-from api.services.planet_service import galaxy_appearance, galaxy_graph, galaxy_ownership, galaxy_version
+from api.services.planet_service import (
+    galaxy_appearance,
+    galaxy_graph,
+    galaxy_ownership,
+    galaxy_sanctuaries,
+    galaxy_version,
+)
 
 router = APIRouter(prefix="/galaxy", tags=["galaxy"])
 
@@ -40,3 +46,10 @@ def read_galaxy_appearance(db: Session = Depends(get_db), current_player=Depends
     """Live appearance snapshot (node_id → terraform/cosmetic stats) for the in-map dive globes; refreshed
     via SSE after the boot fetch. Kept out of the cached graph so terraforms show without a re-download."""
     return galaxy_appearance(db, current_player)
+
+
+@router.get("/sanctuaries")
+def read_galaxy_sanctuaries(db: Session = Depends(get_db), current_player=Depends(get_current_player_dep)):
+    """Live sanctuary snapshot (node_ids). Kept out of the cached graph so sanctuary toggles show without a
+    re-download (drives the chat button + the map's twinkling sanctuary star)."""
+    return galaxy_sanctuaries(db, current_player)

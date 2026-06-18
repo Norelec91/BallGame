@@ -135,13 +135,14 @@ def galaxy_graph(db: Session, player) -> dict:
     _missing = [i for (i, _nm, x, y) in node_rows if x is None or y is None]
     _fallback = node_positions(_missing) if _missing else {}
     # Planet info per node. A node with no planet renders as a plain node, not a coloured planet. `pid` =
-    # planet id (for /planets/{id} detail on selection). Appearance (terraform/cosmetic) is NOT baked here:
-    # it rides in the live galaxy_appearance snapshot so terraforms show on the map without a topology
-    # re-download (this graph is cached in IndexedDB under the topology version, which terraform never bumps).
+    # planet id (for /planets/{id} detail on selection). `c` = capital (immutable, safe to cache). Neither
+    # appearance (terraform/cosmetic) NOR sanctuary is baked here: both are owner-mutable WITHOUT changing the
+    # topology version this graph is cached under, so they ride live snapshots (galaxy_appearance /
+    # galaxy_sanctuaries) instead — otherwise a stale IndexedDB graph would show wrong terraform/sanctuaries.
     pinfo = {
-        nid: (pid, bool(cap), bool(sanc))
-        for (nid, pid, cap, sanc) in visible_planets_query(db, player).with_entities(
-            Planet.node_id, Planet.id, Planet.is_capital, Planet.is_sanctuary,
+        nid: (pid, bool(cap))
+        for (nid, pid, cap) in visible_planets_query(db, player).with_entities(
+            Planet.node_id, Planet.id, Planet.is_capital,
         ).all()
     }
     nodes = []
@@ -150,7 +151,7 @@ def galaxy_graph(db: Session, player) -> dict:
         if x is None or y is None:
             x, y = _fallback[i]
         n = {"id": i, "name": nm, "x": x, "y": y, "p": 1 if info else 0,
-             "c": 1 if (info and info[1]) else 0, "s": 1 if (info and info[2]) else 0}
+             "c": 1 if (info and info[1]) else 0}
         if info:
             n["pid"] = info[0]
         nodes.append(n)
@@ -177,6 +178,15 @@ def galaxy_appearance(db: Session, player) -> dict:
     ).all()
     return {"appearance": [[nid, [a or 0, t or 0, g or 0, pl or 0, tr or 0, hue]]
                            for (nid, a, t, g, pl, tr, hue) in rows]}
+
+
+def galaxy_sanctuaries(db: Session, player) -> dict:
+    """Live sanctuary snapshot: the node_ids of every visible sanctuary planet. Kept OUT of the cached
+    static graph because sanctuary is owner-toggled WITHOUT bumping the topology version — so a cached graph
+    would go stale (no chat button / no sanctuary star). Fetched at boot and on resync; SSE 'planet' deltas
+    keep it fresh in between."""
+    rows = visible_planets_query(db, player).with_entities(Planet.node_id, Planet.is_sanctuary).all()
+    return {"sanctuaries": [nid for (nid, s) in rows if s]}
 
 
 
