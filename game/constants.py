@@ -210,3 +210,17 @@ TG_TEXT_LIMIT = 4_096
 BALL_COLORS = ["red", "yellow", "orange", "blue", "green", "purple"]
 BALL_COLOR_WEIGHTS = [0.35, 0.25, 0.18, 0.12, 0.07, 0.03]
 CAPITAL_BALL_COLOR = "red"
+
+# --- Random in-travel events (rolled at most once per ship per tick, on a completed hop) ---
+# Player ships only; NPCs never roll. Hazards are skipped for novice-protected players (only the
+# salvage boon can fire for them). Modules mitigate: sensors give a chance to avoid a hazard
+# entirely, shields reduce hull damage / energy drain, the engine reduces a breakdown delay.
+TRAVEL_EVENT_CHANCE = 0.08                 # chance of an event when a hop completes
+TRAVEL_ASTEROID_HULL_FRAC = 0.12           # asteroid field: hull damage as a fraction of max hull
+TRAVEL_IONSTORM_ENERGY_FRAC = 0.30         # ion storm: energy drain as a fraction of battery capacity
+TRAVEL_BREAKDOWN_DELAY_SECS = 600          # engine fault: seconds added to the arrival time
+TRAVEL_WRECK_BALLS = 1_800                 # derelict salvage: red balls recovered (capped by free hold)
+TRAVEL_SENSORS_AVOID_PER_BONUS = 0.04      # per sensors effective-bonus: chance to detect & dodge a hazard
+TRAVEL_SHIELDS_MITIGATE_PER_BONUS = 0.05   # per shields effective-bonus: damage/drain reduction
+TRAVEL_ENGINE_MITIGATE_PER_BONUS = 0.05    # per engine effective-bonus: breakdown-delay reduction
+TRAVEL_MITIGATE_CAP = 0.85                 # cap on any single mitigation factor

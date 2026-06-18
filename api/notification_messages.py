@@ -32,6 +32,32 @@ def ship_arrived_at_planet(ship_name: str, planet_name: str) -> str:
     return f'Your ship "{ship_name}" has arrived at "{planet_name}"!'
 
 
+# --- Random in-travel events ---
+
+def travel_asteroids(ship_name: str, damage: int) -> str:
+    return f'Your ship "{ship_name}" crossed an asteroid field and took {damage} hull damage.'
+
+
+def travel_ion_storm(ship_name: str, drained: int) -> str:
+    return f'An ion storm drained {drained} energy from your ship "{ship_name}".'
+
+
+def travel_engine_fault(ship_name: str, minutes: int) -> str:
+    return f'Your ship "{ship_name}" suffered an engine fault — arrival delayed by ~{minutes} min.'
+
+
+def travel_salvage(ship_name: str, balls: int) -> str:
+    return f'Your ship "{ship_name}" salvaged a derelict and recovered {balls} red balls.'
+
+
+def travel_salvage_hold_full(ship_name: str) -> str:
+    return f'Your ship "{ship_name}" found a derelict, but its hold was too full to salvage anything.'
+
+
+def travel_hazard_avoided(ship_name: str, hazard: str) -> str:
+    return f'The sensors of "{ship_name}" detected {hazard} in time and steered clear.'
+
+
 
 def ship_detected_by_planet_sensors(planet_name: str, ship_name: str) -> str:
     return f'The sensors of "{planet_name}" detected "{ship_name}"!'

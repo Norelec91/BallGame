@@ -40,6 +40,7 @@ from repositories.players import player_by_id
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship
 from api.services.npc_offensive_service import resolve_npc_arrival, run_npc_offensive
+from api.services.travel_events_service import maybe_roll_travel_event
 from api.notification_messages import (
     deposit_full_notice,
     planet_decay_notice,
@@ -166,12 +167,14 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
 
     owner = player_by_id(db, ship.owner_id)
     arrived_at_destination = False
+    hops_done = 0
 
     # Catch up every overdue hop using the actual arrival time as the next departure,
     # so departure_epoch_seconds is accurate and the frontend animation fraction is correct.
     while ship.arrival_epoch_seconds != 0 and now >= ship.arrival_epoch_seconds:
         prev_arrival = ship.arrival_epoch_seconds
         ship.current_node_id = ship.next_hop_node_id
+        hops_done += 1
 
         if ship.current_node_id == ship.destination_node_id:
             ship.arrival_epoch_seconds = 0
@@ -213,6 +216,11 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
                 ship.next_hop_node_id = None
                 ship.destination_node_id = ship.current_node_id
                 break
+
+    # Random in-travel event: at most once per ship per pass, only if it completed a hop and is still
+    # under way (a breakdown can extend arrival; hp/energy/cargo effects don't disturb the loop above).
+    if hops_done and not arrived_at_destination and ship.arrival_epoch_seconds != 0:
+        maybe_roll_travel_event(db, ship, owner, now)
 
     # An NPC raider that has just reached its target resolves the garrison fight here, once: it
     # conquers the world (and stays as its garrison) or is left disabled in orbit. No-op for any
