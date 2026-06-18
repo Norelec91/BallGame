@@ -880,6 +880,12 @@ def _m_0041_seed_legacy_titles(db) -> None:
         )
 
 
+def _m_0042_delete_test_title(db) -> None:
+    """Remove the throwaway test catalog title 'prova' (any assignments cascade via the FK). Idempotent;
+    a no-op if it isn't there."""
+    db.execute(text("DELETE FROM titles WHERE LOWER(text) = 'prova'"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1082,6 +1088,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0041_seed_legacy_titles",
         "Widen titles.text to VARCHAR(255) and seed the 12 legacy NorelecBot catalog titles",
         _m_0041_seed_legacy_titles,
+    ),
+    (
+        "0042_delete_test_title",
+        "Remove the throwaway test catalog title 'prova'",
+        _m_0042_delete_test_title,
     ),
 ]
 
