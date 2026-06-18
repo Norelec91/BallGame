@@ -45,6 +45,18 @@
     try { await api('DELETE', `/players/${player_id}/titles/${titleId}`); await refreshTitles(); }
     catch (e) { showTopAlert('err', errorMessage(e)); }
   }
+  // Owner-only: delete the selected title from the CATALOG — it disappears from everyone who has it.
+  async function deleteCatalogTitle() {
+    const entry = catalog.find((c) => c.text === pickText);
+    if (!entry) return;
+    if (!window.confirm(`Delete the title "${entry.text}" from the catalog and from everyone who has it?`)) return;
+    try {
+      await api('DELETE', `/titles/${entry.id}`);
+      pickText = '';
+      try { catalog = await api('GET', '/titles/'); } catch { /* best-effort */ }
+      await refreshTitles();   // this player may have held it
+    } catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
 
   const clamp = (v) => Math.max(-100, Math.min(100, Number(v) || 0));
   // Relationship meter colour: red at -100, through yellow at 0, to green at +100.
@@ -132,6 +144,7 @@
                 {#each catalog as c (c.id)}<option value={c.text}>{c.text}</option>{/each}
               </select>
               <button class="btn btn-primary" type="button" disabled={!pickText} on:click={() => assignTitle(pickText)}>Assign</button>
+              <button class="btn btn-danger" type="button" disabled={!pickText} title="Delete from catalog (everyone loses it)" on:click={deleteCatalogTitle}>Delete</button>
             </div>
           {/if}
           <div style="display:flex;gap:6px">

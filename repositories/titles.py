@@ -48,3 +48,9 @@ def remove_player_title(db, player_id: int, title_id: int) -> int:
         .filter(PlayerTitle.player_id == player_id, PlayerTitle.title_id == title_id)
         .delete(synchronize_session=False)
     )
+
+
+def delete_title(db, title_id: int) -> int:
+    """Delete a catalog title entirely; every player's assignment of it cascades away
+    (player_titles.title_id ON DELETE CASCADE). Returns rows deleted."""
+    return db.query(Title).filter(Title.id == title_id).delete(synchronize_session=False)

@@ -8,6 +8,7 @@ from repositories.titles import (
     assign_title,
     list_player_titles,
     remove_player_title,
+    delete_title as _delete_title,
 )
 from api.schemas.titles import TitleResponse, PlayerTitleResponse
 
@@ -31,3 +32,8 @@ def assign(db, player_id: int, text: str) -> PlayerTitleResponse:
 
 def remove(db, player_id: int, title_id: int) -> int:
     return remove_player_title(db, player_id, title_id)
+
+
+def delete_catalog_title(db, title_id: int) -> int:
+    """Delete a title from the catalog (and from everyone holding it, via FK cascade)."""
+    return _delete_title(db, title_id)
