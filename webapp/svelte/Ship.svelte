@@ -347,7 +347,9 @@
           </span>
         {/if}
       </span>
-      <span class="chip chip-accent">Level {f(s.level)}</span>
+    </div>
+    <div class="planet-badges-row">
+      <span class="chip chip-accent" id="ship-level-chip">Level {f(s.level)}</span>
     </div>
     <Row label="Owner">{readOnly ? (ownerName || 'Unknown') : S.player.username}</Row>
     {#if readOnly}

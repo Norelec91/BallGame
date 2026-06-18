@@ -3497,10 +3497,10 @@ max-width:118px;
   display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 4px;
 }
 
-/* Space-map selection panel and planet view: dà alla riga dei badge la stessa
-   striscia di sfondo delle righe sorelle (nome/owner/produces) così non resta una
-   banda staccata. */
-#map-info .planet-badges-row,#planet-command .planet-badges-row{
+/* Space-map selection panel, planet view and ship view: dà alla riga dei badge la
+   stessa striscia di sfondo delle righe sorelle (nome/owner/produces) così non resta
+   una banda staccata. */
+#map-info .planet-badges-row,#planet-command .planet-badges-row,#ship-command .planet-badges-row{
   min-height:22px;padding:3px 5px;margin:0;
   background:linear-gradient(90deg,rgba(5,10,13,.42),rgba(29,42,50,.12));
   border-bottom:1px solid var(--line-soft);
