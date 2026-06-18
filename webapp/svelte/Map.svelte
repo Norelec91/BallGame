@@ -198,6 +198,12 @@
     if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
     else showTopAlert('info', 'No ship to center on.');
   }
+  // Tap the ETA badge → centre the map on the ship's destination planet.
+  function centerOnDestination() {
+    const destId = S.ship && S.ship.destination_node_id;
+    const n = destId != null ? _map.nodeCoords[destId] : null;
+    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
+  }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
   function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
   function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) selectWorld(null); panelDy = 0; }
@@ -310,7 +316,11 @@
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
     {#if etaText}
-      <div id="map-eta-overlay" class="map-eta-overlay">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div id="map-eta-overlay" class="map-eta-overlay" role="button" tabindex="0"
+        title="Center on destination" aria-label="Center map on destination"
+        on:click={centerOnDestination}
+        on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); centerOnDestination(); } }}>
         <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
         <div class="map-eta-value">{etaText}</div>
       </div>
