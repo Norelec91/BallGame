@@ -316,14 +316,12 @@
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
     {#if etaText}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div id="map-eta-overlay" class="map-eta-overlay" role="button" tabindex="0"
+      <button id="map-eta-overlay" class="map-eta-overlay" type="button"
         title="Center on destination" aria-label="Center map on destination"
-        on:pointerup={centerOnDestination}
-        on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); centerOnDestination(); } }}>
+        on:click={centerOnDestination}>
         <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
         <div class="map-eta-value">{etaText}</div>
-      </div>
+      </button>
     {/if}
 
     <div class="map-tools">

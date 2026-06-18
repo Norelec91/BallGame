@@ -3609,7 +3609,7 @@ max-width:118px;
 
 /* Space map ETA: compact HUD chip aligned with the sensor controls on every viewport. */
 .map-eta-overlay{
-position:absolute;z-index:12;top:calc(env(safe-area-inset-top, 0px) + 12px);left:12px;min-width:0;max-width:min(260px,calc(var(--app-vw) - 180px));min-height:34px;padding:6px 8px;display:flex;align-items:center;gap:7px;overflow:hidden;border:1px solid rgba(68,208,191,.45);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);font-family:var(--font-mono);pointer-events:auto;cursor:pointer;touch-action:manipulation;
+position:absolute;z-index:12;top:calc(env(safe-area-inset-top, 0px) + 12px);left:12px;min-width:0;max-width:min(260px,calc(var(--app-vw) - 180px));min-height:34px;padding:6px 8px;display:flex;align-items:center;gap:7px;overflow:hidden;border:1px solid rgba(68,208,191,.45);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);font-family:var(--font-mono);pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-appearance:none;appearance:none;color:inherit;text-align:left;
 }
 .map-eta-overlay[hidden]{
 display:none !important;
