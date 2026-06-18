@@ -44,6 +44,7 @@ def list_players(
 def get_leaderboard(limit: int = Query(10000, le=10000), db: Session = Depends(get_db)):
     players = (
         db.query(Player)
+        .filter(Player.id > 0)   # NPCs live in the negative id space — never list them on the leaderboard
         .order_by(Player.ascension.desc())
         .limit(limit)
         .all()

@@ -10,8 +10,8 @@
   const leaderboardOpen = sStore('leaderboardOpen');
   const player = sStore('player');
 
-  const HIDDEN = new Set(['doronzo empire', 'impero doronzo']);
-  const isHidden = (e) => HIDDEN.has(String(e?.username || '').trim().toLowerCase());
+  // NPC players live in the negative id space — hide them all from the leaderboard (Doronzo included).
+  const isNpc = (e) => Number(e?.player_id) < 0;
 
   let entries = [];
   let doronzo = null;
@@ -38,7 +38,7 @@
   function close() { S.leaderboardOpen = false; }
   function openProfile(e) { close(); navigate('player-profile', { player_id: e.player_id, username: e.username }); }
 
-  $: visible = entries.filter((e) => !isHidden(e))
+  $: visible = entries.filter((e) => !isNpc(e))
     .filter((e) => !query.trim() || String(e.username || '').toLowerCase().includes(query.trim().toLowerCase()));
 
   // Live updates: doronzo banner + a player's doronzo count.
