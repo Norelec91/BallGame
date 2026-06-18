@@ -921,6 +921,25 @@ def _m_0043_assign_legacy_titles(db) -> None:
             )
 
 
+def _m_0044_assign_lord_possum_titles(db) -> None:
+    """Fix to 0043: Lord_Possum's current account is literally named 'null' (not a missing account), so it
+    was wrongly skipped. Grant their legacy titles. Same matching/idempotency as 0043."""
+    T_PART = 'Ha partecipato al contest "Palle di Norelec"!'
+    T_PRE = 'Ha giocato alla prima versione preliminare di NorelecBot!'
+    pid = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": "null"}).scalar()
+    if pid is None:
+        return
+    for ttext in (T_PART, T_PRE):
+        row = db.execute(text("SELECT id, created_at FROM titles WHERE text = :t"), {"t": ttext}).first()
+        if row is None:
+            continue
+        db.execute(
+            text("INSERT INTO player_titles (player_id, title_id, obtained_at) VALUES (:p, :ti, :o) "
+                 "ON CONFLICT (player_id, title_id) DO NOTHING"),
+            {"p": pid, "ti": row[0], "o": row[1]},
+        )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1133,6 +1152,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0043_assign_legacy_titles",
         "Assign legacy NorelecBot titles to players' current accounts (old→new username mapping)",
         _m_0043_assign_legacy_titles,
+    ),
+    (
+        "0044_assign_lord_possum_titles",
+        "Assign Lord_Possum's legacy titles to the current account 'null' (missed by 0043)",
+        _m_0044_assign_lord_possum_titles,
     ),
 ]
 
