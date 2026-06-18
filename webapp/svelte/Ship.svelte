@@ -297,6 +297,14 @@
     });
   }
 
+  // Owner name → player profile (like the planet view's owner link).
+  function openOwnerProfile() {
+    const ownerId = readOnly ? s?.owner_id : S.player?.id;
+    if (ownerId == null) return;
+    const username = readOnly ? (ownerName || s?.owner?.username) : S.player?.username;
+    navigate('player-profile', { player_id: ownerId, username: username || undefined });
+  }
+
   // ── lifecycle ──
   onMount(() => { if (readOnly) loadInspect(); else loadOwn(); });
   // After an inline transfer in the hold modal, refresh ship + hold (mirrors S.onTransferComplete).
@@ -351,7 +359,13 @@
     <div class="planet-badges-row">
       <span class="chip chip-accent" id="ship-level-chip">Level {f(s.level)}</span>
     </div>
-    <Row label="Owner">{readOnly ? (ownerName || 'Unknown') : S.player.username}</Row>
+    <Row label="Owner">
+      {#if (readOnly ? s.owner_id : S.player?.id) != null}
+        <button class="btn btn-ghost owner-profile-btn planet-owner-name-link" class:text-self={!readOnly || s.owner_id === S.player?.id} on:click={openOwnerProfile}>{readOnly ? (ownerName || 'Unknown') : S.player.username}</button>
+      {:else}
+        {readOnly ? (ownerName || 'Unknown') : S.player.username}
+      {/if}
+    </Row>
     {#if readOnly}
       <Row label="Status">{traveling ? 'In transit' : 'Docked'}</Row>
     {:else if traveling}
