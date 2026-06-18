@@ -198,11 +198,18 @@
     if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
     else showTopAlert('info', 'No ship to center on.');
   }
-  // Tap the ETA badge → centre the map on the ship's destination planet.
+  // Tap the ETA badge → centre the map on the ship's destination. Mirrors recenterOnShip, including the
+  // alert on failure. Use dest_x/dest_y (the SAME source that makes the ETA visible) with the
+  // destination_node_id → nodeCoords lookup only as a fallback.
   function centerOnDestination() {
-    const destId = S.ship && S.ship.destination_node_id;
-    const n = destId != null ? _map.nodeCoords[destId] : null;
-    if (n && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(n.x, n.y, 300, true); }
+    const s = S.ship;
+    let x = s && s.dest_x, y = s && s.dest_y;
+    if ((x == null || y == null) && s && s.destination_node_id != null) {
+      const n = _map.nodeCoords[s.destination_node_id];
+      if (n) { x = n.x; y = n.y; }
+    }
+    if (x != null && y != null && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(x, y, 300, true); }
+    else showTopAlert('info', 'No destination to center on.');
   }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
   function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
