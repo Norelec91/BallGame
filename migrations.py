@@ -959,6 +959,32 @@ def _m_0045_assign_decibelg_titles(db) -> None:
         )
 
 
+def _m_0046_fix_the7thdm_titles(db) -> None:
+    """Fix to 0043: The7thDM's legacy titles were granted to 'BalloNzoRelec' by mistake — they belong to
+    'dddavide' (The7thDM's actual current account). Move both titles: drop them from BalloNzoRelec and grant
+    them to dddavide (obtained_at = title's original creation date). Idempotent; skips missing players/titles."""
+    T_PART = 'Ha partecipato al contest "Palle di Norelec"!'
+    T_PRE = 'Ha giocato alla prima versione preliminare di NorelecBot!'
+    wrong = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": "BalloNzoRelec"}).scalar()
+    right = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": "dddavide"}).scalar()
+    for ttext in (T_PART, T_PRE):
+        row = db.execute(text("SELECT id, created_at FROM titles WHERE text = :t"), {"t": ttext}).first()
+        if row is None:
+            continue
+        title_id, created_at = row[0], row[1]
+        if wrong is not None:
+            db.execute(
+                text("DELETE FROM player_titles WHERE player_id = :p AND title_id = :ti"),
+                {"p": wrong, "ti": title_id},
+            )
+        if right is not None:
+            db.execute(
+                text("INSERT INTO player_titles (player_id, title_id, obtained_at) VALUES (:p, :ti, :o) "
+                     "ON CONFLICT (player_id, title_id) DO NOTHING"),
+                {"p": right, "ti": title_id, "o": created_at},
+            )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1181,6 +1207,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0045_assign_decibelg_titles",
         "Assign Decibelg's legacy titles to the current account 'Decibelg' (missed by 0043)",
         _m_0045_assign_decibelg_titles,
+    ),
+    (
+        "0046_fix_the7thdm_titles",
+        "Move The7thDM's legacy titles from BalloNzoRelec (wrong mapping in 0043) to dddavide",
+        _m_0046_fix_the7thdm_titles,
     ),
 ]
 
