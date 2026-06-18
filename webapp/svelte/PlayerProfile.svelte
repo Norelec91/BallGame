@@ -19,8 +19,9 @@
   let playerData = null;
   let rel = null;          // numeric relationship value (NPC only), updated live
   let titles = [];         // titles this player holds: [{ title_id, text, created_at, obtained_at }]
-  let catalog = [];        // owner-only: catalog of existing titles (datalist suggestions)
-  let assignText = '';     // owner-only: title to assign (pick from the datalist or type a new one)
+  let catalog = [];        // owner-only: catalog of existing titles to pick from
+  let pickText = '';       // owner-only: selected existing title (the <select>)
+  let assignText = '';     // owner-only: new title text to create
 
   // The game owner can award/remove titles from any profile.
   const isGameOwner = !!(S.player?.is_admin || S.player?.is_owner);
@@ -29,13 +30,13 @@
   async function refreshTitles() {
     try { titles = await api('GET', `/players/${player_id}/titles`); } catch { titles = []; }
   }
-  // Assign a title by text — pick an existing one from the datalist or type a new one.
-  async function assignTitle() {
-    const t = assignText.trim();
+  // Assign a title by text — an existing one (from the select) or a new one (from the input).
+  async function assignTitle(text) {
+    const t = ((text ?? assignText) || '').trim();
     if (!t) return;
     try {
       await api('POST', `/players/${player_id}/titles`, { text: t });
-      assignText = '';
+      assignText = ''; pickText = '';
       await refreshTitles();
       try { catalog = await api('GET', '/titles/'); } catch { /* catalog refresh is best-effort */ }
     } catch (e) { showTopAlert('err', errorMessage(e)); }
@@ -123,11 +124,21 @@
         <div class="row text-muted">No titles yet</div>
       {/if}
       {#if isGameOwner}
-        <div class="form-group" style="display:flex;gap:6px;margin-top:8px">
-          <input type="text" list="title-catalog" maxlength="255" placeholder="Choose or type a title…"
-            bind:value={assignText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); assignTitle(); } }}>
-          <datalist id="title-catalog">{#each catalog as c (c.id)}<option value={c.text}></option>{/each}</datalist>
-          <button class="btn btn-primary" type="button" on:click={() => assignTitle()}>Assign</button>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+          {#if catalog.length}
+            <div style="display:flex;gap:6px">
+              <select bind:value={pickText} style="flex:1;min-width:0">
+                <option value="">— choose an existing title —</option>
+                {#each catalog as c (c.id)}<option value={c.text}>{c.text}</option>{/each}
+              </select>
+              <button class="btn btn-primary" type="button" disabled={!pickText} on:click={() => assignTitle(pickText)}>Assign</button>
+            </div>
+          {/if}
+          <div style="display:flex;gap:6px">
+            <input type="text" maxlength="255" placeholder="…or type a new title" autocomplete="off"
+              bind:value={assignText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); assignTitle(); } }}>
+            <button class="btn btn-primary" type="button" on:click={() => assignTitle()}>Add</button>
+          </div>
         </div>
       {/if}
     </div>
