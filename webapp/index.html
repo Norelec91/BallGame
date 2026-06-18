@@ -131,24 +131,11 @@
     }, 160);
   });
 
-  // Mirror the visual viewport (which shrinks when the keyboard opens) into CSS vars, so the full-screen
-  // chat can size to the visible area and the keyboard pushes the layout up instead of covering the input.
-  function updateKbViewport() {
-    var vv = window.visualViewport;
-    if (!vv) return;
-    var root = document.documentElement.style;
-    root.setProperty('--kb-vh', vv.height + 'px');
-    root.setProperty('--kb-top', vv.offsetTop + 'px');
-  }
-
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', function () {
       var keyboardLikelyOpen = window.innerHeight - window.visualViewport.height > 120;
       setKeyboardMode(keyboardLikelyOpen && isKeyboardField(document.activeElement));
-      updateKbViewport();
     }, { passive: true });
-    window.visualViewport.addEventListener('scroll', updateKbViewport, { passive: true });
-    updateKbViewport();
   }
 })();
 </script>

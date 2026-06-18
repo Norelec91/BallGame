@@ -3,9 +3,6 @@
 }
 :root{
 --app-vw:100vw;--app-vh:100vh;--app-vh:100dvh;
-/* Visual-viewport height/top (kept in sync by the keyboard handler in index.html) — used by the
-   full-screen chat so the on-screen keyboard shrinks it from the bottom instead of covering the input. */
---kb-vh:100dvh;--kb-top:0px;
 }
 *,*::before,*::after{
 box-sizing:border-box;margin:0;padding:0;
@@ -1571,9 +1568,6 @@ grid-column:1 / -1;
 .message-modal{
 /* Above the top bar (header is z-index:500) and the account dropdown (530) so the chat covers EVERYTHING. */
 z-index:560 !important;padding:0 !important;align-items:stretch !important;justify-content:stretch !important;background:var(--bg)!important;background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,var(--tint-accent-scanline)3px,var(--tint-accent-scanline)4px)!important;
-/* Track the visual viewport so the on-screen keyboard pushes the layout UP (input stays visible) instead
-   of covering the chat — chats only. */
-top:var(--kb-top,0px)!important;bottom:auto !important;height:var(--kb-vh,100dvh)!important;
 }
 .message-modal .rts-modal-box{
 width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;box-shadow:none !important;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px calc(env(safe-area-inset-bottom,0px) + 12px)!important;
