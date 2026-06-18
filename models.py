@@ -361,7 +361,7 @@ class Title(Base):
     __tablename__ = "titles"
 
     id         = Column(BigInteger, primary_key=True, autoincrement=True)
-    text       = Column(String(64), nullable=False, unique=True)   # unique → "choose or create" dedupes by text
+    text       = Column(String(255), nullable=False, unique=True)  # unique → "choose or create" dedupes by text
     created_at = Column(BigInteger, nullable=False)                # when the title was created in the catalog
 
 

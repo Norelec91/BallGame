@@ -123,7 +123,7 @@
       {/if}
       {#if isGameOwner}
         <div class="form-group" style="display:flex;gap:6px;margin-top:8px">
-          <input type="text" list="title-catalog" maxlength="64" placeholder="Choose or type a title…" autocomplete="off"
+          <input type="text" list="title-catalog" maxlength="255" placeholder="Choose or type a title…" autocomplete="off"
             bind:value={assignText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); assignTitle(); } }}>
           <datalist id="title-catalog">{#each catalog as c (c.id)}<option value={c.text}></option>{/each}</datalist>
           <button class="btn btn-primary" type="button" on:click={assignTitle}>Assign</button>

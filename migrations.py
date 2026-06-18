@@ -851,6 +851,35 @@ def _m_0040_planet_chat_external(db) -> None:
     db.execute(text("ALTER TABLE sanctuary_messages ADD COLUMN IF NOT EXISTS external_name VARCHAR(64)"))
 
 
+def _m_0041_seed_legacy_titles(db) -> None:
+    """Widen titles.text and seed the 12 legacy NorelecBot catalog titles (with their original creation
+    dates → created_at). Idempotent: ON CONFLICT (text) DO NOTHING, and the ALTER is a no-op when already
+    wide enough. Player assignments are intentionally NOT migrated here (old player ids don't map to the
+    new game — handled separately). The originals' trailing emoji were lost in the old DB (degraded to
+    '?'); they are restored here by inference (medals by rank; themed for the Balocco poet prizes)."""
+    db.execute(text("ALTER TABLE titles ALTER COLUMN text TYPE VARCHAR(255)"))
+    seed = [
+        ('Per poco classificato al contest "Palle di Norelec"', "2017-12-29 16:50:00"),
+        ('Ha partecipato al contest "Palle di Norelec"!', "2017-12-29 20:46:41"),
+        ('1° classificato al contest "Palle di Norelec" 🥇', "2017-12-29 23:15:07"),
+        ('3° classificato al contest "Palle di Norelec" 🥉', "2017-12-29 23:15:41"),
+        ('Ha giocato alla prima versione preliminare di NorelecBot!', "2018-01-02 20:19:08"),
+        ('Il costume da giullare di Balocco saltimbanco, al terzo che i frammenti riordinò su foglio bianco 🤹', "2018-01-19 16:07:22"),
+        ('Il pregiato mandolino di Balocco menestrello, al secondo che tra tutti ha risolto lo stornello 🪕', "2018-01-19 16:09:09"),
+        ("La ghirlanda d'alloro di Balocco gran poeta, al primo che novella inviò tutta completa 🏆", "2018-01-19 16:10:56"),
+        ('2° classificato al contest "Palle di Norelec" 🥈', "2018-01-29 14:25:51"),
+        ('1° classificato alla versione hardcore di NorelecBot 🥇', "2018-03-28 16:04:25"),
+        ('2° classificata alla versione hardcore di NorelecBot 🥈', "2018-03-28 16:06:04"),
+        ('3° classificata alla versione hardcore di NorelecBot 🥉', "2018-03-28 16:08:18"),
+    ]
+    for txt, dt in seed:
+        epoch = int(datetime.strptime(dt, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+        db.execute(
+            text("INSERT INTO titles (text, created_at) VALUES (:t, :c) ON CONFLICT (text) DO NOTHING"),
+            {"t": txt, "c": epoch},
+        )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1048,6 +1077,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0040_planet_chat_external",
         "Planet chat: make sanctuary_messages.sender_id nullable and add external_name (Telegram bridge)",
         _m_0040_planet_chat_external,
+    ),
+    (
+        "0041_seed_legacy_titles",
+        "Widen titles.text to VARCHAR(255) and seed the 12 legacy NorelecBot catalog titles",
+        _m_0041_seed_legacy_titles,
     ),
 ]
 

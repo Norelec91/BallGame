@@ -21,4 +21,4 @@ class PlayerTitleResponse(BaseModel):
 
 class AssignTitleRequest(BaseModel):
     """Assign a title by text — the server creates the catalog entry if it doesn't exist yet."""
-    text: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=255)
