@@ -1561,6 +1561,19 @@ min-height:44px;font-size:9px !important;line-height:1;
 .planet-hold-card{
 grid-column:1 / -1;
 }
+/* Chat (DM + planet chat): full-screen SECTIONS that cover the top bar and tab bar — not floating dialogs.
+   The overlay is already fixed/inset:0 above the sticky bars (z-modal); here the box fills the whole screen
+   with an opaque app-style background, and the message list grows to fill it. (Background-click-to-close no
+   longer applies since the box covers the overlay; the × in the header closes it.) */
+.message-modal{
+padding:0 !important;align-items:stretch !important;justify-content:stretch !important;background:var(--bg)!important;background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,var(--tint-accent-scanline)3px,var(--tint-accent-scanline)4px)!important;
+}
+.message-modal .rts-modal-box{
+width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;box-shadow:none !important;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px calc(env(safe-area-inset-bottom,0px) + 12px)!important;
+}
+.message-modal .rts-modal-body{
+flex:1 1 auto !important;max-height:none !important;
+}
 @media(max-width:640px){#dm-modal,.rts-modal{
 padding:8px;
 }
