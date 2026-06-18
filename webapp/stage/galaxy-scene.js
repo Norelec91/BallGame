@@ -347,8 +347,10 @@ function createGalaxyScene(deps) {
   function updateShips() {
     // LOD cross-fade fraction — the SAME curve the dive globes use (the on-screen globe diameter ramped past
     // the dot size), so ship flat→3D fades in lockstep with planet dot→globe. 0 = flat arrowhead, 1 = 3D hull.
+    // Gate it behind the SAME zoom-scale threshold the globes use (DIVE_START): below it planets are still flat
+    // dots, so the ship must stay a flat arrowhead too — otherwise the 3D hull pops in well before the globes.
     const side = Math.min(Math.min(W, H) * DIVE_MAX_FRAC, MIN_GLOBE_SPACING * camera.zoom);
-    const op = clamp01((side - NODE_PX * 1.4) / (NODE_PX * 2));
+    const op = getScale() < DIVE_START ? 0 : clamp01((side - NODE_PX * 1.4) / (NODE_PX * 2));
     _shipLodOp = op;
     shipFlat.material.opacity = 1 - op;
     shipMesh.material.opacity = op;
