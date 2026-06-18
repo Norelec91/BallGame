@@ -38,7 +38,7 @@
       await api('POST', `/players/${player_id}/titles`, { text: t });
       assignText = ''; pickText = '';
       await refreshTitles();
-      try { catalog = await api('GET', '/titles'); } catch { /* catalog refresh is best-effort */ }
+      try { catalog = await api('GET', '/titles/'); } catch { /* catalog refresh is best-effort */ }
     } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   async function removeTitle(titleId) {
@@ -74,7 +74,7 @@
     }
     if (!isNpc) {
       await refreshTitles();
-      if (isGameOwner) { try { catalog = await api('GET', '/titles'); } catch { /* optional */ } }
+      if (isGameOwner) { try { catalog = await api('GET', '/titles/'); } catch { /* optional */ } }
     }
     loading = false;
   });
