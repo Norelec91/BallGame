@@ -71,6 +71,15 @@
   let chat = null;                              // planet chat: { name, messages, loading, error }
   let chatText = '';
   let chatHistoryEl;
+  // While a chat is open, switch the viewport so the on-screen keyboard RESIZES the layout (pushing the
+  // chat up) instead of overlaying it; restore the app default (overlays-content) otherwise. The app uses
+  // overlays-content elsewhere so the world doesn't reflow on input focus — so this is scoped to chats.
+  function setChatKeyboardResize(on) {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (m) m.setAttribute('content',
+      'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=' + (on ? 'resizes-content' : 'overlays-content'));
+  }
+  $: setChatKeyboardResize(!!(dm || chat));
   let panelDy = 0, panelSwiping = false;
 
   // ── selection ── (the path-fetch + scene redraw live in the engine's selectWorld now)
@@ -290,6 +299,7 @@
     if (reloadTimer) clearTimeout(reloadTimer);
     offHandlers.forEach((o) => o && o());
     document.body.classList.remove('world-interactive');
+    setChatKeyboardResize(false);   // restore the app default if we unmount with a chat open
   });
 </script>
 
