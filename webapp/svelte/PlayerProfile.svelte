@@ -125,11 +125,8 @@
       {#if titles.length}
         {#each titles as t (t.title_id)}
           <div class="row title-row">
-            <span class="label">{t.text}</span>
-            <span class="value text-muted">
-              {titleDate(t.obtained_at)}
-              {#if isGameOwner}<button class="btn btn-danger btn-sm btn-icon" type="button" title="Remove title" aria-label="Remove title" on:click={() => removeTitle(t.title_id)}><Icon name="close" /></button>{/if}
-            </span>
+            <span class="label">{t.text} ({titleDate(t.obtained_at)})</span>
+            {#if isGameOwner}<span class="value text-muted"><button class="btn btn-danger btn-sm btn-icon" type="button" title="Remove title" aria-label="Remove title" on:click={() => removeTitle(t.title_id)}><Icon name="close" /></button></span>{/if}
           </div>
         {/each}
       {:else}
