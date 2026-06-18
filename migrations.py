@@ -886,6 +886,41 @@ def _m_0042_delete_test_title(db) -> None:
     db.execute(text("DELETE FROM titles WHERE LOWER(text) = 'prova'"))
 
 
+def _m_0043_assign_legacy_titles(db) -> None:
+    """Carry the legacy NorelecBot title holdings onto each player's CURRENT account, using the manual
+    old→new username mapping. Matches the new player by username (case-insensitive) and the title by its
+    catalog text; idempotent (ON CONFLICT DO NOTHING); silently skips players/titles not present. obtained_at
+    is set to the title's original creation date."""
+    T_PART = 'Ha partecipato al contest "Palle di Norelec"!'
+    T_PRE = 'Ha giocato alla prima versione preliminare di NorelecBot!'
+    T_JEST = 'Il costume da giullare di Balocco saltimbanco, al terzo che i frammenti riordinò su foglio bianco 🤹'
+    T_LAUR = "La ghirlanda d'alloro di Balocco gran poeta, al primo che novella inviò tutta completa 🏆"
+    # new username -> the catalog titles that player should hold (Lord_Possum had no new account → omitted).
+    grants = {
+        "10": [T_PART, T_PRE],
+        "Daenaera": [T_PART, T_PRE],
+        "Giuuuul": [T_PART, T_PRE, T_JEST],
+        "BalloNzoRelec": [T_PART, T_PRE],
+        "fedeSpruzz": [T_PART, T_PRE],
+        "Pilota": [T_PART],
+        "Morbix16": [T_PART, T_PRE],
+        "Firefox07": [T_LAUR],
+    }
+    for username, texts in grants.items():
+        pid = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": username}).scalar()
+        if pid is None:
+            continue
+        for ttext in texts:
+            row = db.execute(text("SELECT id, created_at FROM titles WHERE text = :t"), {"t": ttext}).first()
+            if row is None:
+                continue
+            db.execute(
+                text("INSERT INTO player_titles (player_id, title_id, obtained_at) VALUES (:p, :ti, :o) "
+                     "ON CONFLICT (player_id, title_id) DO NOTHING"),
+                {"p": pid, "ti": row[0], "o": row[1]},
+            )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1093,6 +1128,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0042_delete_test_title",
         "Remove the throwaway test catalog title 'prova'",
         _m_0042_delete_test_title,
+    ),
+    (
+        "0043_assign_legacy_titles",
+        "Assign legacy NorelecBot titles to players' current accounts (old→new username mapping)",
+        _m_0043_assign_legacy_titles,
     ),
 ]
 
