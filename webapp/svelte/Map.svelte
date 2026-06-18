@@ -469,7 +469,7 @@
             {#each chat.messages as m (m.id)}
               {@const mine = m.sender_id === S.player?.id}
               <div class="dm-msg" class:dm-mine={mine} class:dm-external={m.is_external}>
-                <div class="dm-msg-meta">{mine ? 'YOU' : m.sender_username}{m.is_external ? ' · TG' : ''} · {chatTime(m)}</div>
+                <div class="dm-msg-meta">{mine ? 'YOU' : String(m.sender_username || '').replace(/^@/, '')}{m.is_external ? ' (Telegram)' : ''} · {chatTime(m)}</div>
                 <div class="dm-msg-text">{m.text}</div>
               </div>
             {/each}
