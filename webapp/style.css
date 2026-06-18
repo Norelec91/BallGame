@@ -3506,6 +3506,15 @@ max-width:118px;
   width:10px;height:10px;flex:0 0 10px;color:#ffd37c;opacity:1;
 }
 
+/* A title's text lives in the row label and can be a full sentence: let it wrap instead
+   of overflowing (the generic .label is flex-shrink:0 and stays on one line). */
+.title-row .label{
+  flex-shrink:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3;
+}
+.title-row .value{
+  flex-shrink:0;
+}
+
 /* Planet badges (capital / sanctuary / novice) on their own row just under the planet name. */
 .planet-badges-row{
   display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 4px;

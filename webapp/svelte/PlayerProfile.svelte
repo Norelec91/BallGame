@@ -124,7 +124,7 @@
       <div class="card-title">Titles</div>
       {#if titles.length}
         {#each titles as t (t.title_id)}
-          <div class="row">
+          <div class="row title-row">
             <span class="label">{t.text}</span>
             <span class="value text-muted">
               {titleDate(t.obtained_at)}
@@ -162,7 +162,7 @@
       <div class="card-title">Planets</div>
       {#each sortedPlanets as p}
         <div class="row">
-          <span class="label">{p.name}{#if p.is_capital} <CapitalBadge />{/if}</span>
+          <span class="label">{p.name}{#if p.is_capital}&nbsp;<CapitalBadge />{/if}</span>
           <span class="value text-muted">Level {fmtNumber(p.level || 0)}</span>
         </div>
       {/each}

@@ -85,7 +85,7 @@
         <div class="empty-muted">NO PLAYERS</div>
       {:else}
         <div class="leaderboard-table inventory-table">
-          <div class="leaderboard-head inventory-head"><span>Rank</span><span>Player</span><span>Asc</span><span>Doronzo</span></div>
+          <div class="leaderboard-head inventory-head"><span>Rank</span><span>Player</span><span>Ascension</span><span>Doronzo</span></div>
           {#each visible as e, i (e.player_id)}
             <div class="leaderboard-row">
               <span class="leaderboard-rank">{#if i < 3}<Icon name="medal" /> {fmtNumber(i + 1)}{:else}#{fmtNumber(i + 1)}{/if}</span>
