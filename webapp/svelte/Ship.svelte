@@ -115,6 +115,37 @@
   $: destLabel = s ? (shipDestName(s) || 'Unclaimed planet') : '';
   $: moduleActive = (slot) => slot === 'generator' || slot === 'battery' || (mstats && mstats.powered);
 
+  // ── 3D modular ship paperdoll (procedural viewer on the shared WebGL stage; window API from
+  // stage/ship-viewer.js, mirroring the planet globe). The slot is a transparent "hole" so the stage
+  // shows through; the loadout re-skins the sockets reactively as modules/power change. Own ship only.
+  let viewerSlot;
+  let _shipViewerMounted = false;
+  // Circular level gauge around the ship (mirrors the planet completion ring): level / max → ring angle.
+  const shipMaxLevel = Number(GAME.MAX_SHIP_LEVEL) || 6;
+  const levelStyle = (ship) => {
+    const lvl = Math.max(0, Math.min(shipMaxLevel, Number(ship?.level || 0)));
+    return `--ship-level-angle:${Math.round((lvl / shipMaxLevel) * 360)}deg;`;
+  };
+  function buildLoadout(ship) {
+    const lo = {};
+    for (const slot of MODULE_SLOT_ORDER) {
+      const item = ship?.[slot];
+      lo[slot] = item
+        ? { present: true, bonus: Number(item.bonus || 0), exceptional: !!item.exceptional,
+            powered: moduleActive(slot), overvolt: !!ship[`overvolt_${slot}`] }
+        : { present: false };
+    }
+    return lo;
+  }
+  $: syncShipViewer(viewerSlot, s, mstats);
+  function syncShipViewer(slot, ship, _stats) {
+    if (readOnly || !slot || !ship) return;
+    if (typeof window === 'undefined' || !window.initShipViewer) return;
+    const lo = buildLoadout(ship);
+    if (!_shipViewerMounted) { window.initShipViewer(slot, lo, { onPick: (sl) => openModuleModal(sl) }); _shipViewerMounted = true; }
+    else window.updateShipViewer(lo);
+  }
+
   // ── energy projection timer ──
   let energyNow = 0;
   let _timer = null;
@@ -283,6 +314,8 @@
     stopTimer();
     offShip && offShip();
     if (S.onTransferComplete) S.onTransferComplete = null;
+    if (_shipViewerMounted && typeof window !== 'undefined' && window.destroyShipViewer) window.destroyShipViewer();
+    _shipViewerMounted = false;
   });
 </script>
 
@@ -294,6 +327,7 @@
   <div class="section text-muted">NO SHIP FOUND</div>
 {:else}
   <div class="section" id="ship-command">
+    {#if !readOnly}<div class="ship-viewer" bind:this={viewerSlot} style={levelStyle(s)} role="img" aria-label="Ship level {s.level} of {shipMaxLevel}" title="Ship level {s.level}/{shipMaxLevel}"></div>{/if}
     <!-- command -->
     <div class="row">
       <span class="entity-name ship-title-inline">

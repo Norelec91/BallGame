@@ -50,7 +50,10 @@ storeOf('route').subscribe((route) => {
   // itself must NOT render, or it shows behind the planet's loading/error states. Every other screen
   // freezes the world and a CSS scrim dims it (body.world-dimmed); login fully hides it (world-hidden).
   const showGalaxy = route === 'map';
-  const worldClear = route === 'map' || route === 'planet';   // canvas revealed (galaxy on map, globe on planet)
+  // Canvas revealed (#main left transparent) so a stage view shows through: galaxy on map, dived globe on
+  // planet, and the modular-ship paperdoll on ship (ship-viewer.js draws into its transparent slot). The
+  // galaxy stays paused on ship/planet (showGalaxy false) — only the slot view draws.
+  const worldClear = route === 'map' || route === 'planet' || route === 'ship';
   _paused = !showGalaxy;
   if (document.body) {
     document.body.classList.toggle('world-dimmed', !worldClear && route !== 'login');

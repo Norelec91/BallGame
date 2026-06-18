@@ -16,6 +16,7 @@ const STATIC = [
   '/stage/map-declutter.js',
   '/stage/webgl-stage.js',
   '/stage/planet-viewer.js',
+  '/stage/ship-viewer.js',
   '/svelte-dist/ballgame-svelte.js',
   '/vendor/three.module.min.js',
   '/vendor/controls/OrbitControls.js',

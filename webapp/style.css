@@ -214,6 +214,19 @@ width:250px;height:250px;border-radius:50%;overflow:hidden;background:transparen
 .planet-viewer canvas{
 display:block;
 }
+.ship-viewer{
+width:240px;height:240px;max-width:100%;margin:0 auto 10px;border-radius:50%;overflow:hidden;pointer-events:auto;touch-action:none;
+/* Circular level gauge like the planet completion ring: a conic-gradient border (filled to
+   --ship-level-angle) masked to the border band only, so the interior stays transparent and the 3D ship
+   shows through from the WebGL stage. */
+border:4px solid transparent;
+background:conic-gradient(var(--accent) 0 var(--ship-level-angle,0deg),rgba(68,208,191,.16) 0 1turn) border-box;
+box-shadow:0 0 0 6px #101820,0 0 18px rgba(68,208,191,.16);
+-webkit-mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);
+-webkit-mask-composite:xor;
+mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);
+mask-composite:exclude;
+}
 .spinner{
 display:block;width:26px;height:26px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin:32px auto;
 }
@@ -2589,10 +2602,12 @@ min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 
 /* Planet synesthesia: tactile-looking feedback for level and stability gains. */
-#planet-command{
+#planet-command,#ship-command{
 /* Keep the lit .section frame (beveled border + inset glow) for a look uniform with #ship-command, but
-   transparent FILL only: the planet globe renders on the WebGL stage behind the UI, so an opaque panel
-   surface here would hide it. The frame reads as "illuminated"; the interior stays see-through. */
+   transparent FILL only: the planet globe / ship paperdoll render on the WebGL stage behind the UI, so an
+   opaque panel surface here would hide it (it would show through only the panel's ~2-4% residual alpha →
+   a ghostly, see-through model). The frame reads as "illuminated"; the interior stays see-through, and the
+   inner rows/cards keep their own backgrounds. */
 position:relative;background:transparent;
 }
 .planet-sensory-rise{

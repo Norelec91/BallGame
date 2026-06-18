@@ -29,6 +29,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { createGalaxyControls } from './galaxy-controls.js';
 import { layoutLabels, clusterMinForScale, opacityToward, rampUp } from './map-declutter.js';
 import { renderPlanetParamsAt, ensurePlanetField } from './planet-viewer.js';
+import { buildHullGeometry } from './ship-viewer.js';
 import { getRenderer, getCanvas, stageSize, setViewportRect, clearStage, onContextRestore, getContextStats } from './webgl-stage.js';
 
 // Scale tiers for zoom-gating. getScale() returns zoom / fitZoom, where "1.0 == whole-galaxy fit",
@@ -222,10 +223,24 @@ function createGalaxyScene(deps) {
   // of unit arrowheads scaled to px/zoom; ship NAME / "×N" text is the HTML label layer (Step 3). Hit
   // regions are rebuilt each frame for the host's tap picking.
   const SHIP_MAX = 1024;
-  const shipMesh = new THREE.InstancedMesh(makeShipGeometry(), new THREE.MeshBasicMaterial({ depthTest: false, side: THREE.DoubleSide }), SHIP_MAX);
+  // LOD exactly like the planets (flat dot ⇄ live 3D globe): from afar a ship is the stylised FLAT
+  // arrowhead; as you zoom it CROSS-FADES into the LIT 3D hull (ship-viewer.js) over the SAME zoom band the
+  // dive globes use, so ships and planets transition in lockstep. Both are instanced and share the SAME
+  // per-instance matrix; during the fade the ship pass writes BOTH (_shipTargets) and blends by opacity.
+  const shipFlat = new THREE.InstancedMesh(makeFlatShipGeometry(), new THREE.MeshBasicMaterial({ depthTest: false, side: THREE.DoubleSide, transparent: true }), SHIP_MAX);
+  shipFlat.count = 0; shipFlat.frustumCulled = false; shipFlat.renderOrder = 20;
+  // 3D hull: real depth (test+write) so the model self-occludes; the overlay pass clears depth first so
+  // ships still sit ON TOP of the graph + dive globes (see frame()).
+  const shipMesh = new THREE.InstancedMesh(makeShipGeometry(), new THREE.MeshLambertMaterial({ side: THREE.FrontSide, transparent: true }), SHIP_MAX);
   shipMesh.count = 0; shipMesh.frustumCulled = false; shipMesh.renderOrder = 20;
+  const _shipTargets = [];   // mesh(es) the ship pass writes this frame: [flat], [hull], or both (cross-fade)
+  // Lighting for the lit 3D hulls (only affects lit materials — the MeshBasic labels/rings/sprites/flat
+  // ships in the overlay are unaffected). Key light comes roughly from the camera (+Z) so the decks read.
+  overlayScene.add(new THREE.AmbientLight(0xffffff, 1.3));
+  const _shipLight = new THREE.DirectionalLight(0xffffff, 1.8); _shipLight.position.set(0.4, 0.5, 1); overlayScene.add(_shipLight);
   // In the overlay pass (rendered AFTER the dive globes), so ships draw ON TOP of the planet globes
   // instead of being painted over by them (the main scene renders before drawDiveGlobes).
+  overlayScene.add(shipFlat);
   overlayScene.add(shipMesh);
 
   const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
@@ -248,11 +263,20 @@ function createGalaxyScene(deps) {
   let _shipGrid = null, _shipGridRef = null;
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _sc = new THREE.Vector3();
 
-  function makeShipGeometry() {
-    // Unit arrowhead pointing +x (matches the old canvas marker), two triangles.
+  function makeFlatShipGeometry() {
+    // The stylised flat arrowhead marker (the far-zoom LOD), pointing +x, two triangles in the map plane.
     const v = new Float32Array([1, 0, 0, -0.65, -0.55, 0, -0.35, 0, 0,  1, 0, 0, -0.35, 0, 0, -0.65, 0.55, 0]);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+    return g;
+  }
+
+  function makeShipGeometry() {
+    // The shared 3D hull (ship-viewer.js) reoriented for the top-down map: nose +Z → +X (the travel
+    // direction; setShip then rotates the instance around Z), deck +Y → +Z (toward the ortho camera).
+    const g = buildHullGeometry();
+    g.applyMatrix4(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
     return g;
   }
 
@@ -260,10 +284,10 @@ function createGalaxyScene(deps) {
     if (i >= SHIP_MAX) return;   // never write past the instance buffer — overrunning it (count > capacity)
                                  // faults the GPU on mobile → renderer crash / white screen
     const s = sizePx / camera.zoom;
-    _p.set(wx, wy, 0); _e.set(0, 0, angle); _q.setFromEuler(_e); _sc.set(s, s, 1);
+    _p.set(wx, wy, 0); _e.set(0, 0, angle); _q.setFromEuler(_e); _sc.set(s, s, s);   // uniform: 3D hull has depth
     _m.compose(_p, _q, _sc);
-    shipMesh.setMatrixAt(i, _m);
-    col.set(hex); shipMesh.setColorAt(i, col);
+    col.set(hex);
+    for (const tgt of _shipTargets) { tgt.setMatrixAt(i, _m); tgt.setColorAt(i, col); }
   }
 
   function pushHit(wx, wy, kind, ship) {
@@ -312,7 +336,16 @@ function createGalaxyScene(deps) {
   }
 
   function updateShips() {
-    const st = deps.getState(); if (!st) { shipMesh.count = 0; return; }
+    // LOD cross-fade fraction — the SAME curve the dive globes use (the on-screen globe diameter ramped past
+    // the dot size), so ship flat→3D fades in lockstep with planet dot→globe. 0 = flat arrowhead, 1 = 3D hull.
+    const side = Math.min(Math.min(W, H) * DIVE_MAX_FRAC, MIN_GLOBE_SPACING * camera.zoom);
+    const op = clamp01((side - NODE_PX * 1.4) / (NODE_PX * 2));
+    shipFlat.material.opacity = 1 - op;
+    shipMesh.material.opacity = op;
+    _shipTargets.length = 0;
+    if (op < 0.999) _shipTargets.push(shipFlat); else shipFlat.count = 0;
+    if (op > 0.001) _shipTargets.push(shipMesh); else shipMesh.count = 0;
+    const st = deps.getState(); if (!st) { shipMesh.count = 0; shipFlat.count = 0; return; }
     const nc = st.nodeCoords;
     const now = deps.now ? deps.now() : Date.now() / 1000;
     const ownHex = deps.ownColor ? deps.ownColor() : '#00b4d8';
@@ -416,9 +449,12 @@ function createGalaxyScene(deps) {
       routeLine.visible = false;
     }
 
-    shipMesh.count = Math.min(i, SHIP_MAX);   // never exceed buffer capacity (drawing more faults the GPU)
-    shipMesh.instanceMatrix.needsUpdate = true;
-    if (shipMesh.instanceColor) shipMesh.instanceColor.needsUpdate = true;
+    const n = Math.min(i, SHIP_MAX);   // never exceed buffer capacity (drawing more faults the GPU)
+    for (const tgt of _shipTargets) {
+      tgt.count = n;
+      tgt.instanceMatrix.needsUpdate = true;
+      if (tgt.instanceColor) tgt.instanceColor.needsUpdate = true;
+    }
     updateShipSelection(st);
   }
 
@@ -1106,6 +1142,7 @@ function createGalaxyScene(deps) {
     renderer.render(scene, camera);              _lap('scene');   // graph (nodes/edges/ships/route)
     drawDiveGlobes();                            _lap('glb');     // live 3D globes, scissored per planet
     setViewportRect(r);                          // reset the full scissor for the overlay pass
+    renderer.clearDepth();                       // fresh depth so the lit 3D ships self-occlude yet stay on top
     renderer.render(overlayScene, camera);       _lap('ov');      // labels + selection ring + marker
     if (_fpsOn) _prof.n++;
   }

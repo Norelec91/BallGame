@@ -96,6 +96,7 @@ const GAME = {
   OVERVOLT_STRAIN_PER_BONUS: 2,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
+  MAX_SHIP_LEVEL: 6,
 };
 
 // Pull the authoritative cost constants from the backend so UI labels always
