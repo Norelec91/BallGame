@@ -940,6 +940,25 @@ def _m_0044_assign_lord_possum_titles(db) -> None:
         )
 
 
+def _m_0045_assign_decibelg_titles(db) -> None:
+    """Another late addition to 0043: Decibelg's legacy titles (missed in the batch). Current account is
+    also named 'Decibelg'. Same matching/idempotency as 0043/0044."""
+    T_PART = 'Ha partecipato al contest "Palle di Norelec"!'
+    T_PRE = 'Ha giocato alla prima versione preliminare di NorelecBot!'
+    pid = db.execute(text("SELECT id FROM players WHERE LOWER(username) = LOWER(:u)"), {"u": "Decibelg"}).scalar()
+    if pid is None:
+        return
+    for ttext in (T_PART, T_PRE):
+        row = db.execute(text("SELECT id, created_at FROM titles WHERE text = :t"), {"t": ttext}).first()
+        if row is None:
+            continue
+        db.execute(
+            text("INSERT INTO player_titles (player_id, title_id, obtained_at) VALUES (:p, :ti, :o) "
+                 "ON CONFLICT (player_id, title_id) DO NOTHING"),
+            {"p": pid, "ti": row[0], "o": row[1]},
+        )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1157,6 +1176,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0044_assign_lord_possum_titles",
         "Assign Lord_Possum's legacy titles to the current account 'null' (missed by 0043)",
         _m_0044_assign_lord_possum_titles,
+    ),
+    (
+        "0045_assign_decibelg_titles",
+        "Assign Decibelg's legacy titles to the current account 'Decibelg' (missed by 0043)",
+        _m_0045_assign_decibelg_titles,
     ),
 ]
 
