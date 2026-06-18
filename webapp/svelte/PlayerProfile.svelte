@@ -112,7 +112,7 @@
     {#if ascension !== null && ascension !== undefined}<Row label="Ascension"><Icon name="asc" /> {fmtNumber(ascension)}</Row>{/if}
     {#if doronzoCount !== null && doronzoCount !== undefined}<Row label="Doronzo planets">{fmtNumber(doronzoCount)}</Row>{/if}
     {#if rel !== null}
-      <div class="row"><span class="label">Relationship</span><span class="value">{relText(rel)}</span></div>
+      <div class="row" style="border-bottom:none"><span class="label">Relationship</span><span class="value">{relText(rel)}</span></div>
       <div class="bio-health-meter" style="margin-top:6px">
         <span style="width:{(clamp(rel) + 100) / 2}%;background:{relColor(rel)}"></span>
       </div>
