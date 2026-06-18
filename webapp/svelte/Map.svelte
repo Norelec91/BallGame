@@ -318,7 +318,8 @@
     {#if etaText}
       <button id="map-eta-overlay" class="map-eta-overlay" type="button"
         title="Center on destination" aria-label="Center map on destination"
-        on:click={centerOnDestination}>
+        on:click={centerOnDestination}
+        on:touchend|preventDefault={centerOnDestination}>
         <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
         <div class="map-eta-value">{etaText}</div>
       </button>
