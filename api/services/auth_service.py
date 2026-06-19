@@ -252,30 +252,50 @@ def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     db.add(ship)
 
 
+def _planet_name_in_use(db, name: str) -> bool:
+    """Whether a named planet already carries this exact (case-sensitive) name."""
+    return (
+        db.query(Planet)
+        .join(SpaceNode, Planet.node_id == SpaceNode.id)
+        .filter(SpaceNode.name == name)
+        .first()
+    ) is not None
+
+
+def _default_planet_name(db, username: str) -> str:
+    """A unique default capital name for a registering player: "<username>'s Planet" (clamped to the max
+    length), with a numeric suffix if that exact name is somehow already taken."""
+    suffix = "'s Planet"
+    base = f"{username}{suffix}"
+    if len(base) > PLANET_NAME_MAX_LENGTH:
+        base = f"{username[:PLANET_NAME_MAX_LENGTH - len(suffix)]}{suffix}"
+    name, n = base, 2
+    while _planet_name_in_use(db, name):
+        tail = f" {n}"
+        name = base[:PLANET_NAME_MAX_LENGTH - len(tail)] + tail
+        n += 1
+    return name
+
+
 def register_player(
     db,
     username: str,
     password: str,
-    planet_name: str,
+    planet_name: Optional[str] = None,
 ) -> tuple[Player, str]:
     username = _normalize_username(username)
     password = _validate_password(password)
     planet_name = (planet_name or "").strip()
     if not planet_name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Initial planet name is required")
+        # Blank → assign a default so the player doesn't have to name a planet to sign up.
+        planet_name = _default_planet_name(db, username)
     if len(planet_name) > PLANET_NAME_MAX_LENGTH:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Initial planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer")
     if is_reserved_planet_name(planet_name):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Name '{planet_name}' is reserved")
     if get_player_by_username(db, username) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
-    name_taken = (
-        db.query(Planet)
-        .join(SpaceNode, Planet.node_id == SpaceNode.id)
-        .filter(SpaceNode.name == planet_name)
-        .first()
-    ) is not None
-    if name_taken:
+    if _planet_name_in_use(db, planet_name):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Planet name already taken")
     player = Player(username=username, password_hash=_hash_password(password))
     db.add(player)

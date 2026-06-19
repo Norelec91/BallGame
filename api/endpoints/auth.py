@@ -21,7 +21,8 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     password: str = Field(..., max_length=PASSWORD_MAX_LENGTH)
     confirm_password: Optional[str] = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
-    planet_name: str = Field(..., max_length=PLANET_NAME_MAX_LENGTH)
+    # Optional: blank → the server assigns a default "<username>'s Planet".
+    planet_name: Optional[str] = Field(default=None, max_length=PLANET_NAME_MAX_LENGTH)
 
 
 class LoginRequest(BaseModel):

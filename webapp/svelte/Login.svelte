@@ -16,7 +16,6 @@
   let regUsername = '';
   let regPassword = '';
   let regConfirm = '';
-  let regPlanet = '';
 
   async function doLogin() {
     if (!username.trim() || !password) return;
@@ -35,14 +34,14 @@
   }
 
   async function doRegister() {
-    if (!regUsername.trim() || !regPassword || !regConfirm || !regPlanet.trim()) return;
+    if (!regUsername.trim() || !regPassword || !regConfirm) return;
     if (regPassword !== regConfirm) { alertMsg = 'Passwords do not match'; return; }
     busy = true;
     alertMsg = '';
     try {
       const r = await api('POST', '/auth/register', {
         username: regUsername.trim(), password: regPassword,
-        confirm_password: regConfirm, planet_name: regPlanet.trim(),
+        confirm_password: regConfirm,
       });
       saveAuth(r.player, r.token);
       await afterLogin();
@@ -92,11 +91,6 @@
       <div class="form-group">
         <label for="reg-password-confirm">Confirm password</label>
         <input type="password" id="reg-password-confirm" bind:value={regConfirm} autocomplete="new-password" maxlength="1024"
-          on:keydown={(e) => e.key === 'Enter' && doRegister()}>
-      </div>
-      <div class="form-group">
-        <label for="reg-planet-name">Initial planet name</label>
-        <input type="text" id="reg-planet-name" bind:value={regPlanet} maxlength="32"
           on:keydown={(e) => e.key === 'Enter' && doRegister()}>
       </div>
       <button class="btn btn-primary btn-full" id="do-register" on:click={doRegister} disabled={busy}>Register</button>
