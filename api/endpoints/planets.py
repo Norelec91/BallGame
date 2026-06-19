@@ -110,6 +110,10 @@ def update_existing_planet(
         disallowed = set(update_data) - {"name"}
         if disallowed:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only planet name can be updated")
+    if "name" in update_data:
+        # Renames go through the same rules as claiming: required, max length, not reserved, unique.
+        from api.services.planet_action_service import validate_planet_name
+        update_data["name"] = validate_planet_name(db, update_data["name"], planet.node_id)
     result = or_404(update_planet(db, planet_id, update_data), "Planet not found")
     if "name" in update_data:
         try:

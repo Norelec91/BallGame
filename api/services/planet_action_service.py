@@ -552,6 +552,29 @@ class BuyBioResult:
     new_stability: int
 
 
+def validate_planet_name(db, name: str, node_id: int) -> str:
+    """Validate & normalize a planet name (shared by claim and rename). Returns the trimmed name or
+    raises HTTPException. Enforces: required (non-empty), max length, not an NPC-reserved name, and
+    unique across all named nodes (case-sensitive, excluding this node)."""
+    name = (name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Planet name is required")
+    if len(name) > PLANET_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
+        )
+    if is_reserved_planet_name(name):
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved")
+    from models import SpaceNode
+    existing_node = db.query(SpaceNode).filter(
+        SpaceNode.name == name, SpaceNode.id != node_id
+    ).first()
+    if existing_node is not None:
+        raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
+    return name
+
+
 def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False) -> ClaimResult:
     """Claim an unowned planet the ship is orbiting."""
     ship, planet = lock_for_action(db, ship, planet)
@@ -569,22 +592,7 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     if planet.tutorial_owner_id is not None and planet.tutorial_owner_id != ship.owner_id:
         raise HTTPException(status_code=404, detail="Planet not found")
 
-    name = (name or "").strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="Planet name is required")
-    if len(name) > PLANET_NAME_MAX_LENGTH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer",
-        )
-    if is_reserved_planet_name(name):
-        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved")
-    from models import SpaceNode
-    existing_node = db.query(SpaceNode).filter(
-        SpaceNode.name == name, SpaceNode.id != planet.node_id
-    ).first()
-    if existing_node is not None:
-        raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
+    name = validate_planet_name(db, name, planet.node_id)
 
     if not debug and not pay_ship_balls(db, ship, CLAIM_RED_BALL_COST, color="red"):
         raise HTTPException(
