@@ -166,6 +166,14 @@
     sensorOpen = !sensorOpen;
     if (sensorOpen) refreshSensors().catch((e) => showTopAlert('err', errorMessage(e)));
   }
+  // Keep the sensor contacts (and the count badge) live without re-toggling: poll on the same cadence the
+  // map uses for its drawn ships, plus the foreign_ship SSE below.
+  let _sensorsFetchedAt = 0, _sensorsBusy = false;
+  function tickSensors() {
+    if (_sensorsBusy || Date.now() - _sensorsFetchedAt < MAP_VISIBLE_SHIPS_INTERVAL_MS) return;
+    _sensorsBusy = true; _sensorsFetchedAt = Date.now();
+    refreshSensors().catch(() => {}).finally(() => { _sensorsBusy = false; });
+  }
   function selectContact(ship) { sensorTargetId = String(ship.id); S.mapSensorTargetId = sensorTargetId; }
   const hullText = (s) => (s.hull > 0 ? `${fmtNumber(s.hp || 0)}/${fmtNumber(s.hull)}` : (s.hp ? fmtNumber(s.hp) : '?'));
   const hullPct = (s) => (s.hull > 0 ? Math.max(0, Math.min(100, Math.round(((s.hp || 0) / s.hull) * 100))) : 0);
@@ -323,7 +331,7 @@
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
     loadWaypointIds();
-    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); });
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); tickSensors(); });
     offHandlers = [
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
