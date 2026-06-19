@@ -16,7 +16,6 @@ from fastapi import HTTPException
 
 from game.constants import JUMP_CHARGE_SECS, JUMP_COOLDOWN_SECS, WAYPOINTS_CAPACITY
 from game.economy import ship_powered
-from game.graph import dijkstra_path, edge_weight
 from game.jump import jump_energy_cost
 from models import Ship, Player, SpaceNode
 from api.services.after_commit import publish_after_commit
@@ -77,15 +76,6 @@ def _clear_jump(ship: Ship) -> None:
     """Clear a charging jump (leaves any cooldown untouched)."""
     ship.jump_target_node_id = None
     ship.jump_ready_epoch_seconds = 0
-
-
-def _path_weight(db, from_id: int, to_id: int):
-    """(path, total_weight) for the route, or (None, 0) if no route exists."""
-    path = dijkstra_path(db, from_id, to_id)
-    if not path:
-        return None, 0
-    total = sum(edge_weight(db, path[i], path[i + 1]) or 1 for i in range(len(path) - 1))
-    return path, total
 
 
 # ── waypoints ───────────────────────────────────────────────────────────────────────────────────────
@@ -173,10 +163,7 @@ def begin_jump(db, ship: Ship, node_id: int) -> JumpDTO:
     if not ship_powered(db, ship):
         raise HTTPException(status_code=400, detail="Insufficient energy to jump")
 
-    path, total_weight = _path_weight(db, ship.current_node_id, node_id)
-    if path is None:
-        raise HTTPException(status_code=422, detail="No route exists to the destination")
-    cost = jump_energy_cost(total_weight)
+    cost = jump_energy_cost()
     if (ship.energy or 0) < cost:
         raise HTTPException(status_code=400, detail=f"Insufficient energy: this jump needs {cost}")
 
@@ -213,16 +200,13 @@ def finalize_jump(db, ship: Ship, now: int) -> bool:
     owner = db.get(Player, ship.owner_id) if ship.owner_id else None
     dest = db.get(SpaceNode, target_id) if target_id else None
 
-    valid = dest is not None and (ship.hp or 0) > 1 and ship.current_node_id is not None
-    cost = 0
-    if valid:
-        path, total_weight = _path_weight(db, ship.current_node_id, target_id)
-        if path is None:
-            valid = False
-        else:
-            cost = jump_energy_cost(total_weight)
-            if (ship.energy or 0) < cost:
-                valid = False
+    cost = jump_energy_cost()
+    valid = (
+        dest is not None
+        and (ship.hp or 0) > 1
+        and ship.current_node_id is not None
+        and (ship.energy or 0) >= cost
+    )
 
     if not valid:
         _clear_jump(ship)
