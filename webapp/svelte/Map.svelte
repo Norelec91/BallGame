@@ -91,6 +91,16 @@
     ? (((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
     : null;
 
+  async function markWaypoint(planet, btn) {
+    if (!S.ship?.id) return;
+    await withBtn(btn, async () => {
+      try {
+        await api('POST', `/ships/${S.ship.id}/save-waypoint`, { name: planet?.name || '' });
+        showTopAlert('info', 'Waypoint saved.');
+      } catch (e) { showTopAlert('err', errorMessage(e)); }
+    });
+  }
+
   function actionsFor(item) {
     if (!item) return [];
     const a = [];
@@ -127,6 +137,10 @@
           const occupied = !!planet.owner_id;
           a.push({ cls: 'btn-primary', icon: occupied ? 'attack' : 'flag', label: occupied ? 'Conquer planet' : 'Claim planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
         } else addMove(nodeId);
+      }
+      // Where you're orbiting (docked at this node): mark it as a jump waypoint.
+      if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship)) {
+        a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(planet, e.currentTarget) });
       }
     } else addMove(nodeId);
     return a;

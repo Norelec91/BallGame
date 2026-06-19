@@ -599,7 +599,6 @@
             <input type="text" maxlength="64" placeholder="Name this location…" bind:value={wpName}>
             <button class="btn btn-primary btn-sm" disabled={wpBusy || traveling || jumpCharging} on:click={saveWaypoint}><Icon name="pin" /> Save here</button>
           </div>
-          {#if jumpCooldownLeft > 0}<div class="rts-modal-status">Jump cooldown: {fmtCountdown(jumpCooldownLeft)}</div>{/if}
         </div>
       </div>
     </div>
