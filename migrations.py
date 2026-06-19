@@ -1001,6 +1001,20 @@ def _m_0048_drop_waypoint_name(db) -> None:
     db.execute(text("ALTER TABLE waypoints DROP COLUMN IF EXISTS name"))
 
 
+def _m_0049_cleanup_orphan_npc_ships(db) -> None:
+    """One-off cleanup of orphaned NPC ships from pre-fix NPC-vs-NPC conquests: when an NPC conquered a
+    rival NPC's world the loser's defender ship lingered in orbit beside the new garrison (two NPC ships
+    on the planet), because the garrison fight is vs a formula, not the ship. Delete every parked NPC
+    ship sitting at a planet owned by a *different* NPC. Player/neutral worlds are untouched (a disabled
+    raider left for the player to finish stays). Idempotent: a no-op once there are no such orphans."""
+    db.execute(text(
+        "DELETE FROM ships s USING planets p "
+        "WHERE s.owner_id < 0 AND s.arrival_epoch_seconds = 0 "
+        "AND p.node_id = s.current_node_id "
+        "AND p.owner_id IS NOT NULL AND p.owner_id < 0 AND p.owner_id <> s.owner_id"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1238,6 +1252,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0048_drop_waypoint_name",
         "Drop waypoints.name (waypoints are shown by their node's planet name)",
         _m_0048_drop_waypoint_name,
+    ),
+    (
+        "0049_cleanup_orphan_npc_ships",
+        "Delete orphaned NPC ships parked at a planet owned by a different NPC (pre-fix conquest leftovers)",
+        _m_0049_cleanup_orphan_npc_ships,
     ),
 ]
 
