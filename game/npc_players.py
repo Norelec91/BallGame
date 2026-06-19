@@ -113,8 +113,8 @@ THECONQUISTER = NPCPlayer(
     can_attack_npcs=False,
     can_attack_players=True,
     can_claim=False,
-    base_relationship=-100,            # players start maximally hostile to TheConquister
-    ascension_relationship_factor=-1,  # ascension is a malus: it only deepens the hostility
+    base_relationship=-50,             # players start hostile to TheConquister (mirror of Kio's +50)
+    ascension_relationship_factor=-1,  # ascension is a malus: it deepens the hostility toward -100
 )
 
 # Kio is peaceful toward players by default: it starts at a positive standing (+50) and counts each

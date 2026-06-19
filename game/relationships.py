@@ -8,7 +8,12 @@ NPC treats the player as hostile (a valid raid target) only while the effective 
 Like game/npc_players, this module is config/math only: it takes the NPCPlayer, the player's
 ascension, and the stored base (or None for "still at base") — never a DB session.
 """
-from .constants import RELATIONSHIP_ATTACK_PENALTY, RELATIONSHIP_MAX, RELATIONSHIP_MIN
+from .constants import (
+    ASCENSION_RELATIONSHIP_DIVISOR,
+    RELATIONSHIP_ATTACK_PENALTY,
+    RELATIONSHIP_MAX,
+    RELATIONSHIP_MIN,
+)
 from .npc_players import NPCPlayer
 
 
@@ -22,9 +27,11 @@ def stored_base(npc_player: NPCPlayer, value: int | None) -> int:
 
 
 def effective_relationship(npc_player: NPCPlayer, ascension: int, value: int | None) -> int:
-    """The player's standing with this NPC: stored base + ascension factor * ascension, clamped."""
+    """The player's standing with this NPC: stored base + ascension factor * (ascension / divisor),
+    clamped. The divisor keeps a high ascension from instantly saturating the standing to the clamp."""
     base = stored_base(npc_player, value)
-    return _clamp(base + npc_player.ascension_relationship_factor * (ascension or 0))
+    scaled = (ascension or 0) // ASCENSION_RELATIONSHIP_DIVISOR
+    return _clamp(base + npc_player.ascension_relationship_factor * scaled)
 
 
 def is_hostile(effective: int) -> bool:

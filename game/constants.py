@@ -31,6 +31,9 @@ DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60  # 3600s = 1 offensive/hour
 RELATIONSHIP_MIN = -100
 RELATIONSHIP_MAX = 100
 RELATIONSHIP_ATTACK_PENALTY = 10
+# The player's ascension is divided by this before the NPC's factor scales it into the standing, so a
+# high ascension doesn't instantly saturate the relationship to the clamp. Higher = gentler. Tunable.
+ASCENSION_RELATIONSHIP_DIVISOR = 10
 
 # --- Player colors ---
 # The fixed player color palette, in player order (1 Blue, 2 Red, 3 Green, 4 Yellow, 5 Cyan,
