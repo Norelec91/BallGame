@@ -462,7 +462,7 @@ def _conquerable_defended_planet(db, ship: Ship, target: Ship):
     planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
     if planet is None or planet.owner_id != target.owner_id or planet.is_capital or planet.is_sanctuary:
         return None, None, None
-    return planet.id, planet.name, planet.node_id
+    return planet.id, planet.node.name, planet.node_id
 
 
 def _destroy_npc_defender(db, target: Ship) -> None:
