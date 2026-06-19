@@ -106,8 +106,8 @@
                 <div class="myplanets-planet-name" aria-label={p.name}>
                   <BallSwatch color={p.ball_color || 'red'} cls="myplanets-production-ball" />
                   <span class="myplanets-planet-name-text">{p.name}</span>
-                  {#if p.is_capital}<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip"><Icon name="capital" /> Capital</span>{/if}
                   <span class="chip chip-accent myplanets-name-tag">Level {fmtNumber(Number(p.level || 0))}</span>
+                  {#if p.is_capital}<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip"><Icon name="capital" /> Capital</span>{/if}
                 </div>
                 <div class="myplanets-card-badges">
                   {#if canMove(p)}
