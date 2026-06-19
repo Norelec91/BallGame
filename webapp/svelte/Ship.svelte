@@ -134,7 +134,12 @@
   }
   async function jumpTo(nodeId) {
     if (wpBusy || !S.ship?.id) return; wpBusy = true;
-    try { await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId }); await loadShip(); s = S.ship; }
+    try {
+      await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
+      await loadShip(); s = S.ship;
+      wpModalOpen = false;
+      navigate('map');   // watch the charge on the map; it finalizes + recenters there
+    }
     catch (e) { showTopAlert('err', errorMessage(e)); }
     finally { wpBusy = false; }
   }

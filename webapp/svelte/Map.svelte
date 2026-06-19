@@ -225,6 +225,23 @@
     if (x != null && y != null && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); centerWorld(x, y, true); }
     else showTopAlert('info', 'No destination to center on.');
   }
+  // Jump watch: the server finalizes a charged jump only on a ship read or the background tick, and the
+  // map never reads the ship — so once the charge time passes, force a read (loadShip triggers the
+  // server-side finalize), then recenter on the ship once it lands at the new node.
+  let _jumpPending = false, _jumpFinalizing = false;
+  function tickJumpWatch() {
+    const ready = Number(S.ship?.jump_ready_epoch_seconds || 0);
+    if (ready > 0) {
+      _jumpPending = true;
+      if (serverNowEpoch() >= ready && !_jumpFinalizing) {
+        _jumpFinalizing = true;
+        loadShip().finally(() => { _jumpFinalizing = false; });
+      }
+    } else if (_jumpPending) {
+      _jumpPending = false;
+      recenterOnShip();   // landed (or cancelled) → centre on the ship's current node
+    }
+  }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
   function panelTouchMove(e) { if (!panelSwiping) return; panelDy = Math.max(0, e.touches[0].clientY - (panelEl._sy || 0)); }
   function panelTouchEnd() { if (!panelSwiping) return; panelSwiping = false; if (panelDy > 60) selectWorld(null); panelDy = 0; }
@@ -300,7 +317,7 @@
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
-    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); });
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); });
     offHandlers = [
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
