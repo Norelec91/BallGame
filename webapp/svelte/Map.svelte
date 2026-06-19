@@ -24,6 +24,7 @@
   } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
+  import { portal } from './actions/portal.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
   import Row from './ui/Row.svelte';
@@ -322,7 +323,7 @@
   <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
-    <button id="map-eta-overlay" class="map-eta-overlay" type="button" hidden={!etaText}
+    <button use:portal id="map-eta-overlay" class="map-eta-overlay" type="button" hidden={!etaText || !!dm || !!chat}
       title="Center on destination" aria-label="Center map on destination"
       on:click={centerOnDestination}>
       <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
