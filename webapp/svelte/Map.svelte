@@ -91,12 +91,20 @@
     ? (((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
     : null;
 
+  // Node ids the player already has as a waypoint (saved ones + the virtual defaults) — used to hide the
+  // "Mark Waypoint" action once a node is saved.
+  let waypointNodeIds = new Set();
+  async function loadWaypointIds() {
+    try { const list = await api('GET', '/waypoints'); waypointNodeIds = new Set((list || []).map((w) => Number(w.node_id))); }
+    catch { /* leave as-is */ }
+  }
   async function markWaypoint(btn) {
     if (!S.ship?.id) return;
     await withBtn(btn, async () => {
       try {
         await api('POST', `/ships/${S.ship.id}/save-waypoint`);
         showTopAlert('info', 'Waypoint saved.');
+        await loadWaypointIds();   // hide the Mark action now that it's saved
       } catch (e) { showTopAlert('err', errorMessage(e)); }
     });
   }
@@ -129,8 +137,8 @@
       const planet = item;
       const isOwner = planet.owner_id === S.player?.id;
       a.push({ cls: 'btn-ghost', icon: 'planet', label: isOwner ? 'Manage planet' : 'Planet detail', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
-      // Where you're orbiting (docked at this node): mark it as a jump waypoint — above conquer/claim.
-      if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship)) {
+      // Where you're orbiting (docked at this node) and not yet saved: mark it as a jump waypoint.
+      if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship) && !waypointNodeIds.has(Number(nodeId))) {
         a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(e.currentTarget) });
       }
       if (isOwner) {
@@ -142,7 +150,7 @@
     } else addMove(nodeId);
     return a;
   }
-  $: actions = actionsFor(selected);
+  $: actions = (waypointNodeIds, actionsFor(selected));
 
   // ── sensors ──
   async function refreshSensors() {
@@ -314,6 +322,7 @@
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
+    loadWaypointIds();
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); });
     offHandlers = [
       onSSEEvent('planet', (data) => {
