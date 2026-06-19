@@ -452,10 +452,10 @@
       <button class="btn btn-ghost btn-full" id="ship-upgrade" on:click={doUpgrade}><Icon name="upgrade" /> Upgrade <CostLabel n={s.upgrade_cost} have={shipBalls} /></button>
     {/if}
     {#if !readOnly}
-      <div><StanceButton style="margin-top:8px" /></div>
       <button class="btn btn-ghost btn-full" id="ship-waypoints-btn" style="margin-top:8px" aria-haspopup="dialog" on:click={openWaypoints}>
         <Icon name="map" /> Waypoints{#if jumpCharging} — Jumping {fmtCountdown(jumpRemain)}{/if}
       </button>
+      <div><StanceButton style="margin-top:8px" /></div>
     {/if}
   </div>
 
