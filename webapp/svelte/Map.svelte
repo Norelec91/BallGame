@@ -208,7 +208,7 @@
       const n = _map.nodeCoords[s.destination_node_id];
       if (n) { x = n.x; y = n.y; }
     }
-    if (x != null && y != null && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); engineSetView(x, y, 300, true); }
+    if (x != null && y != null && hasScene()) { setHudInset(panelEl ? panelEl.offsetHeight : 0); centerWorld(x, y, true); }
     else showTopAlert('info', 'No destination to center on.');
   }
   function panelTouchStart(e) { if (!selected) return; panelDy = 0; panelSwiping = true; panelEl._sy = e.touches[0].clientY; }
