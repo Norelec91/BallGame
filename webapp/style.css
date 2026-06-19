@@ -3607,12 +3607,14 @@ max-width:118px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.08) !important;
 }
 
-/* Space map ETA: compact HUD chip aligned with the sensor controls on every viewport. */
-.map-eta-overlay{
-position:fixed;z-index:var(--z-sticky);top:calc(var(--eta-map-top, var(--header-height)) + env(safe-area-inset-top, 0px) + 12px);left:12px;min-width:0;max-width:min(260px,calc(var(--app-vw) - 180px));min-height:34px;padding:6px 8px;display:flex;align-items:center;gap:7px;overflow:hidden;border:1px solid rgba(68,208,191,.45);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);font-family:var(--font-mono);pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-appearance:none;appearance:none;color:inherit;text-align:left;
+/* Space map ETA: compact HUD chip, the left-side mirror of the sensor controls (.map-tools). The
+   wrapper owns the position (exactly like .map-tools) so the ETA lives inside #map-screen and lines up
+   with the sensor toggle on every viewport; the button itself is a plain control like .map-sensor-toggle. */
+.map-eta-tools{
+position:absolute;z-index:12;display:flex;align-items:center;top:calc(env(safe-area-inset-top, 0px) + 12px);left:12px;
 }
-.map-eta-overlay[hidden]{
-display:none !important;
+.map-eta-overlay{
+min-width:0;max-width:min(260px,calc(var(--app-vw) - 180px));min-height:34px;padding:6px 8px;display:flex;align-items:center;gap:7px;overflow:hidden;border:1px solid rgba(68,208,191,.45);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);font-family:var(--font-mono);cursor:pointer;-webkit-appearance:none;appearance:none;color:inherit;text-align:left;
 }
 .map-eta-kicker{
 display:flex;align-items:center;gap:6px;flex:0 0 auto;margin:0;color:var(--text-muted);font-size:9px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;line-height:1;
@@ -3623,11 +3625,13 @@ width:12px;height:12px;color:var(--text-accent);
 .map-eta-value{
 color:var(--text-bright);font-size:11px;font-weight:800;letter-spacing:.06em;line-height:1;white-space:nowrap;text-transform:uppercase;text-shadow:0 0 10px rgba(68,208,191,.20);
 }
-/* The ETA badge is portaled to <body> (outside #app), so a @container app query no longer reaches it —
-   use a @media query and keep --eta-map-top so it stays aligned with the sensors button (top: map + 8). */
+/* Phone: mirror the sensor controls' @media tweak (top: safe + 8, tighter inset) so the two line up. */
 @media(max-width:640px){
+.map-eta-tools{
+top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;
+}
 .map-eta-overlay{
-top:calc(var(--eta-map-top, var(--header-height)) + env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-vw) - 142px);
+max-width:calc(var(--app-vw) - 142px);
 }
 }
 
