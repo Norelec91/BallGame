@@ -1351,6 +1351,12 @@ color:var(--text-accent)!important;
 .map-tools{
 position:absolute;z-index:12;display:flex;align-items:center;gap:8px;top:calc(env(safe-area-inset-top, 0px) + 12px);right:12px;
 }
+/* On phones .map-tools spans full width (left+right) with its button right-aligned, so its empty left
+   half would sit over the ETA badge and eat its taps (both are z:12 inside #map-screen, .map-tools later
+   in the DOM). Make the empty container transparent to taps; only its button captures them. The
+   #map-screen > * specificity forces this over the pointer-events:auto that rule grants direct children. */
+#map-screen > .map-tools{pointer-events:none;}
+.map-tools > *{pointer-events:auto;}
 .map-recenter-btn{
 position:absolute;right:12px;bottom:12px;z-index:calc(var(--z-sticky) + 1);display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:1px solid rgba(68,208,191,.45);border-radius:0;color:var(--text-bright);background:linear-gradient(180deg,rgba(15,37,42,.92),rgba(4,10,13,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 0 18px rgba(68,208,191,.10);cursor:pointer;
 }
