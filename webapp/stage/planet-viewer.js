@@ -639,16 +639,16 @@ void main(){
   vec3 wdir = rotY(M, -planetRotY);                       // ride the spinning terrain
   float h01 = hasHeight>0.5 ? sampleH(wdir) : 0.5;
   float dens = aType<0.5 ? uGrass : (aType<1.5 ? uPlants : uTrees);
-  float active = step(aSeed, dens);                        // density gate per type
-  active *= step(seaLevel+0.02, h01*amplitude);            // only on land above the water line
+  float alive = step(aSeed, dens);                         // density gate per type
+  alive *= step(seaLevel+0.02, h01*amplitude);             // only on land above the water line
   vec3 base = wdir*(radius + h01*amplitude);
   vec3 toCam = normalize(cameraPosition - base);
-  active *= step(0.05, dot(wdir, toCam));                  // cull the back hemisphere
-  vActive = active;
+  alive *= step(0.05, dot(wdir, toCam));                   // cull the back hemisphere
+  vActive = alive;
   vec3 up = wdir;                                          // surface normal ≈ radial
   vec3 right = normalize(cross(toCam, up));
   float sz = sizeScale*(aType<0.5?0.18:(aType<1.5?0.30:0.50))*(0.7+0.6*fract(aSeed*7.3));
-  vec3 worldPos = base + (right*position.x + up*(position.y+0.5))*sz*active;   // grows up from the ground
+  vec3 worldPos = base + (right*position.x + up*(position.y+0.5))*sz*alive;   // grows up from the ground
   vDay = clamp(dot(wdir, normalize(lightDirection)), 0.0, 1.0);
   gl_Position = projectionMatrix*modelViewMatrix*vec4(worldPos,1.0);
 }`;
