@@ -80,6 +80,14 @@
       'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=' + (on ? 'resizes-content' : 'overlays-content'));
   }
   $: setChatKeyboardResize(!!(dm || chat));
+  // Keep the open chat pinned to the latest message: when the keyboard opens the layout shrinks
+  // (resizes-content) and the message list's scrollTop stays put, so the bottom (recent) messages slide
+  // out of view. Re-scroll to the bottom on the visual-viewport resize and on input focus.
+  function scrollChatToBottom() {
+    const el = dm ? dmHistoryEl : (chat ? chatHistoryEl : null);
+    if (el) el.scrollTop = el.scrollHeight;
+  }
+  function onChatViewportResize() { if (dm || chat) requestAnimationFrame(scrollChatToBottom); }
   let panelDy = 0, panelSwiping = false;
 
   // ── selection ── (the path-fetch + scene redraw live in the engine's selectWorld now)
@@ -325,6 +333,7 @@
     // kept alive across navigation), then plug the HUD's per-frame overlay updates into the engine loop
     // and wire the map's SSE reactions. No scene creation / rAF here anymore.
     mapAlive = true;
+    window.visualViewport?.addEventListener('resize', onChatViewportResize);
     try { await ensureEngine(); }
     catch (e) { loadError = errorMessage(e, 'Unable to load map.'); return; }
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
@@ -353,6 +362,7 @@
     // Unplug the HUD; the engine + scene persist (no destroy here — that's the point of the engine).
     mapAlive = false;
     offFrame?.();
+    window.visualViewport?.removeEventListener('resize', onChatViewportResize);
     setDiveHandler(null);
     if (reloadTimer) clearTimeout(reloadTimer);
     offHandlers.forEach((o) => o && o());
@@ -508,7 +518,7 @@
         </div>
         <div id="dm-compose" class="rts-modal-compose">
           <input type="text" id="dm-input" maxlength="500" placeholder="Message..." autocomplete="off"
-            bind:value={dmText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendDm(e); } }}>
+            bind:value={dmText} on:focus={() => setTimeout(scrollChatToBottom, 300)} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendDm(e); } }}>
           <button class="btn btn-primary" id="dm-send" type="button" on:click={sendDm}>SEND</button>
         </div>
       </div>
@@ -539,7 +549,7 @@
         </div>
         <div class="rts-modal-compose">
           <input type="text" maxlength="500" placeholder="Message..." autocomplete="off"
-            bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendPlanetChat(); } }}>
+            bind:value={chatText} on:focus={() => setTimeout(scrollChatToBottom, 300)} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendPlanetChat(); } }}>
           <button class="btn btn-primary" type="button" on:click={sendPlanetChat}>SEND</button>
         </div>
       </div>
