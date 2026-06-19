@@ -6,16 +6,18 @@ from models import DirectMessage, PlanetChatMessage
 
 
 def get_conversation(db: Session, player_a: int, player_b: int, limit: int = 50) -> list:
-    return (
+    # The most recent `limit` messages, returned oldest→newest (asc + limit would return the OLDEST 50).
+    rows = (
         db.query(DirectMessage)
         .filter(
             ((DirectMessage.sender_id == player_a) & (DirectMessage.recipient_id == player_b))
             | ((DirectMessage.sender_id == player_b) & (DirectMessage.recipient_id == player_a))
         )
-        .order_by(DirectMessage.created_at.asc())
+        .order_by(DirectMessage.created_at.desc(), DirectMessage.id.desc())
         .limit(limit)
         .all()
     )
+    return list(reversed(rows))
 
 
 def add_direct_message(db: Session, sender_id: int, recipient_id: int, text: str) -> DirectMessage:
@@ -30,13 +32,17 @@ def add_direct_message(db: Session, sender_id: int, recipient_id: int, text: str
 
 
 def get_planet_chat_messages(db: Session, node_id: int, limit: int = 50) -> list:
-    return (
+    # The most recent `limit` messages, returned oldest→newest. Ordering asc + limit returned the OLDEST
+    # 50 instead, so once a room passed 50 messages the history froze on the old ones and new posts never
+    # showed on reload.
+    rows = (
         db.query(PlanetChatMessage)
         .filter(PlanetChatMessage.node_id == node_id)
-        .order_by(PlanetChatMessage.created_at.asc())
+        .order_by(PlanetChatMessage.created_at.desc(), PlanetChatMessage.id.desc())
         .limit(limit)
         .all()
     )
+    return list(reversed(rows))
 
 
 def add_planet_chat_message(db: Session, node_id: int, sender_id: int, text: str) -> PlanetChatMessage:
