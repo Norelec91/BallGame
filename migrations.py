@@ -1015,6 +1015,19 @@ def _m_0049_cleanup_orphan_npc_ships(db) -> None:
     ))
 
 
+def _m_0050_cleanup_orphan_npc_ships_player_worlds(db) -> None:
+    """Like 0049, but for real players' worlds: a full-HP NPC ship parked at a planet owned by a real
+    player (owner_id > 0) is an orphan (e.g. a defender left behind), so delete it. Disabled raiders
+    (hp <= 1) are KEPT — those are the 'finish me off for loot' ships a player is meant to destroy.
+    Idempotent: a no-op once there are no such orphans."""
+    db.execute(text(
+        "DELETE FROM ships s USING planets p "
+        "WHERE s.owner_id < 0 AND s.arrival_epoch_seconds = 0 AND s.hp > 1 "
+        "AND p.node_id = s.current_node_id "
+        "AND p.owner_id IS NOT NULL AND p.owner_id > 0"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1257,6 +1270,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0049_cleanup_orphan_npc_ships",
         "Delete orphaned NPC ships parked at a planet owned by a different NPC (pre-fix conquest leftovers)",
         _m_0049_cleanup_orphan_npc_ships,
+    ),
+    (
+        "0050_cleanup_orphan_npc_ships_player_worlds",
+        "Delete full-HP orphaned NPC ships parked at a real player's planet (keep disabled 'finish me' raiders)",
+        _m_0050_cleanup_orphan_npc_ships_player_worlds,
     ),
 ]
 
