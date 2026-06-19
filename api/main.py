@@ -20,7 +20,7 @@ class NoCacheStaticFiles(StaticFiles):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
-from api.endpoints import players, planets, ships, items, nodes, galaxy, titles
+from api.endpoints import players, planets, ships, items, nodes, galaxy, titles, waypoints
 from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions, events
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
@@ -124,6 +124,7 @@ api_router.include_router(items.router)
 api_router.include_router(nodes.router)
 api_router.include_router(galaxy.router)
 api_router.include_router(titles.router)
+api_router.include_router(waypoints.router)
 api_router.include_router(auth.router, dependencies=[Depends(auth_rate_limit)])
 api_router.include_router(notifications.router)
 # Mutating game actions are rate-limited per player (reads in these routers pass free).

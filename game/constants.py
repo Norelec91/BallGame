@@ -224,3 +224,13 @@ TRAVEL_SENSORS_AVOID_PER_BONUS = 0.04      # per sensors effective-bonus: chance
 TRAVEL_SHIELDS_MITIGATE_PER_BONUS = 0.05   # per shields effective-bonus: damage/drain reduction
 TRAVEL_ENGINE_MITIGATE_PER_BONUS = 0.05    # per engine effective-bonus: breakdown-delay reduction
 TRAVEL_MITIGATE_CAP = 0.85                 # cap on any single mitigation factor
+
+# ── Waypoint jumps (UO-style recall, sci-fi flavour) ───────────────────────────────────────────────
+# A ship saves Waypoints and can Jump to one, skipping hop-by-hop travel. Balance: the jump costs energy
+# proportional to the graph distance (so a far jump is expensive, and impossible if it exceeds the
+# battery), has a per-ship cooldown, and is NOT instant — it charges while the ship sits docked and
+# attackable, so an attack during the charge cancels it. All tunable.
+JUMP_CHARGE_SECS = 45            # charge-up time before a jump completes (ship is vulnerable meanwhile)
+JUMP_COOLDOWN_SECS = 300         # per-ship cooldown after a completed jump
+JUMP_ENERGY_PER_WEIGHT = 12      # energy cost per unit of dijkstra path weight to the destination
+WAYPOINTS_CAPACITY = 16          # max saved waypoints per player (the virtual defaults don't count)

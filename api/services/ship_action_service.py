@@ -37,6 +37,7 @@ from api.notification_messages import (
     ship_attack_report,
     ship_attacked_notice,
     ship_boarded_notice,
+    jump_interrupted,
 )
 from api.announcement_messages import ship_boarded, ship_defeated
 from api.services.telegram_announce_service import announce
@@ -321,6 +322,8 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
+    if ship.jump_ready_epoch_seconds:
+        raise HTTPException(status_code=400, detail="Ship is charging a jump — cancel it first")
     dest_node = db.get(SpaceNode, destination_node_id)
     if dest_node is None:
         raise HTTPException(status_code=404, detail="Destination node not found")
@@ -489,6 +492,12 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     require_not_sanctuary(db, ship.current_node_id, "attack")   # same-node enforced above → covers both ships
     require_target_attackable(db, target.owner_id, "attacked")
     forfeit_protection(db, ship.owner_id)
+    # A waypoint jump charges while the ship sits docked and vulnerable: being attacked interrupts it.
+    if target.jump_ready_epoch_seconds:
+        target.jump_target_node_id = None
+        target.jump_ready_epoch_seconds = 0
+        if target.owner_id:
+            add_notification(db, target.owner_id, jump_interrupted(target.name))
     # Attacking an NPC-owned ship is a hostile act: lower the attacker's standing with that NPC by
     # one step (any outcome — win, loss, or finishing off a disabled defender).
     target_npc = npc_player_of_owner(db, target.owner_id)

@@ -8,7 +8,7 @@
   import {
     S, api, errorMessage, withBtn, showTopAlert,
     loadShip, getShipInventory, getShip,
-    shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta,
+    shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta, serverNowEpoch,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
     openAttackPreviewModal, openAttackResultModal,
     fmtNumber, playerColor,
@@ -103,6 +103,50 @@
   let renameValue = '';
   let moduleModal = null;     // { slot, item, stats }
   let holdModalOpen = false;
+
+  // ── waypoints / jump ──
+  let wpModalOpen = false;
+  let wpItems = [];
+  let wpLoading = false;
+  let wpError = '';
+  let wpName = '';
+  let wpBusy = false;
+  let nowSec = Math.floor(Date.now() / 1000);
+  $: jumpReady = Number(s?.jump_ready_epoch_seconds || 0);
+  $: jumpCharging = jumpReady > nowSec;
+  $: jumpRemain = Math.max(0, jumpReady - nowSec);
+  $: jumpCooldownLeft = Math.max(0, Number(s?.jump_cooldown_until || 0) - nowSec);
+  const fmtCountdown = (secs) => { const m = Math.floor(secs / 60), r = secs % 60; return m > 0 ? `${m}m ${r}s` : `${r}s`; };
+
+  async function openWaypoints() {
+    wpModalOpen = true; wpError = ''; wpLoading = true; wpName = '';
+    try { wpItems = await api('GET', '/waypoints'); }
+    catch (e) { wpError = errorMessage(e, 'Unable to load waypoints'); }
+    finally { wpLoading = false; }
+  }
+  function closeWaypoints() { wpModalOpen = false; }
+  async function reloadWaypoints() { try { wpItems = await api('GET', '/waypoints'); } catch { /* keep list */ } }
+  async function saveWaypoint() {
+    if (wpBusy || !S.ship?.id) return; wpBusy = true;
+    try { await api('POST', `/ships/${S.ship.id}/save-waypoint`, { name: wpName.trim() }); wpName = ''; await reloadWaypoints(); }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
+    finally { wpBusy = false; }
+  }
+  async function jumpTo(nodeId) {
+    if (wpBusy || !S.ship?.id) return; wpBusy = true;
+    try { await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId }); await loadShip(); s = S.ship; }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
+    finally { wpBusy = false; }
+  }
+  async function cancelJump() {
+    if (!S.ship?.id) return;
+    try { await api('POST', `/ships/${S.ship.id}/jump/cancel`); await loadShip(); s = S.ship; }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
+  async function deleteWaypoint(id) {
+    try { await api('DELETE', `/waypoints/${id}`); await reloadWaypoints(); }
+    catch (e) { showTopAlert('err', errorMessage(e)); }
+  }
 
   $: traveling = s ? shipVisuallyTraveling(s) : false;
   $: vit = s ? vitalsDiag(s, holdUsed) : null;
@@ -309,7 +353,11 @@
   }
 
   // ── lifecycle ──
-  onMount(() => { if (readOnly) loadInspect(); else loadOwn(); });
+  let _nowTimer = null;
+  onMount(() => {
+    if (readOnly) loadInspect(); else loadOwn();
+    _nowTimer = setInterval(() => { nowSec = serverNowEpoch(); }, 1000);
+  });
   // After an inline transfer in the hold modal, refresh ship + hold (mirrors S.onTransferComplete).
   S.onTransferComplete = () => { if (!readOnly) refreshAfterAction(); };
 
@@ -323,6 +371,7 @@
 
   onDestroy(() => {
     stopTimer();
+    if (_nowTimer) clearInterval(_nowTimer);
     offShip && offShip();
     if (S.onTransferComplete) S.onTransferComplete = null;
     if (_shipViewerMounted && typeof window !== 'undefined' && window.destroyShipViewer) window.destroyShipViewer();
@@ -406,6 +455,9 @@
     {/if}
     {#if !readOnly}
       <div><StanceButton style="margin-top:8px" /></div>
+      <button class="btn btn-ghost btn-full" id="ship-waypoints-btn" style="margin-top:8px" aria-haspopup="dialog" on:click={openWaypoints}>
+        <Icon name="map" /> Waypoints{#if jumpCharging} — Jumping {fmtCountdown(jumpRemain)}{/if}
+      </button>
     {/if}
   </div>
 
@@ -501,6 +553,53 @@
         </div>
         <div class="rts-modal-compose">
           <div class="rts-modal-status" aria-live="polite">Capacity {f(holdUsed)} / {f(s.hold || 0)} units</div>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if wpModalOpen}
+    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+    <div class="rts-modal hold-modal open" on:click={(e) => { if (e.currentTarget === e.target) closeWaypoints(); }}>
+      <div class="rts-modal-box" role="dialog" aria-modal="true">
+        <div class="rts-modal-header">
+          <div class="rts-modal-title"><span class="rts-modal-title-text">WAYPOINTS</span></div>
+          <button type="button" class="btn btn-ghost btn-icon rts-modal-close" aria-label="Close" on:click={closeWaypoints}><Icon name="close" /></button>
+        </div>
+        <div class="rts-modal-body ship-hold-modal-body">
+          {#if jumpCharging}
+            <div class="waypoint-charging">
+              <span><Icon name="ship" /> Jumping… {fmtCountdown(jumpRemain)}</span>
+              <button class="btn btn-danger btn-sm" on:click={cancelJump}><Icon name="close" /> Cancel</button>
+            </div>
+          {/if}
+          {#if wpLoading}
+            <div class="text-muted">Loading…</div>
+          {:else if wpError}
+            <div class="alert alert-err">{wpError}</div>
+          {:else if !wpItems.length}
+            <div class="empty-muted">NO WAYPOINTS</div>
+          {:else}
+            <div class="inventory-table">
+              {#each wpItems as w (w.id)}
+                <div class="item-row">
+                  <div class="inventory-item-main">
+                    <span class="item-name"><span>{w.name}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.name === 'Home' ? 'HOME' : 'HUB'}</span>{/if}</span>
+                    <span class="item-qty">{w.node_name}</span>
+                    <button class="btn btn-primary btn-sm" disabled={jumpCharging || wpBusy || jumpCooldownLeft > 0 || traveling} on:click={() => jumpTo(w.node_id)}><Icon name="ship" /> Jump</button>
+                    {#if !w.is_default}<button class="btn btn-danger btn-sm btn-icon" aria-label="Delete waypoint" on:click={() => deleteWaypoint(w.id)}><Icon name="trash" /></button>{/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <div class="rts-modal-compose">
+          <div class="waypoint-save-row">
+            <input type="text" maxlength="64" placeholder="Name this location…" bind:value={wpName}>
+            <button class="btn btn-primary btn-sm" disabled={wpBusy || traveling || jumpCharging} on:click={saveWaypoint}><Icon name="pin" /> Save here</button>
+          </div>
+          {#if jumpCooldownLeft > 0}<div class="rts-modal-status">Jump cooldown: {fmtCountdown(jumpCooldownLeft)}</div>{/if}
         </div>
       </div>
     </div>

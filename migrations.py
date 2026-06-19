@@ -985,6 +985,16 @@ def _m_0046_fix_the7thdm_titles(db) -> None:
             )
 
 
+def _m_0047_ship_jump_columns(db) -> None:
+    """Add the waypoint-jump columns to ships: jump_target_node_id (the charging jump's destination),
+    jump_ready_epoch_seconds (epoch the charge completes; 0 = no jump), jump_cooldown_until (next-jump
+    gate). Idempotent via ADD COLUMN IF NOT EXISTS, and a no-op on a fresh database whose models.py
+    already defines them."""
+    db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS jump_target_node_id BIGINT"))
+    db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS jump_ready_epoch_seconds BIGINT NOT NULL DEFAULT 0"))
+    db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS jump_cooldown_until BIGINT NOT NULL DEFAULT 0"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1212,6 +1222,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0046_fix_the7thdm_titles",
         "Move The7thDM's legacy titles from BalloNzoRelec (wrong mapping in 0043) to dddavide",
         _m_0046_fix_the7thdm_titles,
+    ),
+    (
+        "0047_ship_jump_columns",
+        "Add ships.jump_target_node_id / jump_ready_epoch_seconds / jump_cooldown_until for waypoint jumps",
+        _m_0047_ship_jump_columns,
     ),
 ]
 

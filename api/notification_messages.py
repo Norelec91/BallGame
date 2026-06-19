@@ -58,6 +58,20 @@ def travel_hazard_avoided(ship_name: str, hazard: str) -> str:
     return f'The sensors of "{ship_name}" detected {hazard} in time and steered clear.'
 
 
+# --- Waypoint jumps ---
+
+def jump_charging(ship_name: str, destination: str, seconds: int) -> str:
+    return f'Your ship "{ship_name}" is charging a jump to "{destination}" (~{seconds}s).'
+
+
+def jump_complete(ship_name: str, destination: str) -> str:
+    return f'Your ship "{ship_name}" jumped to "{destination}".'
+
+
+def jump_interrupted(ship_name: str) -> str:
+    return f'The jump of "{ship_name}" was interrupted.'
+
+
 
 def ship_detected_by_planet_sensors(planet_name: str, ship_name: str) -> str:
     return f'The sensors of "{planet_name}" detected "{ship_name}"!'

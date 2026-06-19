@@ -207,6 +207,11 @@ class Ship(Base):
     arrival_epoch_seconds           = Column(BigInteger, default=0)
     final_arrival_epoch_seconds     = Column(BigInteger, default=0)
     paused_epoch_seconds            = Column(BigInteger, default=0)
+    # Waypoint jump (UO-style recall): the ship sits docked while a jump charges, then teleports.
+    # jump_ready_epoch_seconds == 0 means no jump is charging; jump_cooldown_until gates the next jump.
+    jump_target_node_id      = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_jump_target", ondelete="SET NULL"), nullable=True)
+    jump_ready_epoch_seconds = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    jump_cooldown_until      = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     stance                = Column(String(32), nullable=False, server_default="defensive")
     owner                 = relationship("Player",    foreign_keys=[owner_id])
     current_node          = relationship("SpaceNode", foreign_keys=[current_node_id])
@@ -220,6 +225,7 @@ class Ship(Base):
     shields               = relationship("ItemCatalog", foreign_keys=[shields_id])
     sensors               = relationship("ItemCatalog", foreign_keys=[sensors_id])
     cloaking              = relationship("ItemCatalog", foreign_keys=[cloaking_id])
+    jump_target_node      = relationship("SpaceNode", foreign_keys=[jump_target_node_id])
 
 
 class ItemCatalog(Base):
@@ -378,3 +384,20 @@ class PlayerTitle(Base):
     title_id    = Column(BigInteger, ForeignKey("titles.id",  name="fk_player_titles_title",  ondelete="CASCADE"), nullable=False, index=True)
     obtained_at = Column(BigInteger, nullable=False)
     title       = relationship("Title", foreign_keys=[title_id])
+
+
+class Waypoint(Base):
+    """A player-saved jump destination (sci-fi take on Ultima Online runes). One row per (player, node);
+    a ship can Jump to any of its owner's waypoints. The 'Home' (player capital) and the game owner's
+    capital are surfaced as virtual defaults by the service and are NOT stored here."""
+    __tablename__ = "waypoints"
+    __table_args__ = (
+        UniqueConstraint("player_id", "node_id", name="uq_waypoints_player_node"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    player_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_waypoints_player", ondelete="CASCADE"), nullable=False, index=True)
+    node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_waypoints_node",   ondelete="CASCADE"), nullable=False, index=True)
+    name       = Column(String(64), nullable=False)
+    created_at = Column(BigInteger, nullable=False)
+    node       = relationship("SpaceNode", foreign_keys=[node_id])

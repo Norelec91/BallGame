@@ -18,6 +18,8 @@ from api.services.ship_action_service import (
     upgrade_ship,
     use_item,
 )
+from api.services.jump_service import begin_jump, cancel_jump, save_waypoint
+from api.schemas.waypoints import WaypointResponse, JumpResponse
 from game.economy import OVERVOLTABLE_SLOTS
 from api.services.planet_service import map_node_ids, visible_node_ids
 
@@ -148,6 +150,14 @@ class DestroyItemResponse(BaseModel):
     quantity_remaining: int
 
 
+class SaveWaypointRequest(BaseModel):
+    name: str = ""
+
+
+class JumpRequest(BaseModel):
+    node_id: int
+
+
 def _require_ship_owner(ship, current_player):
     if ship.owner_id != current_player.id and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your ship")
@@ -234,6 +244,27 @@ def do_recall(ship_id: int, db=Depends(get_db), current_player=Depends(get_curre
     _require_ship_owner(ship, current_player)
     result = recall_ship(db, ship)
     return asdict(result)
+
+
+@router.post("/{ship_id}/save-waypoint", response_model=WaypointResponse)
+def do_save_waypoint(ship_id: int, body: SaveWaypointRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    return asdict(save_waypoint(db, ship, body.name))
+
+
+@router.post("/{ship_id}/jump", response_model=JumpResponse)
+def do_jump(ship_id: int, body: JumpRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    return asdict(begin_jump(db, ship, body.node_id))
+
+
+@router.post("/{ship_id}/jump/cancel", response_model=JumpResponse)
+def do_cancel_jump(ship_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    ship = get_ship_or_404(ship_id, db)
+    _require_ship_owner(ship, current_player)
+    return asdict(cancel_jump(db, ship))
 
 
 @router.post("/{ship_id}/use-item", response_model=UseItemResponse)

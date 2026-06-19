@@ -260,6 +260,61 @@ function createGalaxyScene(deps) {
 
   const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; overlayScene.add(shipSelRing);
 
+  // Jump charge FX: a swirl of soft particles around a ship while it charges a waypoint jump. The ring
+  // converges and brightens as the charge nears completion, then vanishes when the ship teleports.
+  const JUMP_FX_COUNT = 48;
+  const _jumpFxPos = new Float32Array(JUMP_FX_COUNT * 3);
+  const _jumpFxSeed = Array.from({ length: JUMP_FX_COUNT }, (_, k) => ({
+    a: (k / JUMP_FX_COUNT) * Math.PI * 2 + Math.random() * 0.3,
+    rr: 0.45 + Math.random() * 0.55,
+    spin: 0.7 + Math.random() * 0.9,
+  }));
+  const jumpFxGeo = new THREE.BufferGeometry();
+  jumpFxGeo.setAttribute('position', new THREE.BufferAttribute(_jumpFxPos, 3));
+  const jumpFxMat = new THREE.PointsMaterial({
+    size: 9, map: dotTex, transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.AdditiveBlending, sizeAttenuation: false, opacity: 0.9, color: new THREE.Color('#00b4d8'),
+  });
+  const jumpFx = new THREE.Points(jumpFxGeo, jumpFxMat);
+  jumpFx.visible = false; jumpFx.frustumCulled = false; jumpFx.renderOrder = 22; overlayScene.add(jumpFx);
+
+  function _chargingShip(st, now) {
+    if (st.ship && (st.ship.jump_ready_epoch_seconds || 0) > now && st.ship.current_node_id != null)
+      return { m: st.ship, own: true };
+    for (const m of (st.visibleShips || [])) {
+      if ((m.jump_ready_epoch_seconds || 0) > now && m.current_node_id != null) return { m, own: false };
+    }
+    return null;
+  }
+
+  function updateJumpFx(st, now) {
+    const c = _chargingShip(st, now);
+    const node = c ? st.nodeCoords[c.m.current_node_id] : null;
+    if (!node) { jumpFx.visible = false; return; }
+    // Converge over the last ~45s of the charge (the default JUMP_CHARGE_SECS): full spread early, tight
+    // toward completion. Exact total isn't known to the scene, so this is a visual approximation.
+    const remain = (c.m.jump_ready_epoch_seconds || 0) - now;
+    const progress = clamp01(1 - remain / 45);
+    const ringWorld = (30 / camera.zoom) * (1 - 0.75 * progress);
+    const t = performance.now() / 1000;
+    for (let k = 0; k < JUMP_FX_COUNT; k++) {
+      const s = _jumpFxSeed[k];
+      const ang = s.a + t * s.spin * (1 + progress);   // swirl faster as it nears completion
+      const r = ringWorld * s.rr;
+      const j = k * 3;
+      _jumpFxPos[j] = node.x + Math.cos(ang) * r;
+      _jumpFxPos[j + 1] = node.y + Math.sin(ang) * r;
+      _jumpFxPos[j + 2] = 1.5;
+    }
+    jumpFxGeo.attributes.position.needsUpdate = true;
+    const hex = c.own ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
+                      : ((c.m.tier === 'intel' && c.m.owner_id != null) ? playerColor(c.m.owner_id) : '#7aaabb');
+    jumpFxMat.color.set(hex);
+    jumpFxMat.size = 7 + 6 * progress;          // grows/intensifies as it charges
+    jumpFxMat.opacity = 0.5 + 0.5 * progress;
+    jumpFx.visible = true;
+  }
+
   let shipHits = [], clusterHits = [];
   let _orbitPhase = 0, _orbitLastT = 0;   // integrated orbit angle + last sample time (zoom-aware orbit speed)
   let _labelsFading = false;       // P1: any label opacity still easing this frame → keep rendering full-rate
@@ -469,6 +524,7 @@ function createGalaxyScene(deps) {
       if (tgt.instanceColor) tgt.instanceColor.needsUpdate = true;
     }
     updateShipSelection(st);
+    updateJumpFx(st, now);
   }
 
   function updateShipSelection(st) {

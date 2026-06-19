@@ -122,6 +122,9 @@ def _ship_payload(db, ship) -> dict:
         "paused_epoch_seconds": ship.paused_epoch_seconds,
         "next_hop_node_id": ship.next_hop_node_id,
         "destination_node_id": ship.destination_node_id,
+        "jump_target_node_id": ship.jump_target_node_id,
+        "jump_ready_epoch_seconds": ship.jump_ready_epoch_seconds or 0,
+        "jump_cooldown_until": ship.jump_cooldown_until or 0,
     }
 
 
@@ -248,13 +251,17 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
 
 
 def update_ship_travel(db, ship: Ship, now: int | None = None) -> bool:
-    """Advance movement and complete arrival for one ship."""
+    """Advance movement, complete arrival, and complete a charged waypoint jump for one ship. This is the
+    read-refresh chokepoint (lock_for_action) too, so a jump finishes on read as well as on the tick."""
     ship = lock_ship(db, ship)
     if ship is None:
         return False
     now = int(time.time()) if now is None else now
     apply_ship_energy(db, ship, now)
-    return finalize_ship_arrival(db, ship, now)
+    arrived = finalize_ship_arrival(db, ship, now)
+    from api.services.jump_service import finalize_jump
+    jumped = finalize_jump(db, ship, now)
+    return arrived or jumped
 
 
 _TICK_BATCH_SIZE = 200
@@ -316,6 +323,27 @@ def _tick_mining(now: int):
             pass
 
     _run_batched(Planet, planet_ids, process, "planet mine")
+
+
+def _tick_jumps(now: int):
+    # Complete charged waypoint jumps. Only ships with a pending jump (jump_ready_epoch_seconds != 0)
+    # do any work; the request path also finalizes jumps on read (update_ship_travel).
+    with get_db() as db:
+        ship_ids = [
+            sid for (sid,) in db.query(Ship.id)
+            .filter(Ship.jump_ready_epoch_seconds != 0)
+            .all()
+        ]
+
+    def process(db, ship):
+        from api.services.jump_service import finalize_jump
+        if finalize_jump(db, ship, now) and ship.owner_id:
+            try:
+                publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
+            except Exception:
+                pass
+
+    _run_batched(Ship, ship_ids, process, "ship jump")
 
 
 def _tick_planets(now: int):
@@ -498,6 +526,10 @@ def run_tick():
             _tick_arrivals(now)
         except Exception:
             logger.exception("Error ticking ship arrivals")
+        try:
+            _tick_jumps(now)
+        except Exception:
+            logger.exception("Error ticking ship jumps")
         try:
             _tick_replenish_planets()
         except Exception:
