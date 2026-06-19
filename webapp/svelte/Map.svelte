@@ -128,20 +128,17 @@
     if (isPlanet) {
       const planet = item;
       const isOwner = planet.owner_id === S.player?.id;
-      if (isOwner) {
-        a.push({ cls: 'btn-ghost', icon: 'planet', label: 'Manage planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
-        addMove(nodeId);
-      } else {
-        a.push({ cls: 'btn-ghost', icon: 'planet', label: 'Planet detail', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
-        if (shipAtNode(S.ship, nodeId)) {
-          const occupied = !!planet.owner_id;
-          a.push({ cls: 'btn-primary', icon: occupied ? 'attack' : 'flag', label: occupied ? 'Conquer planet' : 'Claim planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
-        } else addMove(nodeId);
-      }
-      // Where you're orbiting (docked at this node): mark it as a jump waypoint.
+      a.push({ cls: 'btn-ghost', icon: 'planet', label: isOwner ? 'Manage planet' : 'Planet detail', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
+      // Where you're orbiting (docked at this node): mark it as a jump waypoint — above conquer/claim.
       if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship)) {
         a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(e.currentTarget) });
       }
+      if (isOwner) {
+        addMove(nodeId);
+      } else if (shipAtNode(S.ship, nodeId)) {
+        const occupied = !!planet.owner_id;
+        a.push({ cls: 'btn-primary', icon: occupied ? 'attack' : 'flag', label: occupied ? 'Conquer planet' : 'Claim planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
+      } else addMove(nodeId);
     } else addMove(nodeId);
     return a;
   }
