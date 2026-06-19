@@ -37,7 +37,7 @@ class ShipBase(BaseModel):
     generator_id: Optional[int] = None
     battery_id: Optional[int] = None
     engine_id: Optional[int] = None
-    energy: int = 0
+    energy: Optional[int] = 0   # None on the redacted recon view of a foreign ship (charge hidden)
     last_energy_check: int = 0
     terraform_id: Optional[int] = None
     weapon_id: Optional[int] = None

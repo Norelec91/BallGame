@@ -122,6 +122,9 @@
   document.addEventListener('focusin', function (event) {
     if (!isKeyboardField(event.target)) return;
     setKeyboardMode(true);
+    // Chats use interactive-widget=resizes-content (the keyboard shrinks the layout, input stays at the
+    // bottom) and auto-scroll their history — centering the input there just yanks the view upward.
+    if (event.target.closest('.chat-screen')) return;
     centerFocusedField(event.target);
   });
 
