@@ -66,6 +66,24 @@
   let dmText = '';
   let dmHistoryEl;
   let etaText = '';
+  // TEMP DIAGNOSTIC: report what element actually sits on top of the ETA badge centre, so we can see on
+  // the phone (no dev tools) what is intercepting the tap. Remove once diagnosed.
+  let _etaDiagDone = false;
+  function diagEta() {
+    const btn = document.getElementById('map-eta-overlay');
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
+    const el = document.elementFromPoint(cx, cy);
+    const desc = (n) => {
+      if (!n) return 'null';
+      const cls = typeof n.className === 'string' ? n.className : (n.className && n.className.baseVal) || '';
+      return n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (cls ? '.' + cls.trim().split(/\s+/).join('.') : '');
+    };
+    const onEta = !!(el && (el.id === 'map-eta-overlay' || el.closest('#map-eta-overlay')));
+    showTopAlert('info', `ETA ${cx},${cy} → ${desc(el)} ${onEta ? 'OK' : 'COVERED by ↑'}`);
+  }
+  $: if (etaText && !_etaDiagDone) { _etaDiagDone = true; tick().then(() => setTimeout(diagEta, 400)); }
   let recenter = { hidden: true, bottom: 12 };
   let chatBtn = { hidden: true, bottom: 12 };   // floating "Chat" button (shown at a sanctuary)
   let chat = null;                              // planet chat: { name, messages, loading, error }
