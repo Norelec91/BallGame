@@ -67,7 +67,17 @@
   let dmText = '';
   let dmHistoryEl;
   let etaText = '';
+  let etaBtn;                          // the ETA button (portaled to <body>; positioned to align with #map-screen)
   let recenter = { hidden: true, bottom: 12 };
+  // The ETA badge is portaled out of #map-screen (to escape its z-index:1 stacking context, else taps don't
+  // reach it on phones), so it can't inherit #map-screen's top via CSS. Mirror the sensors button by setting
+  // its top to the live #map-screen top; the env(safe-area)+12 offset stays in CSS, exactly like .map-tools.
+  function positionEta() {
+    if (!etaBtn) return;
+    const ms = document.getElementById('map-screen');
+    if (ms) etaBtn.style.setProperty('--eta-map-top', ms.getBoundingClientRect().top + 'px');
+  }
+  $: if (etaText && etaBtn) positionEta();
   let chatBtn = { hidden: true, bottom: 12 };   // floating "Chat" button (shown at a sanctuary)
   let chat = null;                              // planet chat: { name, messages, loading, error }
   let chatText = '';
@@ -288,6 +298,8 @@
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); });
+    positionEta();
+    window.addEventListener('resize', positionEta, { passive: true });
     offHandlers = [
       onSSEEvent('planet', (data) => {
         if (data.node_id === undefined) return;
@@ -309,6 +321,7 @@
     // Unplug the HUD; the engine + scene persist (no destroy here — that's the point of the engine).
     mapAlive = false;
     offFrame?.();
+    window.removeEventListener('resize', positionEta);
     setDiveHandler(null);
     if (reloadTimer) clearTimeout(reloadTimer);
     offHandlers.forEach((o) => o && o());
@@ -323,7 +336,7 @@
   <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
-    <button use:portal id="map-eta-overlay" class="map-eta-overlay" type="button" hidden={!etaText || !!dm || !!chat}
+    <button use:portal bind:this={etaBtn} id="map-eta-overlay" class="map-eta-overlay" type="button" hidden={!etaText || !!dm || !!chat}
       title="Center on destination" aria-label="Center map on destination"
       on:click={centerOnDestination}>
       <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
