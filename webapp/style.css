@@ -3623,9 +3623,11 @@ width:12px;height:12px;color:var(--text-accent);
 .map-eta-value{
 color:var(--text-bright);font-size:11px;font-weight:800;letter-spacing:.06em;line-height:1;white-space:nowrap;text-transform:uppercase;text-shadow:0 0 10px rgba(68,208,191,.20);
 }
-@container app (max-width:640px){
+/* The ETA badge is portaled to <body> (outside #app), so a @container app query no longer reaches it —
+   use a @media query and keep --eta-map-top so it stays aligned with the sensors button (top: map + 8). */
+@media(max-width:640px){
 .map-eta-overlay{
-top:calc(env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-vw) - 142px);
+top:calc(var(--eta-map-top, var(--header-height)) + env(safe-area-inset-top, 0px) + 8px);left:8px;max-width:calc(var(--app-vw) - 142px);
 }
 }
 
