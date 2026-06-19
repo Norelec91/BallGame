@@ -97,7 +97,10 @@ async function _rawApi(method, path, body) {
     S.token = renewedToken;
     _persistToken(renewedToken);
   }
-  return res.json();
+  // No-content responses (e.g. 204 from DELETE endpoints) have an empty body — don't JSON.parse it.
+  if (res.status === 204 || res.status === 205) return null;
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 function api(method, path, body) {

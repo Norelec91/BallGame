@@ -35,14 +35,13 @@ def count_waypoints(db, player_id: int) -> int:
     return db.query(Waypoint).filter(Waypoint.player_id == player_id).count()
 
 
-def save_waypoint(db, player_id: int, node_id: int, name: str) -> Waypoint:
-    """Create (or rename, if it already exists) the player's waypoint for this node. Dedup is by the
-    (player_id, node_id) unique constraint; capacity is enforced by the caller (service)."""
+def save_waypoint(db, player_id: int, node_id: int) -> Waypoint:
+    """Create the player's waypoint for this node (no-op returning the existing one if already saved —
+    dedup by the (player_id, node_id) unique constraint). Capacity is enforced by the caller (service)."""
     existing = get_waypoint_by_node(db, player_id, node_id)
     if existing is not None:
-        existing.name = name
         return existing
-    wp = Waypoint(player_id=player_id, node_id=node_id, name=name, created_at=int(time.time()))
+    wp = Waypoint(player_id=player_id, node_id=node_id, created_at=int(time.time()))
     db.add(wp)
     db.flush()   # assign wp.id within this transaction
     return wp

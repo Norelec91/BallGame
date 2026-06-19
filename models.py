@@ -388,8 +388,9 @@ class PlayerTitle(Base):
 
 class Waypoint(Base):
     """A player-saved jump destination (sci-fi take on Ultima Online runes). One row per (player, node);
-    a ship can Jump to any of its owner's waypoints. The 'Home' (player capital) and the game owner's
-    capital are surfaced as virtual defaults by the service and are NOT stored here."""
+    a ship can Jump to any of its owner's waypoints. Waypoints are shown by their node's planet name —
+    there is no custom name. The 'Home' (player capital) and the game owner's capital are surfaced as
+    virtual defaults by the service and are NOT stored here."""
     __tablename__ = "waypoints"
     __table_args__ = (
         UniqueConstraint("player_id", "node_id", name="uq_waypoints_player_node"),
@@ -398,6 +399,5 @@ class Waypoint(Base):
     id         = Column(BigInteger, primary_key=True, autoincrement=True)
     player_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_waypoints_player", ondelete="CASCADE"), nullable=False, index=True)
     node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_waypoints_node",   ondelete="CASCADE"), nullable=False, index=True)
-    name       = Column(String(64), nullable=False)
     created_at = Column(BigInteger, nullable=False)
     node       = relationship("SpaceNode", foreign_keys=[node_id])

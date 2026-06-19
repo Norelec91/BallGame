@@ -995,6 +995,12 @@ def _m_0047_ship_jump_columns(db) -> None:
     db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS jump_cooldown_until BIGINT NOT NULL DEFAULT 0"))
 
 
+def _m_0048_drop_waypoint_name(db) -> None:
+    """Remove waypoints.name: waypoints are now shown by their node's planet name, with no custom name.
+    Idempotent via DROP COLUMN IF EXISTS; a no-op on a fresh database whose models.py never defined it."""
+    db.execute(text("ALTER TABLE waypoints DROP COLUMN IF EXISTS name"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1227,6 +1233,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0047_ship_jump_columns",
         "Add ships.jump_target_node_id / jump_ready_epoch_seconds / jump_cooldown_until for waypoint jumps",
         _m_0047_ship_jump_columns,
+    ),
+    (
+        "0048_drop_waypoint_name",
+        "Drop waypoints.name (waypoints are shown by their node's planet name)",
+        _m_0048_drop_waypoint_name,
     ),
 ]
 

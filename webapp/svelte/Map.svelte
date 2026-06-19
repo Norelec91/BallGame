@@ -91,11 +91,11 @@
     ? (((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
     : null;
 
-  async function markWaypoint(planet, btn) {
+  async function markWaypoint(btn) {
     if (!S.ship?.id) return;
     await withBtn(btn, async () => {
       try {
-        await api('POST', `/ships/${S.ship.id}/save-waypoint`, { name: planet?.name || '' });
+        await api('POST', `/ships/${S.ship.id}/save-waypoint`);
         showTopAlert('info', 'Waypoint saved.');
       } catch (e) { showTopAlert('err', errorMessage(e)); }
     });
@@ -140,7 +140,7 @@
       }
       // Where you're orbiting (docked at this node): mark it as a jump waypoint.
       if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship)) {
-        a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(planet, e.currentTarget) });
+        a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(e.currentTarget) });
       }
     } else addMove(nodeId);
     return a;

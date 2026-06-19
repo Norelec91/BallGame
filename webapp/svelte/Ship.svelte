@@ -109,7 +109,6 @@
   let wpItems = [];
   let wpLoading = false;
   let wpError = '';
-  let wpName = '';
   let wpBusy = false;
   let nowSec = Math.floor(Date.now() / 1000);
   $: jumpReady = Number(s?.jump_ready_epoch_seconds || 0);
@@ -119,19 +118,13 @@
   const fmtCountdown = (secs) => { const m = Math.floor(secs / 60), r = secs % 60; return m > 0 ? `${m}m ${r}s` : `${r}s`; };
 
   async function openWaypoints() {
-    wpModalOpen = true; wpError = ''; wpLoading = true; wpName = '';
+    wpModalOpen = true; wpError = ''; wpLoading = true;
     try { wpItems = await api('GET', '/waypoints'); }
     catch (e) { wpError = errorMessage(e, 'Unable to load waypoints'); }
     finally { wpLoading = false; }
   }
   function closeWaypoints() { wpModalOpen = false; }
   async function reloadWaypoints() { try { wpItems = await api('GET', '/waypoints'); } catch { /* keep list */ } }
-  async function saveWaypoint() {
-    if (wpBusy || !S.ship?.id) return; wpBusy = true;
-    try { await api('POST', `/ships/${S.ship.id}/save-waypoint`, { name: wpName.trim() }); wpName = ''; await reloadWaypoints(); }
-    catch (e) { showTopAlert('err', errorMessage(e)); }
-    finally { wpBusy = false; }
-  }
   async function jumpTo(nodeId) {
     if (wpBusy || !S.ship?.id) return; wpBusy = true;
     try {
@@ -589,8 +582,7 @@
               {#each wpItems as w (w.id)}
                 <div class="item-row">
                   <div class="inventory-item-main">
-                    <span class="item-name"><span>{w.name}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.name === 'Home' ? 'HOME' : 'HUB'}</span>{/if}</span>
-                    <span class="item-qty">{w.node_name}</span>
+                    <span class="item-name"><span>{w.node_name || 'Unknown'}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.id === 0 ? 'HOME' : 'HUB'}</span>{/if}</span>
                     <button class="btn btn-primary btn-sm" disabled={jumpCharging || wpBusy || jumpCooldownLeft > 0 || traveling} on:click={() => jumpTo(w.node_id)}><Icon name="ship" /> Jump</button>
                     {#if !w.is_default}<button class="btn btn-danger btn-sm btn-icon" aria-label="Delete waypoint" on:click={() => deleteWaypoint(w.id)}><Icon name="trash" /></button>{/if}
                   </div>
@@ -598,12 +590,6 @@
               {/each}
             </div>
           {/if}
-        </div>
-        <div class="rts-modal-compose">
-          <div class="waypoint-save-row">
-            <input type="text" maxlength="64" placeholder="Name this location…" bind:value={wpName}>
-            <button class="btn btn-primary btn-sm" disabled={wpBusy || traveling || jumpCharging} on:click={saveWaypoint}><Icon name="pin" /> Save here</button>
-          </div>
         </div>
       </div>
     </div>

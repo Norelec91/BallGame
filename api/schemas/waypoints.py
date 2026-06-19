@@ -6,9 +6,8 @@ from api.schemas.base import OrmBaseModel
 
 
 class WaypointResponse(OrmBaseModel):
-    id: int                # 0/-1 for the virtual defaults; a real row id otherwise
+    id: int                # 0 = player capital ('Home'), -1 = owner capital ('Hub'); a real row id otherwise
     node_id: int
-    name: str
     created_at: int
     is_default: bool
     node_name: str = ""

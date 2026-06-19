@@ -150,10 +150,6 @@ class DestroyItemResponse(BaseModel):
     quantity_remaining: int
 
 
-class SaveWaypointRequest(BaseModel):
-    name: str = ""
-
-
 class JumpRequest(BaseModel):
     node_id: int
 
@@ -247,10 +243,10 @@ def do_recall(ship_id: int, db=Depends(get_db), current_player=Depends(get_curre
 
 
 @router.post("/{ship_id}/save-waypoint", response_model=WaypointResponse)
-def do_save_waypoint(ship_id: int, body: SaveWaypointRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+def do_save_waypoint(ship_id: int, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     ship = get_ship_or_404(ship_id, db)
     _require_ship_owner(ship, current_player)
-    return asdict(save_waypoint(db, ship, body.name))
+    return asdict(save_waypoint(db, ship))
 
 
 @router.post("/{ship_id}/jump", response_model=JumpResponse)

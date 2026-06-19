@@ -29,7 +29,6 @@ import repositories.waypoints as wp_repo
 class WaypointDTO:
     id: int
     node_id: int
-    name: str
     created_at: int
     is_default: bool
     node_name: str = ""
@@ -80,31 +79,30 @@ def _clear_jump(ship: Ship) -> None:
 
 # ── waypoints ───────────────────────────────────────────────────────────────────────────────────────
 def list_waypoints(db, player_id: int) -> list[WaypointDTO]:
-    """The player's waypoints: the virtual defaults first ('Home' + owner capital, deduped), then saved
-    ones (excluding any that coincide with a default)."""
+    """The player's waypoints: the virtual defaults first (player capital + owner capital, deduped), then
+    saved ones (excluding any that coincide with a default). Each is shown by its node's planet name."""
     out: list[WaypointDTO] = []
     seen: set[int] = set()
 
     home = wp_repo.capital_node_id(db, player_id)
     if home is not None:
-        out.append(WaypointDTO(0, home, "Home", 0, True, _node_name(db, home)))
+        out.append(WaypointDTO(0, home, 0, True, _node_name(db, home)))
         seen.add(home)
 
     owner_cap = wp_repo.owner_capital_node_id(db)
     if owner_cap is not None and owner_cap not in seen:
-        name = _node_name(db, owner_cap) or "Capital"
-        out.append(WaypointDTO(-1, owner_cap, name, 0, True, _node_name(db, owner_cap)))
+        out.append(WaypointDTO(-1, owner_cap, 0, True, _node_name(db, owner_cap)))
         seen.add(owner_cap)
 
     for wp in wp_repo.list_waypoints(db, player_id):
         if wp.node_id in seen:
             continue
-        out.append(WaypointDTO(wp.id, wp.node_id, wp.name, wp.created_at, False, _node_name(db, wp.node_id)))
+        out.append(WaypointDTO(wp.id, wp.node_id, wp.created_at, False, _node_name(db, wp.node_id)))
         seen.add(wp.node_id)
     return out
 
 
-def save_waypoint(db, ship: Ship, name: str) -> WaypointDTO:
+def save_waypoint(db, ship: Ship) -> WaypointDTO:
     """Save the ship's current node as a waypoint for its owner. No-op (returns the default entry) when
     the current node is already a default capital."""
     ship = lock_for_action(db, ship)
@@ -115,17 +113,15 @@ def save_waypoint(db, ship: Ship, name: str) -> WaypointDTO:
     node_id = ship.current_node_id
     if node_id is None:
         raise HTTPException(status_code=400, detail="Ship has no current position")
-    label = (name or "").strip() or _node_name(db, node_id) or f"Waypoint {node_id}"
-    label = label[:64]
 
     if node_id in _default_node_ids(db, ship.owner_id):
-        return WaypointDTO(0, node_id, "Home", 0, True, _node_name(db, node_id))
+        return WaypointDTO(0, node_id, 0, True, _node_name(db, node_id))
 
     existing = wp_repo.get_waypoint_by_node(db, ship.owner_id, node_id)
     if existing is None and wp_repo.count_waypoints(db, ship.owner_id) >= WAYPOINTS_CAPACITY:
         raise HTTPException(status_code=400, detail=f"Waypoints full (max {WAYPOINTS_CAPACITY})")
-    wp = wp_repo.save_waypoint(db, ship.owner_id, node_id, label)
-    return WaypointDTO(wp.id, node_id, wp.name, wp.created_at, False, _node_name(db, node_id))
+    wp = wp_repo.save_waypoint(db, ship.owner_id, node_id)
+    return WaypointDTO(wp.id, node_id, wp.created_at, False, _node_name(db, node_id))
 
 
 def delete_waypoint(db, player_id: int, waypoint_id: int) -> None:
