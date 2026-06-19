@@ -285,10 +285,11 @@ function createGalaxyScene(deps) {
   function updateJumpFx(now) {
     const a = _jumpFxAnchor;
     if (!a) { jumpFx.visible = false; return; }
-    // Converge over the last ~45s of the charge (the default JUMP_CHARGE_SECS): full spread early, tight
-    // toward completion. Exact total isn't known to the scene, so this is a visual approximation.
+    // Converge over the charge: full spread at the start, tight toward completion. The charge duration
+    // comes from the server config (deps.jumpChargeSecs) so the FX stays in sync if JUMP_CHARGE_SECS changes.
+    const chargeSecs = (deps.jumpChargeSecs ? deps.jumpChargeSecs() : 60) || 60;
     const remain = a.ready - now;
-    const progress = clamp01(1 - remain / 45);
+    const progress = clamp01(1 - remain / chargeSecs);
     const ringWorld = (30 / camera.zoom) * (1 - 0.75 * progress);
     const t = performance.now() / 1000;
     for (let k = 0; k < JUMP_FX_COUNT; k++) {

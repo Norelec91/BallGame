@@ -18,7 +18,7 @@
 
 import {
   S, api, playerColor, serverNowEpoch,
-  travelAnimComplete, refreshShipHop, loadShip,
+  travelAnimComplete, refreshShipHop, loadShip, GAME,
 } from './app-core.js';
 import {
   _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, moveShipTo,
@@ -223,6 +223,7 @@ export function ensureEngine() {
       ownColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       routeColor: () => (S.player ? playerColor(S.player.id) : cssVar('--accent')),
       clusterMin: MAP_SHIP_CLUSTER_MIN, palette: { accent: cssVar('--accent') },
+      jumpChargeSecs: () => Number(GAME.JUMP_CHARGE_SECS) || 60,
       onPick: handlePick, onRightPick: handleRightPick, onDive: handleDive, onDoubleTap: handleDoubleTap,
     });
     scene.redraw();

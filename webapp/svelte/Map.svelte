@@ -486,7 +486,7 @@
 
   {#if dm}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div id="dm-modal" class="rts-modal message-modal open" on:click={(e) => { if (e.target === e.currentTarget) closeDm(); }}>
+    <div class="chat-screen open" on:click={(e) => { if (e.target === e.currentTarget) closeDm(); }}>
       <div id="dm-box" class="rts-modal-box">
         <div class="rts-modal-header">
           <div id="dm-title" class="rts-modal-title"><span class="rts-modal-title-text">MESSAGE: <span id="dm-recipient-name">{dm.name}</span></span></div>
@@ -517,7 +517,7 @@
 
   {#if chat}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div class="rts-modal message-modal open" on:click={(e) => { if (e.target === e.currentTarget) closePlanetChat(); }}>
+    <div class="chat-screen open" on:click={(e) => { if (e.target === e.currentTarget) closePlanetChat(); }}>
       <div class="rts-modal-box" role="dialog" aria-modal="true">
         <div class="rts-modal-header">
           <div class="rts-modal-title"><span class="rts-modal-title-text">PLANET: <span>{chat.name}</span></span></div>
