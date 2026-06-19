@@ -18,6 +18,10 @@
   const f = fmtNumber;
   const isLoad = source === 'planet';
 
+  // Module (equipment) rows show a slot icon before the name. Mirrors Ship.svelte's moduleIcon.
+  const MODULE_SLOT_ICON = { generator: 'generator', battery: 'battery', terraform: 'atmo', weapon: 'weapon', shields: 'shield', engine: 'engine', sensors: 'sensor', cloaking: 'cloak' };
+  const equipIcon = (item) => (item.type === 'module' ? (MODULE_SLOT_ICON[item.ship_slot] || 'gear') : '');
+
   // ── pure derivations (mirrors app-core's inventory* helpers) ──
   const sumQty = (list, itemId = null) => (list || [])
     .filter(i => itemId == null || Number(i.item_id) === Number(itemId))
@@ -177,7 +181,7 @@
         on:click={(e) => { if (m.hasActions && !e.target.closest('button,input,a')) toggleRow(item, m); }}
         on:keydown={(e) => { if (m.hasActions && (e.key === 'Enter' || e.key === ' ') && !e.target.closest('button,input,a')) { e.preventDefault(); toggleRow(item, m); } }}>
         <div class="inventory-item-main">
-          <span class="item-name {m.ballColor ? 'item-name-ball' : ''}"><span>{disp.label}</span>{#if disp.ballColor}<BallSwatch color={disp.ballColor} cls="inventory-ball" />{/if}</span>
+          <span class="item-name {m.ballColor ? 'item-name-ball' : ''}">{#if equipIcon(item)}<Icon name={equipIcon(item)} />{/if}{#if disp.ballColor}<BallSwatch color={disp.ballColor} cls="inventory-ball" />{/if}<span>{disp.label}</span></span>
           {#if item.ship_slot === 'battery'}
             <span class="item-charge chip" title="Stored charge"><Icon name="battery" /> {f(Math.round(item.stored_energy || 0))}</span>
           {/if}

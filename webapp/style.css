@@ -1749,7 +1749,9 @@ display:flex;align-items:center;gap:8px;width:100%;
 }
 /* The name flexes/shrinks; everything else (battery chip, qty, expand arrow) stays on the one line.
    A grid with a fixed column count pushed the arrow to a new row when the optional battery chip appeared. */
-.inventory-item-main>.item-name{flex:1 1 auto;min-width:0;}
+.inventory-item-main>.item-name{flex:1 1 auto;min-width:0;display:inline-flex;align-items:center;gap:5px;}
+.inventory-item-main>.item-name>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.inventory-item-main>.item-name .rts-icon{width:14px;height:14px;flex:0 0 14px;color:var(--text-accent);}
 .inventory-item-main>.item-charge,.inventory-item-main>.item-qty,.inventory-item-main>.inventory-item-expand-indicator{flex:0 0 auto;}
 .inventory-item-expand-indicator{
 color:var(--text-muted);font-size:11px;line-height:1;transition:transform .14s ease,color .14s ease;
