@@ -297,6 +297,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
         return True
 
     # Occupied world (a player's, or — when attack_npcs — a rival NPC's): fight the garrison.
+    prev_owner_id = planet.owner_id
     owner = db.get(Player, planet.owner_id)
     losing_npc = npc_player_of_owner(db, planet.owner_id)  # the rival NPC losing this world, if any
     garrison_stats, garrison_hp = _garrison_stats(planet)
@@ -305,6 +306,16 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
         if owner is not None and owner.id >= 0:  # only a real player reads notifications
             add_notification(db, owner.id, planet_conquest_repelled_notice(planet_label, npc.username))
         return False
+    # Align with player-vs-NPC: a defeated NPC defender dies. The garrison fight is vs a formula, not the
+    # rival's actual ship, so its defender (and any of its ships parked here) would otherwise linger
+    # orphaned beside the new garrison — destroy them. Player worlds have no NPC ship here (losing_npc None).
+    if losing_npc is not None:
+        for leftover in db.query(Ship).filter(
+            Ship.owner_id == prev_owner_id,
+            Ship.current_node_id == planet.node_id,
+            Ship.id != ship.id,
+        ).all():
+            db.delete(leftover)
     planet.owner_id = npc.id
     planet.is_capital = False
     planet.last_mine_check = now
