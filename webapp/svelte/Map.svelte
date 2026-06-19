@@ -322,14 +322,12 @@
   <!-- Map HUD: the galaxy itself renders on the persistent engine's world layer behind this. #map-screen
        is a pointer-events:none overlay; its HUD children re-enable pointer-events (style.css). -->
   <div id="map-screen">
-    {#if etaText}
-      <button id="map-eta-overlay" class="map-eta-overlay" type="button"
-        title="Center on destination" aria-label="Center map on destination"
-        on:click={centerOnDestination}>
-        <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
-        <div class="map-eta-value">{etaText}</div>
-      </button>
-    {/if}
+    <button id="map-eta-overlay" class="map-eta-overlay" type="button" hidden={!etaText}
+      title="Center on destination" aria-label="Center map on destination"
+      on:click={centerOnDestination}>
+      <div class="map-eta-kicker"><Icon name="ship" /> ETA</div>
+      <div class="map-eta-value">{etaText}</div>
+    </button>
 
     <div class="map-tools">
       <button id="map-sensor-toggle" class="map-sensor-toggle" type="button" aria-expanded={sensorOpen} on:click={toggleSensors}>
