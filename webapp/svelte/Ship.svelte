@@ -431,7 +431,7 @@
         <div class="bio-health-count" id="vitals-hull-count">{f(s.hp)} / {f(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:{vit.hpPct}%"></span></div>
         {#if !readOnly && repairCost > 0}
-          <button class="btn btn-ghost btn-sm repair-action-btn" style="margin-top:6px" on:click={doRepair}><Icon name="repair" /> <CostLabel n={repairCost} have={shipBalls} /></button>
+          <button class="btn btn-ghost btn-sm btn-full repair-action-btn" style="margin-top:6px" on:click={doRepair}><Icon name="repair" /> <CostLabel n={repairCost} have={shipBalls} /></button>
         {/if}
       </div>
       {#if !readOnly}

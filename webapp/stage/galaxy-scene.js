@@ -278,22 +278,16 @@ function createGalaxyScene(deps) {
   const jumpFx = new THREE.Points(jumpFxGeo, jumpFxMat);
   jumpFx.visible = false; jumpFx.frustumCulled = false; jumpFx.renderOrder = 22; overlayScene.add(jumpFx);
 
-  function _chargingShip(st, now) {
-    if (st.ship && (st.ship.jump_ready_epoch_seconds || 0) > now && st.ship.current_node_id != null)
-      return { m: st.ship, own: true };
-    for (const m of (st.visibleShips || [])) {
-      if ((m.jump_ready_epoch_seconds || 0) > now && m.current_node_id != null) return { m, own: false };
-    }
-    return null;
-  }
+  // The charging ship's drawn marker (NOT the node centre — a docked ship orbits its node, so the FX must
+  // follow the marker, otherwise the swirl sits on the planet). Captured during the ship pass below.
+  let _jumpFxAnchor = null;   // { x, y, hex, ready } | null
 
-  function updateJumpFx(st, now) {
-    const c = _chargingShip(st, now);
-    const node = c ? st.nodeCoords[c.m.current_node_id] : null;
-    if (!node) { jumpFx.visible = false; return; }
+  function updateJumpFx(now) {
+    const a = _jumpFxAnchor;
+    if (!a) { jumpFx.visible = false; return; }
     // Converge over the last ~45s of the charge (the default JUMP_CHARGE_SECS): full spread early, tight
     // toward completion. Exact total isn't known to the scene, so this is a visual approximation.
-    const remain = (c.m.jump_ready_epoch_seconds || 0) - now;
+    const remain = a.ready - now;
     const progress = clamp01(1 - remain / 45);
     const ringWorld = (30 / camera.zoom) * (1 - 0.75 * progress);
     const t = performance.now() / 1000;
@@ -302,14 +296,12 @@ function createGalaxyScene(deps) {
       const ang = s.a + t * s.spin * (1 + progress);   // swirl faster as it nears completion
       const r = ringWorld * s.rr;
       const j = k * 3;
-      _jumpFxPos[j] = node.x + Math.cos(ang) * r;
-      _jumpFxPos[j + 1] = node.y + Math.sin(ang) * r;
+      _jumpFxPos[j] = a.x + Math.cos(ang) * r;
+      _jumpFxPos[j + 1] = a.y + Math.sin(ang) * r;
       _jumpFxPos[j + 2] = 1.5;
     }
     jumpFxGeo.attributes.position.needsUpdate = true;
-    const hex = c.own ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
-                      : ((c.m.tier === 'intel' && c.m.owner_id != null) ? playerColor(c.m.owner_id) : '#7aaabb');
-    jumpFxMat.color.set(hex);
+    jumpFxMat.color.set(a.hex);
     jumpFxMat.size = 7 + 6 * progress;          // grows/intensifies as it charges
     jumpFxMat.opacity = 0.5 + 0.5 * progress;
     jumpFx.visible = true;
@@ -430,6 +422,7 @@ function createGalaxyScene(deps) {
     _orbitPhase += (ORBIT_LINEAR_PXPS / radiusPx) * _dtOrb;
     const phase = _orbitPhase;                       // shared orbit angle (rad)
     shipHits = []; clusterHits = [];
+    _jumpFxAnchor = null;   // re-captured below if a drawn ship is charging a jump
     shipNodeIds.clear();
     if (st.ship && st.ship.current_node_id != null) shipNodeIds.add(st.ship.current_node_id);
     let i = 0;
@@ -482,6 +475,7 @@ function createGalaxyScene(deps) {
           const wx = cur.x + Math.cos(ang) * radius, wy = cur.y + Math.sin(ang) * radius;
           setShip(i++, wx, wy, ang + Math.PI / 2, 5, hex);
           pushHit(wx, wy, 'visible', m, 5);
+          if ((m.jump_ready_epoch_seconds || 0) > now) _jumpFxAnchor = { x: wx, y: wy, hex, ready: m.jump_ready_epoch_seconds };
         }
       }
     }
@@ -512,6 +506,7 @@ function createGalaxyScene(deps) {
       const wx = node.x + Math.cos(ang) * radius, wy = node.y + Math.sin(ang) * radius;
       setShip(i++, wx, wy, ang + Math.PI / 2, 5, ownHex);
       pushHit(wx, wy, 'own', ship, 5);
+      if ((ship.jump_ready_epoch_seconds || 0) > now) _jumpFxAnchor = { x: wx, y: wy, hex: ownHex, ready: ship.jump_ready_epoch_seconds };
       routeLine.visible = false;
     } else {
       routeLine.visible = false;
@@ -524,7 +519,7 @@ function createGalaxyScene(deps) {
       if (tgt.instanceColor) tgt.instanceColor.needsUpdate = true;
     }
     updateShipSelection(st);
-    updateJumpFx(st, now);
+    updateJumpFx(now);
   }
 
   function updateShipSelection(st) {
