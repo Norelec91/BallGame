@@ -419,7 +419,7 @@
     {#if readOnly}
       <Row label="Status">{traveling ? 'In transit' : 'Docked'}</Row>
     {:else if traveling}
-      <Row label="Destination">{destLabel}</Row><Row label="ETA">{(energyNow, eta(shipEtaSecs(s)))}</Row>
+      <Row label="Destination">{destLabel}</Row><Row label="ETA">{(nowSec, eta(shipEtaSecs(s)))}</Row>
     {/if}
 
     <!-- vitals -->

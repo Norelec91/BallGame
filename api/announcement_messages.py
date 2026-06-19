@@ -8,6 +8,7 @@ These announcement strings are intentionally written in Italian — the project'
 only non-English user-facing text (see CLAUDE.md). Keep code, comments, and every
 other string in English.
 """
+from game.npc_players import THECONQUISTER
 
 
 def player_joined(username: str) -> str:
@@ -15,7 +16,9 @@ def player_joined(username: str) -> str:
 
 
 def planet_conquered(attacker: str, planet_name: str, defender: str) -> str:
-    return f'⚔️ {attacker} ha conquistato "{planet_name}" a {defender}!'
+    # Pun on the NPC's name: IL CONQUISTATORE *conquistera*, everyone else *conquista*.
+    verb = "conquisterato" if attacker == THECONQUISTER.announce_name else "conquistato"
+    return f'⚔️ {attacker} ha {verb} "{planet_name}" a {defender}!'
 
 
 def doronzo_planet_conquered(attacker: str, planet_name: str) -> str:
