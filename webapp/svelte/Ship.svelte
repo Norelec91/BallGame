@@ -14,7 +14,7 @@
     fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
-  import { sStore, touch, mutateSilently } from './store.js';
+  import { sStore, mutateSilently } from './store.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -297,8 +297,7 @@
     if (!name || name === s.name) { renaming = false; return; }
     try {
       await api('PUT', `/ships/${s.id}`, { name });
-      S.ship.name = name;
-      touch('ship');   // nested name change → notify $ship so this view (and the Topbar) re-render
+      S.ship.name = name;   // deep-reactive S notifies $ship on this nested write → view + Topbar update
       renaming = false;
     } catch (e) { showTopAlert('err', errorMessage(e)); renaming = false; }
   }

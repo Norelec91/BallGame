@@ -1,7 +1,7 @@
 // Svelte stores over the shared app state. State now lives in native Svelte `writable`s inside
 // app-state.js; `sStore(key)` hands the actual writable to a component as `$key`. `S` is the imperative
-// facade the engine still reads/writes (loadShip, SSE, navigate, …). Nested mutations (S.ship.energy = x)
-// aren't top-level assignments, so they don't notify — call `touch('ship')` after one.
+// facade the engine still reads/writes (loadShip, SSE, navigate, …). Nested writes notify automatically
+// for the deep-reactive object keys (app-state); for arrays call `touch(key)` after a nested change.
 import { S, RT, storeOf, touch, mutateSilently } from '../lib/app-state.js';
 
 export { S, RT, touch, mutateSilently };

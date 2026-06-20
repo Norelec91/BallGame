@@ -8,8 +8,10 @@
  * reading/writing `S.foo` directly — that 1456-line engine can't become components, so the facade stays.
  *
  * Reads hit a plain `_data` mirror (O(1) — the map loop reads `S` every frame); writes update the mirror
- * AND `store.set(value)`. Same caveat as before: nested mutations (`S.ship.energy = x`) don't notify;
- * only a top-level assignment (`S.ship = obj`) does — use `touch(key)` (store.js) after a nested change.
+ * AND `store.set(value)`. Top-level assignment (`S.ship = obj`) always notifies. NESTED writes
+ * (`S.ship.energy = x`) notify automatically for the deep-reactive object keys (see DEEP_REACTIVE_KEYS
+ * below); for the other keys — arrays like `planets` — call `touch(key)` after a nested change, or
+ * `mutateSilently(key, fn)` to update the mirror without notifying.
  *
  * `RT` holds non-reactive runtime handles (streams, timers, abort, animation) and stays a plain object.
  */
@@ -99,9 +101,10 @@ const RT = {
   travelAnim: null,
 };
 
-// Re-emit a key's store after an in-place NESTED mutation (e.g. `S.ship.current_node_id = …`): a nested
-// write updates the `_data` mirror but not the writable, so subscribers ($ship) won't see it. Call this
-// after such a change. (Top-level assignments — `S.ship = obj` — already notify via the Proxy setter.)
+// Re-emit a key's store after an in-place NESTED mutation of a key NOT in DEEP_REACTIVE_KEYS (e.g. an
+// array element: `S.planets[i].x = …`): such a write updates the `_data` mirror but not the writable, so
+// subscribers won't see it. Call this after the change. (Deep-reactive keys and top-level assignments —
+// `S.ship = obj` — already notify on their own.)
 export function touch(key) { storeOf(key).set(_data[key]); }
 
 export { S, RT, storeOf };

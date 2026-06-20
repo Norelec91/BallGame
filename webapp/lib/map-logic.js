@@ -9,7 +9,6 @@ import {
   S, RT, api, noteOwnerColors, syncShipTravelAnimation, getVisibleShips,
   createTravelAnim, clearTopAlert, withBtn,
 } from './app-core.js';
-import { touch } from './app-state.js';
 import { computeLayoutBounds } from './galaxy-layout.js';
 import { fetchGraph, fetchOwnership, fetchVersion, fetchAppearance, fetchSanctuaries } from './galaxy-store.js';
 
@@ -189,7 +188,6 @@ export async function moveShipTo(dest, btn = null) {
     S.ship.arrival_epoch_seconds = result.arrival_epoch_seconds;
     S.ship.departure_epoch_seconds = result.departure_epoch_seconds;
     S.ship.final_arrival_epoch_seconds = result.final_arrival_epoch_seconds;
-    touch('ship');   // nested S.ship.* writes above don't notify $ship — re-emit so the Topbar/Ship view react
     RT.travelAnim = createTravelAnim(S.ship, result.eta_seconds);
     S.currentPlanet = null;
     _map.selected = null;
