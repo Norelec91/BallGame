@@ -356,6 +356,10 @@
       onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),
       onSSEEvent('planet_chat', (m) => { if (chat && m && m.node_id === S.ship?.current_node_id) appendChatMsg(m); }),
     ];
+    // Catch-up resync: the SSE handlers above only live while this island is mounted, so any
+    // ownership/sanctuary/appearance change made while we were off the map (e.g. conquering a planet
+    // from the ship view) was missed. Re-sync once on mount so the map opens fresh without a reload.
+    onGalaxyUpdated().catch(() => {});
   });
 
   onDestroy(() => {
