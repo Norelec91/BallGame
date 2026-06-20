@@ -89,17 +89,15 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
 def detectable_ship_tier(db, observer_ship, target_ship) -> Optional[str]:
     """Detection tier ('intel' or 'contact') of one specific target ship for the observer, or
     None when the observer cannot detect it. The only gates are the genuine intel rules: the
-    target is not the observer's own ship, its owner is not an onboarding-hidden player, and
-    sensors beat cloaking. Unlike visible_ships_for_player this does NOT hide parked NPC
-    garrisons — that exclusion is a map-marker clutter optimization, not an intel rule, so a
-    targeted lookup (e.g. recon) must not inherit it.
+    target is not the observer's own ship, and sensors beat cloaking. Unlike
+    visible_ships_for_player this does NOT hide parked NPC garrisons — that exclusion is a
+    map-marker clutter optimization, not an intel rule, so a targeted lookup (e.g. recon) must
+    not inherit it.
     """
     if target_ship is None or target_ship.id == observer_ship.id:
         return None
     if target_ship.owner_id == observer_ship.owner_id:
         return "intel"
-    if target_ship.owner_id in onboarding_owner_ids(db):
-        return None
     tier = detection_tier(effective_sensors(db, observer_ship), effective_cloaking(db, target_ship))
     return None if tier == "hidden" else tier
 
