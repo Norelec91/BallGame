@@ -178,8 +178,7 @@ def _load_base_modules(db) -> dict:
     }
     modules = {}
     for slot, name in BASE_MODULES.items():
-        # Every base module (engine included) begins at bonus 1. The engine's old boost was for the
-        # now-removed onboarding first voyage; BASIC_ENGINE_BONUS is 1 again (kept for migration 0009).
+        # Every base module (engine included) begins at bonus 1 (BASIC_ENGINE_BONUS; see migration 0009).
         bonus = BASIC_ENGINE_BONUS if slot == "engine" else 1
         modules[slot] = existing.get(name) or get_or_create_base_item(db, name, slot, bonus=bonus)
     return modules
@@ -193,7 +192,7 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
     init_planet_timestamps(planet, now)
 
     # Starter capitals follow normal planet generation: each climate axis begins
-    # at an extreme and onboarding teaches tuning inward from there.
+    # at an extreme, leaving the player to tune it inward.
     planet.atmosphere = planet.start_atmosphere = _starter_climate_extreme(planet.atmosphere)
     planet.temperature = planet.start_temperature = _starter_climate_extreme(planet.temperature)
     planet.level = calculate_level(planet.atmosphere, planet.temperature)

@@ -374,8 +374,8 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     if path is None:
         raise HTTPException(status_code=422, detail="No path exists to the destination node")
     # The route may legitimately pass through nodes shown on the map but not interactable
-    # (e.g. other players' tutorial colonies), so check against the map's node set, not the
-    # narrower planet-visibility set. For onboarding players this stays restricted.
+    # (e.g. other players' reserved colonies), so check against the map's node set, not the
+    # narrower planet-visibility set.
     routable_ids = map_node_ids(db, ship.owner_id)
     if any(node_id not in routable_ids for node_id in path):
         raise HTTPException(status_code=422, detail="No visible path exists to the destination node")

@@ -15,12 +15,6 @@ class PlayerBase(BaseModel):
     ascension: int = 0
     doronzo_planets_conquered: int = 0
     combat_unlocked: bool = False
-    onboarding_version: int = 1
-    onboarding_home_complete: bool = False
-    onboarding_cargo_complete: bool = False
-    onboarding_voyage_complete: bool = False
-    onboarding_claim_complete: bool = False
-    onboarding_completed_at: Optional[int] = None
     color_index: Optional[int] = None
 
 

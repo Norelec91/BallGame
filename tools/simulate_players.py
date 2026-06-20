@@ -1,19 +1,12 @@
 """Seed simulated players for map stress/visual testing.
 
 Each player is created through the real registration flow (api.services.auth_service.
-register_player), so it gets a homeworld (capital planet with starter state + ship) and an
-onboarding colony (tutorial-owned planet ~10 minutes away), exactly like a real signup. The
-galaxy is unbounded — registration grows fresh nodes/planets as needed, so any count works.
-
-By default the sims stay IN onboarding, which means their capital + colony are HIDDEN from other
-players on the map (onboarding visibility rules). For a *visible* full-galaxy stress test pass
-`--complete`: each sim then claims its tutorial colony and finishes onboarding, so it owns BOTH
-planets and they render on everyone's map.
+register_player), so it gets a homeworld (capital planet with starter state + ship), exactly like a
+real signup. The galaxy is unbounded — registration grows fresh nodes/planets as needed, so any
+count works. Every sim owns a capital that renders on everyone's map.
 
 Usage:
-    python tools/simulate_players.py [count] [--complete]   # count default 1000
-
-    python tools/simulate_players.py 5000 --complete        # 5000 players × 2 visible owned planets
+    python tools/simulate_players.py [count]   # count default 1000
 
 Re-running is safe: players whose username already exists are skipped.
 

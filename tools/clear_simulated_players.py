@@ -4,8 +4,8 @@ What it does (in one transaction):
   1. Reverts every planet owned by — or tutorial-reserved for — a sim back to a plain neutral planet
      (owner_id=NULL, tutorial_owner_id=NULL, is_capital=False) and blanks its node name. This is done
      BEFORE deleting the players on purpose: planets.owner_id is ON DELETE SET NULL (fine), but
-     planets.tutorial_owner_id is ON DELETE CASCADE — deleting a still-onboarding sim would otherwise
-     delete its unclaimed colony and leave an orphan node (a hidden, planet-less node) in the galaxy.
+     planets.tutorial_owner_id is ON DELETE CASCADE — deleting a sim that still reserves an unclaimed
+     colony would otherwise delete it and leave an orphan node (a hidden, planet-less node) in the galaxy.
   2. Deletes the sim players. Their ships, hold/equipped items, notifications, events, DMs, NPC
      relationships and FCM tokens are removed by the existing ON DELETE CASCADE foreign keys.
 

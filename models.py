@@ -39,12 +39,6 @@ class Player(Base):
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
     doronzo_planets_conquered = Column(Integer, default=0, nullable=False, server_default="0")
     combat_unlocked   = Column(Boolean,    default=False, nullable=False, server_default="false")
-    onboarding_version = Column(Integer,   default=1,     nullable=False, server_default="1")
-    onboarding_home_complete = Column(Boolean, default=False, nullable=False, server_default="false")
-    onboarding_cargo_complete = Column(Boolean, default=False, nullable=False, server_default="false")
-    onboarding_voyage_complete = Column(Boolean, default=False, nullable=False, server_default="false")
-    onboarding_claim_complete = Column(Boolean, default=False, nullable=False, server_default="false")
-    onboarding_completed_at = Column(BigInteger, nullable=True)
     # Chosen player color: a 1-based index into game.constants.PLAYER_COLORS. NULL = use the default
     # id-rotation color. Range is validated in the API (players endpoint) against the palette length.
     color_index       = Column(Integer,    nullable=True)

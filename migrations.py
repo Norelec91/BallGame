@@ -1028,6 +1028,21 @@ def _m_0050_cleanup_orphan_npc_ships_player_worlds(db) -> None:
     ))
 
 
+def _m_0051_drop_onboarding_columns(db) -> None:
+    """Drop the dead players.onboarding_* columns: the onboarding system was removed and nothing reads or
+    writes them. Idempotent via DROP COLUMN IF EXISTS; a no-op on a fresh database whose models.py never
+    defined them."""
+    for col in (
+        "onboarding_version",
+        "onboarding_home_complete",
+        "onboarding_cargo_complete",
+        "onboarding_voyage_complete",
+        "onboarding_claim_complete",
+        "onboarding_completed_at",
+    ):
+        db.execute(text(f"ALTER TABLE players DROP COLUMN IF EXISTS {col}"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1275,6 +1290,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0050_cleanup_orphan_npc_ships_player_worlds",
         "Delete full-HP orphaned NPC ships parked at a real player's planet (keep disabled 'finish me' raiders)",
         _m_0050_cleanup_orphan_npc_ships_player_worlds,
+    ),
+    (
+        "0051_drop_onboarding_columns",
+        "Drop the dead players.onboarding_* columns (onboarding system removed)",
+        _m_0051_drop_onboarding_columns,
     ),
 ]
 

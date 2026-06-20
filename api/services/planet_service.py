@@ -202,7 +202,7 @@ _POSITIONS_CACHE_MAX = 8
 
 def _node_set_sig(ids: set[int]) -> tuple:
     # Cheap, collision-safe signature (all C-level): count/max/min track galaxy growth and the rare
-    # restricted/onboarding subsets; sum distinguishes two same-size visible sets that differ only by
+    # restricted subsets; sum distinguishes two same-size visible sets that differ only by
     # which interior node is hidden (so a per-player set never reuses another's cached positions).
     if not ids:
         return (0, 0, 0, 0)

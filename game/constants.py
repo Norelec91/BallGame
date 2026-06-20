@@ -105,10 +105,8 @@ MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exception
 MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
 MODULE_BLUE_OVERCLOCK_PER_BONUS = 0.20
 # Bonus (level) of the shared "Basic Engine" base module: the engine speed every starter ship begins
-# at. It was boosted (4) to make the now-removed onboarding's first voyage short; with onboarding gone
-# the starter engine is a plain base module at bonus 1 like the others. Shared row — migration 0009
-# sets an existing row to this value (already applied on live DBs, so they keep their current bonus
-# until reset; a fresh galaxy creates the row at 1).
+# at — a plain base module at bonus 1 like the others. Shared row — migration 0009 sets an existing row
+# to this value (already applied on live DBs; a fresh galaxy creates the row at 1).
 BASIC_ENGINE_BONUS = 1
 SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
