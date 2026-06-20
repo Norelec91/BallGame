@@ -114,7 +114,6 @@ function rtsIcon(name, cls = '') { return `<svg class="rts-icon ${cls}" aria-hid
 // ballColorSwatch, ballColorEmoji, BALL_COLORS, inventoryItemBallColor, renderInventoryItemName
 // moved to inventory-format.js (imported above).
 const SHIP_ARRIVAL_POLL_ATTEMPTS = 8;
-const SHIP_REFRESH_DEBOUNCE_MS = 500;   // coalesce 'ship' SSE bursts (e.g. multi-round combat) into one reload
 const TOP_ALERT_DURATION_MS = 5000;
 
 
@@ -499,18 +498,6 @@ async function loadShip() {
     }
   } catch (e) { console.warn('loadShip:', e); S.ship = null; }
 }
-
-// Keep the player's own ship fresh for the WHOLE session — not just while a ship/planet island is mounted.
-// S.ship is global state (the Topbar's hull/energy is always on screen, the map reads it for travel), but the
-// 'ship' SSE delta was only consumed by the Ship and Planet views, so combat/energy/module changes pushed
-// while on the map (or any other screen) left the Topbar stale until navigation. Reload on the delta
-// (debounced to coalesce combat bursts) so S.ship stays current everywhere; the view islands keep their own
-// richer refresh (hold inventory, vitals timer). Registered once at module load, before startSSE() connects.
-let _shipRefreshTimer = null;
-onSSEEvent('ship', () => {
-  if (_shipRefreshTimer) return;
-  _shipRefreshTimer = setTimeout(() => { _shipRefreshTimer = null; loadShip().catch(() => {}); }, SHIP_REFRESH_DEBOUNCE_MS);
-});
 
 async function getShipOrbitPlanet(ship) {
   if (!ship || !shipVisuallyArrived(ship)) return null;
