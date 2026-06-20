@@ -4,10 +4,15 @@
   // — a dead drawer/map-overlay that this component superseded — has been deleted.)
   import { onMount } from 'svelte';
   import { S, api, errorMessage, navigate, sortPlanets, fmtNumber } from '../lib/app-core.js';
+  import { sStore } from './store.js';
   import { moveShipTo } from '../lib/map-logic.js';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
   import Alert from './ui/Alert.svelte';
+
+  // Subscribe to the global ship so the per-row "Move Here" / "you are here" badges react when the ship
+  // moves or arrives while this list is open (the row helpers take the live ship as an argument).
+  const shipStore = sStore('ship');
 
   let planets = [];
   let loading = true;
@@ -26,13 +31,12 @@
     const rgb = t < 0.5 ? mix(red, yellow, t / 0.5) : mix(yellow, green, (t - 0.5) / 0.5);
     return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
   }
-  const canMove = (p) => {
-    const ship = S.ship;
+  const canMove = (p, ship) => {
     if (!ship || p.node_id == null) return false;
     if (ship.arrival_epoch_seconds === 0 && ship.current_node_id === p.node_id) return false;
     return true;
   };
-  const isHere = (p) => S.ship && S.ship.arrival_epoch_seconds === 0 && S.ship.current_node_id === p.node_id;
+  const isHere = (p, ship) => !!ship && ship.arrival_epoch_seconds === 0 && ship.current_node_id === p.node_id;
 
   $: needle = query.trim().toLowerCase();
   $: filtered = needle ? planets.filter((p) => String(p.name || '').toLowerCase().includes(needle)) : planets;
@@ -110,11 +114,11 @@
                   {#if p.is_capital}<span class="chip chip-warn myplanets-name-tag myplanets-capital-chip"><Icon name="capital" /> Capital</span>{/if}
                 </div>
                 <div class="myplanets-card-badges">
-                  {#if canMove(p)}
+                  {#if canMove(p, $shipStore)}
                     <button class="btn btn-sm myplanets-move-btn" type="button" aria-label="Move ship to {p.name}" title="Move ship here"
                       on:click={() => move(p)}><Icon name="ship" /><span>Move Here</span></button>
                   {:else}
-                    <span class="btn btn-sm myplanets-location-chip {isHere(p) ? 'is-here' : ''}" role="status">{isHere(p) ? 'YOU ARE HERE' : 'No route'}</span>
+                    <span class="btn btn-sm myplanets-location-chip {isHere(p, $shipStore) ? 'is-here' : ''}" role="status">{isHere(p, $shipStore) ? 'YOU ARE HERE' : 'No route'}</span>
                   {/if}
                   <span class="inventory-item-expand-indicator myplanets-expand-indicator" aria-hidden="true">▾</span>
                 </div>

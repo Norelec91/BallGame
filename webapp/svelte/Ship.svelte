@@ -14,7 +14,7 @@
     fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
-  import { sStore } from './store.js';
+  import { sStore, touch } from './store.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -293,8 +293,8 @@
     if (!name || name === s.name) { renaming = false; return; }
     try {
       await api('PUT', `/ships/${s.id}`, { name });
-      s.name = name; s = s;
-      if (S.ship) S.ship.name = name;
+      S.ship.name = name;
+      touch('ship');   // nested name change → notify $ship so this view (and the Topbar) re-render
       renaming = false;
     } catch (e) { showTopAlert('err', errorMessage(e)); renaming = false; }
   }

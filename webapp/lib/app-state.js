@@ -70,4 +70,9 @@ const RT = {
   travelAnim: null,
 };
 
+// Re-emit a key's store after an in-place NESTED mutation (e.g. `S.ship.current_node_id = …`): a nested
+// write updates the `_data` mirror but not the writable, so subscribers ($ship) won't see it. Call this
+// after such a change. (Top-level assignments — `S.ship = obj` — already notify via the Proxy setter.)
+export function touch(key) { storeOf(key).set(_data[key]); }
+
 export { S, RT, storeOf };

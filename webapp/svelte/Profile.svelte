@@ -3,8 +3,11 @@
   // the player color picker. Color/password are committed together by Save (nothing saves on a swatch
   // click). Reuses the auth helpers from app-core (external).
   import { S, api, errorMessage, showTopAlert, saveAuth, PLAYER_COLORS } from '../lib/app-core.js';
+  import { sStore } from './store.js';
 
-  const username = S.player?.username || 'Player';
+  // Track the global player so the display reflects any reassignment (e.g. saveAuth after a profile save).
+  const player = sStore('player');
+  $: username = $player?.username || 'Player';
   let newPw = '';
   let confirmPw = '';
   const savedColorIndex = S.player?.color_index ?? null;
