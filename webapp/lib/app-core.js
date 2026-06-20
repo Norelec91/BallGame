@@ -44,6 +44,9 @@ setApiHooks({ onUnauthorized: () => logout(), persistToken: (t) => safeSetItem('
 setSseHooks({
   playUiSound, showTopAlert,
   syncShipTravelAnimation, anchorShipEnergy, updateStoredPlayer,
+  // Catch-up after an SSE reconnect / tab refocus: SSE has no replay, so re-pull the authoritative
+  // snapshots (the galaxy live-state resync rides the engine's galaxy_updated handler, fired in sse.js).
+  onReconnect: () => { Promise.allSettled([refreshCurrentPlayer(), loadShip(), loadNotifications()]); },
 });
 setAudioHooks({ persistPref: (k, v) => safeSetItem(k, v) });
 

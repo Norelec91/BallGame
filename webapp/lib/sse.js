@@ -11,6 +11,7 @@ import { S, RT } from './app-state.js';
 import { API } from './api.js';
 
 let _sseRetryMs = 2000;
+let _connectedOnce = false;   // the first connect is the boot load; only RE-connects need a catch-up resync
 
 const _sseHandlers = {};
 function onSSEEvent(event, fn) {
@@ -27,8 +28,29 @@ const _hooks = {
   syncShipTravelAnimation: (ship) => ship,
   anchorShipEnergy: () => {},
   updateStoredPlayer: () => {},
+  onReconnect: () => {},
 };
 function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
+
+// SSE has no replay (no Last-Event-ID): any event sent while the stream was down or the tab was hidden is
+// gone for good. So whenever the stream RE-connects or the tab regains focus, pull the authoritative
+// snapshots back in — turning "missed event = stale until manual refresh" into a few-seconds self-heal.
+function _triggerResync() {
+  _hooks.onReconnect();                                          // refetch player / ship / notifications (app-core)
+  (_sseHandlers['galaxy_updated'] || []).forEach((fn) => fn());  // resync the galaxy live-state (engine handler)
+}
+
+// Resync on tab focus (phone wake, tab switch), throttled so rapid focus flips don't spam the API; guarded
+// on an active session + live stream.
+if (typeof document !== 'undefined') {
+  let _lastFocusResync = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !S.player || !RT.sseSource) return;
+    if (Date.now() - _lastFocusResync < 10000) return;
+    _lastFocusResync = Date.now();
+    _triggerResync();
+  });
+}
 
 // Close the stream cleanly when the page is being unloaded so Firefox doesn't log a (benign)
 // "connection … was interrupted while the page was loading" notice for the in-flight EventSource.
@@ -44,7 +66,11 @@ function startSSE() {
   if (!S.player || RT.sseSource) return;
   const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
   RT.sseSource = src;
-  src.onopen = () => { _sseRetryMs = 2000; };
+  src.onopen = () => {
+    _sseRetryMs = 2000;
+    if (_connectedOnce) _triggerResync();   // a RE-connect: catch up on whatever was missed while down
+    _connectedOnce = true;
+  };
   // Unnamed events: initial unread_count on connect
   src.onmessage = (e) => {
     const data = JSON.parse(e.data);
