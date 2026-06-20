@@ -14,6 +14,7 @@
     fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
+  import { sStore } from './store.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -89,6 +90,10 @@
   }
 
   // ── component state ──
+  // Own ship: the view tracks the global `$ship` store (like the Topbar), so an app-wide S.ship reload
+  // (e.g. the boot-level 'ship' SSE handler) flows into the view with no manual rebind. Inspect mode sets
+  // `s` directly from the fetched foreign ship instead — the reactive sync below is own-mode only.
+  const shipStore = sStore('ship');
   let s = null;
   let loading = true;
   let error = '';
@@ -117,6 +122,11 @@
   $: jumpCooldownLeft = Math.max(0, Number(s?.jump_cooldown_until || 0) - nowSec);
   const fmtCountdown = (secs) => { const m = Math.floor(secs / 60), r = secs % 60; return m > 0 ? `${m}m ${r}s` : `${r}s`; };
 
+  // Mirror the global ship store into the view and re-anchor the energy interpolation on each new snapshot.
+  // Own mode only; inspect mode keeps its fetched foreign ship in `s`. Nested mutations (the vitals timer's
+  // S.ship.energy) don't notify the store, so this never re-fires from its own interpolation.
+  $: if (!readOnly && $shipStore) { s = $shipStore; startVitalsTimer(); }
+
   async function openWaypoints() {
     wpModalOpen = true; wpError = ''; wpLoading = true;
     try { wpItems = await api('GET', '/waypoints'); }
@@ -129,7 +139,7 @@
     if (wpBusy || !S.ship?.id) return; wpBusy = true;
     try {
       await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
-      await loadShip(); s = S.ship;
+      await loadShip();
       wpModalOpen = false;
       navigate('map');   // watch the charge on the map; it finalizes + recenters there
     }
@@ -138,7 +148,7 @@
   }
   async function cancelJump() {
     if (!S.ship?.id) return;
-    try { await api('POST', `/ships/${S.ship.id}/jump/cancel`); await loadShip(); s = S.ship; }
+    try { await api('POST', `/ships/${S.ship.id}/jump/cancel`); await loadShip(); }
     catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   async function deleteWaypoint(id) {
@@ -224,11 +234,8 @@
     if (!S.ship) { s = null; loading = false; return; }
     holdItems = await getShipInventory(S.ship.id);
     orbitPlanet = await getShipOrbitPlanet(S.ship);
-    s = S.ship;
     computeAux();
     loading = false;
-    await tick();
-    startVitalsTimer();
   }
 
   async function loadInspect() {
@@ -246,12 +253,10 @@
 
   // ── actions ──
   async function refreshAfterAction() {
+    // Refresh only the hold (the 'ship' payload omits inventory); vitals/modules track the $ship store.
     holdItems = await getShipInventory(S.ship.id);
     orbitPlanet = await getShipOrbitPlanet(S.ship);
-    s = S.ship;
     computeAux();
-    await tick();
-    startVitalsTimer();
     // The hold modal's <InventoryList> reacts to holdItems; no imperative re-render needed.
   }
   async function shipAction(method, path, body) {
@@ -361,10 +366,11 @@
 
   const offShip = onSSEEvent('ship', (data) => {
     if (readOnly || !S.ship?.id) return;
+    // S.ship freshness (vitals/modules/energy) is handled reactively via the $ship store above; here we
+    // only refresh the hold inventory — which the 'ship' payload doesn't carry — when it actually changed.
     const holdUnknown = data?.hold_used == null;
     const holdChanged = !holdUnknown && data.hold_used !== (S.shipHoldUsed ?? 0);
-    if (holdUnknown || holdChanged || holdModalOpen) { refreshAfterAction().catch(() => {}); }
-    else { s = S.ship; startVitalsTimer(); }
+    if (holdUnknown || holdChanged || holdModalOpen) refreshAfterAction().catch(() => {});
   });
 
   onDestroy(() => {
