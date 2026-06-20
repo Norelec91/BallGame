@@ -158,6 +158,17 @@ Layers 1–2 are built by **Vite** (toolchain + `vite.config.js` at the repo roo
 committed bundle `webapp/svelte-dist/ballgame-svelte.js`, loaded by `index.html` and served statically
 by FastAPI — **there is no build step at deploy**.
 
+**Reactivity conventions (avoid stale-view bugs).** Shared state lives behind `S` (the imperative facade
+in `app-state.js`) AND a Svelte writable per key. In components, read live state from the **store**
+(`const ship = sStore('ship')` → `$ship`), not `S.ship`: a bare `S.x` read in a `$:`/template is NOT a
+reactive dependency, so the view goes stale. Derive view state with `$:` from `$stores`; never hand-set a
+`let` from `S` in `load()` + handlers. Reading `S.x` at imperative call time (inside an event handler) is
+fine. When you mutate state *through* `S`: a top-level assign (`S.ship = obj`) notifies; a **nested**
+write (`S.ship.x = v`) only notifies for the deep-reactive object keys (`ship`/`player`/`currentPlanet`/
+`doronzoStatus`) — for arrays (`planets`, …) call `touch('planets')` after, or use `mutateSilently` to
+update silently on purpose. Server-side, change a planet's owner only via `publish_planet_ownership`
+(`api/services/planet_events.py`) so the owner-change deltas are never forgotten.
+
 - **After editing anything under `webapp/svelte/` or `webapp/lib/`, run `npm run build` and commit the
   regenerated `webapp/svelte-dist/ballgame-svelte.js`** — the bundle is the served artifact, so a change
   isn't live until it's rebuilt. `npm install` once; `node_modules/` is gitignored; `npm run dev`

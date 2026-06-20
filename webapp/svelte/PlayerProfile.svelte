@@ -4,6 +4,7 @@
   // player's standing instead, on a red->green meter that updates live from the npc_relationships SSE.
   import { onMount, onDestroy } from 'svelte';
   import { S, api, sortPlanets, fmtNumber, onSSEEvent, showTopAlert, errorMessage } from '../lib/app-core.js';
+  import { sStore } from './store.js';
   import Row from './ui/Row.svelte';
   import Icon from './ui/Icon.svelte';
   import CapitalBadge from './ui/CapitalBadge.svelte';
@@ -11,6 +12,7 @@
   export let player_id = undefined;
   export let username = undefined;
 
+  const player = sStore('player');   // live, so own ascension/doronzo count update while viewing your profile
   const isNpc = Number(player_id) < 0;
   const isMe = S.player && player_id === S.player.id;
 
@@ -65,8 +67,8 @@
 
   $: displayName = username || playerData?.username || 'Player';
   $: capital = planets.find((p) => p.is_capital);
-  $: ascension = playerData?.ascension ?? (isMe ? S.player?.ascension : null);
-  $: doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? S.player?.doronzo_planets_conquered : null);
+  $: ascension = playerData?.ascension ?? (isMe ? $player?.ascension : null);
+  $: doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? $player?.doronzo_planets_conquered : null);
   $: sortedPlanets = sortPlanets(planets);
 
   onMount(async () => {

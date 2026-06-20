@@ -94,6 +94,8 @@
   // (e.g. the boot-level 'ship' SSE handler) flows into the view with no manual rebind. Inspect mode sets
   // `s` directly from the fetched foreign ship instead — the reactive sync below is own-mode only.
   const shipStore = sStore('ship');
+  const playerStore = sStore('player');
+  const planetsStore = sStore('planets');
   let s = null;
   let loading = true;
   let error = '';
@@ -162,7 +164,7 @@
   $: modules = s ? MODULE_SLOT_ORDER.map((slot) => ({ slot, label: MODULE_SLOT_LABELS[slot], item: s[slot] })) : [];
   $: energyMax = Math.max(0, s?.battery_capacity ?? 0);
   $: energyPctLive = energyMax > 0 ? Math.min(100, Math.round((energyNow / energyMax) * 100)) : 0;
-  $: atOwnPlanet = !!(s && S.planets?.some((p) => p.owner_id === S.player?.id && shipAtPlanet(s, p)));
+  $: atOwnPlanet = !!(s && $playerStore && $planetsStore?.some((pl) => pl.owner_id === $playerStore.id && shipAtPlanet(s, pl)));
   $: repairCost = s ? (s.repair_cost ?? 0) * (atOwnPlanet ? 1 : 2) : 0;
   $: destLabel = s ? (shipDestName(s) || 'Unclaimed planet') : '';
   $: moduleActive = (slot) => slot === 'generator' || slot === 'battery' || (mstats && mstats.powered);
