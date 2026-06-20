@@ -17,7 +17,7 @@ import {
 // API client (fetch wrapper, token renewal, clock sync, mutation dedup) — leaf module.
 import { API, api, errorMessage, isNetworkError, setApiHooks } from './api.js';
 // SSE lifecycle + onSSEEvent registry (leaf module; app reactions injected below).
-import { onSSEEvent, startSSE, setSseHooks } from './sse.js';
+import { onSSEEvent, startSSE, stopSSE, setSseHooks } from './sse.js';
 // Player/owner colour palette (leaf module).
 import { PLAYER_COLORS, noteOwnerColors, playerColor } from './palette.js';
 // Audio (UI sounds + ambient music) — leaf module; pref persistence injected below.
@@ -289,7 +289,7 @@ function logout() {
   S.mapCamera = null;  // don't carry the previous account's map framing into the next login
   localStorage.removeItem('auth_token');
   localStorage.removeItem('player');
-  if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; }
+  stopSSE();   // cancel reconnect/stall timers, close the stream, and reset connect state for a clean re-login
   el('tab-bar').style.display = 'none';
   navigate('login');
 }

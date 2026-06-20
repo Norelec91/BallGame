@@ -12,6 +12,12 @@ import { API } from './api.js';
 
 let _sseRetryMs = 2000;
 let _connectedOnce = false;   // the first connect is the boot load; only RE-connects need a catch-up resync
+let _reconnectTimer = null;
+let _stallTimer = null;
+let _lastResync = 0;
+// The server pings every ~30s; if we hear nothing (no event, no ping) for well past that, the stream is
+// silently dead (proxy/mobile half-open) and never fired onerror — force a reconnect.
+const SSE_STALL_MS = 75000;
 
 const _sseHandlers = {};
 function onSSEEvent(event, fn) {
@@ -35,21 +41,49 @@ function setSseHooks(hooks) { Object.assign(_hooks, hooks); }
 // SSE has no replay (no Last-Event-ID): any event sent while the stream was down or the tab was hidden is
 // gone for good. So whenever the stream RE-connects or the tab regains focus, pull the authoritative
 // snapshots back in — turning "missed event = stale until manual refresh" into a few-seconds self-heal.
+// Throttled here so a reconnect storm / focus flapping can't spam the API.
 function _triggerResync() {
+  if (Date.now() - _lastResync < 5000) return;
+  _lastResync = Date.now();
   _hooks.onReconnect();                                          // refetch player / ship / notifications (app-core)
   (_sseHandlers['galaxy_updated'] || []).forEach((fn) => fn());  // resync the galaxy live-state (engine handler)
 }
 
-// Resync on tab focus (phone wake, tab switch), throttled so rapid focus flips don't spam the API; guarded
-// on an active session + live stream.
+// Resync on tab focus (phone wake, tab switch); guarded on an active session + live stream (throttle is in
+// _triggerResync).
 if (typeof document !== 'undefined') {
-  let _lastFocusResync = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !S.player || !RT.sseSource) return;
-    if (Date.now() - _lastFocusResync < 10000) return;
-    _lastFocusResync = Date.now();
-    _triggerResync();
+    if (document.visibilityState === 'visible' && S.player && RT.sseSource) _triggerResync();
   });
+}
+
+// Stall watchdog: reset on every server ping/open; if it ever fires, the connection went silent — reconnect.
+function _resetStallTimer() {
+  if (_stallTimer) clearTimeout(_stallTimer);
+  _stallTimer = setTimeout(() => { _stallTimer = null; _reconnect(); }, SSE_STALL_MS);
+}
+
+// Single reconnect path (shared by onerror and the stall watchdog): drop the current stream and re-open
+// after a backoff. Idempotent — a second call while one is pending is a no-op.
+function _reconnect() {
+  if (_reconnectTimer) return;
+  if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; }
+  if (_stallTimer) { clearTimeout(_stallTimer); _stallTimer = null; }
+  _reconnectTimer = setTimeout(() => {
+    _reconnectTimer = null;
+    _sseRetryMs = Math.min(_sseRetryMs * 2, 60000);
+    startSSE();
+  }, _sseRetryMs);
+}
+
+// Full teardown (logout / session end): cancel timers, close the stream, and reset the connect state so the
+// next login's first connect isn't mistaken for a reconnect (which would fire a spurious resync).
+function stopSSE() {
+  if (_reconnectTimer) { clearTimeout(_reconnectTimer); _reconnectTimer = null; }
+  if (_stallTimer) { clearTimeout(_stallTimer); _stallTimer = null; }
+  if (RT.sseSource) { RT.sseSource.close(); RT.sseSource = null; }
+  _connectedOnce = false;
+  _sseRetryMs = 2000;
 }
 
 // Close the stream cleanly when the page is being unloaded so Firefox doesn't log a (benign)
@@ -68,9 +102,12 @@ function startSSE() {
   RT.sseSource = src;
   src.onopen = () => {
     _sseRetryMs = 2000;
+    _resetStallTimer();
     if (_connectedOnce) _triggerResync();   // a RE-connect: catch up on whatever was missed while down
     _connectedOnce = true;
   };
+  // Server liveness ping (~30s): resets the stall watchdog. A gap with no ping means a dead connection.
+  src.addEventListener('ping', () => _resetStallTimer());
   // Unnamed events: initial unread_count on connect
   src.onmessage = (e) => {
     const data = JSON.parse(e.data);
@@ -131,11 +168,7 @@ function startSSE() {
     const data = JSON.parse(e.data);
     (_sseHandlers['planet_chat'] || []).forEach(fn => fn(data));
   });
-  src.onerror = () => {
-    src.close();
-    RT.sseSource = null;
-    setTimeout(() => { _sseRetryMs = Math.min(_sseRetryMs * 2, 60000); startSSE(); }, _sseRetryMs);
-  };
+  src.onerror = () => { _reconnect(); };
 }
 
-export { onSSEEvent, startSSE, setSseHooks };
+export { onSSEEvent, startSSE, stopSSE, setSseHooks };

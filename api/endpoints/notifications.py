@@ -81,7 +81,10 @@ async def notification_stream(player_id: int, token: Optional[str] = Query(None)
                     data = event["data"]
                     yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    # Named liveness event (not an SSE comment): EventSource ignores `:` comments, so the
+                    # client can't observe them — a named ping lets it run a stall watchdog and reconnect
+                    # when a silently-dead connection (proxy/mobile half-open) stops sending.
+                    yield "event: ping\ndata: {}\n\n"
         except (asyncio.CancelledError, GeneratorExit):
             pass
         finally:
