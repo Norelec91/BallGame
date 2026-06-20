@@ -218,13 +218,14 @@ def terraform(
     _apply_ascension(db, ship.owner_id, result["new_stability"] - old_stability)
     _apply_ascension(db, ship.owner_id, new_bio_count - old_bio_count)
 
-    if planet.owner_id is not None:
-        try:
-            from api.services.tick_service import _planet_payload
+    # Terraforming changes the planet's map appearance (atmosphere/temperature/level), which is
+    # public, so broadcast it to everyone — otherwise other players' maps stay stale until a reload.
+    try:
+        from api.services.tick_service import _planet_payload
 
-            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
-        except Exception:
-            pass
+        broadcast_after_commit(db, "planet", _planet_payload(planet))
+    except Exception:
+        pass
 
     record_event(db, ship.owner_id, "first_terraform")
 
@@ -703,13 +704,14 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
     _apply_ascension(db, ship.owner_id, 1)
     _apply_ascension(db, ship.owner_id, new_stability - old_stability)
 
-    if planet.owner_id is not None:
-        try:
-            from api.services.tick_service import _planet_payload
+    # Adding biology changes the planet's map appearance (grass/plants/trees/herbivores/carnivores),
+    # which is public, so broadcast it to everyone — otherwise other players' maps stay stale.
+    try:
+        from api.services.tick_service import _planet_payload
 
-            publish_after_commit(db, planet.owner_id, "planet", _planet_payload(planet))
-        except Exception:
-            pass
+        broadcast_after_commit(db, "planet", _planet_payload(planet))
+    except Exception:
+        pass
 
     return BuyBioResult(
         bio_type=bio_type,
