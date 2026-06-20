@@ -96,6 +96,16 @@ if (typeof addEventListener === 'function') {
   addEventListener('pagehide', _closeSSE);
 }
 
+// Parse-and-dispatch wrapper for named SSE events: one JSON.parse + try/catch in one place, so a malformed
+// frame is skipped instead of throwing in the handler and the handlers drop their repeated parse boilerplate.
+function _on(src, type, fn) {
+  src.addEventListener(type, (e) => {
+    let data = null;
+    if (e.data) { try { data = JSON.parse(e.data); } catch { return; } }
+    fn(data);
+  });
+}
+
 function startSSE() {
   if (!S.player || RT.sseSource) return;
   const src = new EventSource(`${API}/players/${S.player.id}/notifications/stream?token=${encodeURIComponent(S.token)}`);
@@ -110,12 +120,11 @@ function startSSE() {
   src.addEventListener('ping', () => _resetStallTimer());
   // Unnamed events: initial unread_count on connect
   src.onmessage = (e) => {
-    const data = JSON.parse(e.data);
+    let data; try { data = JSON.parse(e.data); } catch { return; }
     if (data.unread_count !== undefined) { S.unreadCount = data.unread_count; }  // AppHeader bell reacts to S.unreadCount
   };
   // Named event: notification
-  src.addEventListener('notification', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'notification', (data) => {
     if (Array.isArray(data)) {
       S.notifications = [...data, ...S.notifications];   // reassign so the store/NotifList re-renders
       S.unreadCount += data.filter(n => !n.read).length;  // AppHeader bell reacts to S.unreadCount
@@ -124,16 +133,14 @@ function startSSE() {
     }
   });
   // Named event: planet state change from tick / claim
-  src.addEventListener('planet', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'planet', (data) => {
     const idx = S.planets.findIndex(p => p.id === data.id);
     if (idx !== -1) { Object.assign(S.planets[idx], data); touch('planets'); }   // array elements aren't deep-reactive
     if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);   // currentPlanet is deep-reactive → auto-notifies
     (_sseHandlers['planet'] || []).forEach(fn => fn(data));
   });
   // Named event: ship state change from tick
-  src.addEventListener('ship', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'ship', (data) => {
     if (S.ship?.id === data.id) {
       S.ship = _hooks.syncShipTravelAnimation({ ...S.ship, ...data });
       _hooks.anchorShipEnergy();
@@ -143,29 +150,25 @@ function startSSE() {
     }
   });
   // Named event: player profile state updated.
-  src.addEventListener('player', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'player', (data) => {
     if (S.player?.id === data.id) _hooks.updateStoredPlayer(data);
     (_sseHandlers['player'] || []).forEach(fn => fn(data));
   });
-  // Named event: new planets added to galaxy
+  // Named event: new planets added to galaxy (no payload)
   src.addEventListener('galaxy_updated', () => {
     (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
   });
   // Named event: global Doronzo campaign state changed.
-  src.addEventListener('doronzo_status', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'doronzo_status', (data) => {
     S.doronzoStatus = data;
     (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
   });
   // Named event: incoming direct message
-  src.addEventListener('chat', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'chat', (data) => {
     (_sseHandlers['chat'] || []).forEach(fn => fn(data));
   });
   // Named event: incoming planet (public) chat message for a node the player is present at
-  src.addEventListener('planet_chat', (e) => {
-    const data = JSON.parse(e.data);
+  _on(src, 'planet_chat', (data) => {
     (_sseHandlers['planet_chat'] || []).forEach(fn => fn(data));
   });
   src.onerror = () => { _reconnect(); };
