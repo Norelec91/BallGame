@@ -45,6 +45,7 @@ from repositories.relationships import load_values_for_npc
 from api.announcement_messages import planet_conquered
 from api.notification_messages import planet_conquered_notice, planet_conquest_repelled_notice
 from api.services.concurrency import lock_planet, lock_ship
+from api.services.planet_events import publish_planet_ownership
 from api.services.npc_player_service import enforce_npc_last_planet_capital, npc_player_of_owner
 from api.services.relationship_service import npc_is_hostile
 from api.services.telegram_announce_service import announce
@@ -294,6 +295,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
         if planet.node is not None:
             planet.node.name = planet_name(npc_player, planet.node_id)
         enforce_npc_last_planet_capital(db, npc_player)
+        publish_planet_ownership(db, planet, None)
         return True
 
     # Occupied world (a player's, or — when attack_npcs — a rival NPC's): fight the garrison.
@@ -335,4 +337,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
     # never wiped out (its capital is already off limits to targeting).
     if losing_npc is not None and losing_npc.key != npc_player.key:
         enforce_npc_last_planet_capital(db, losing_npc)
+    # Push the ownership change like a player conquest does, so the previous owner's map/planet view
+    # updates live (the tick's galaxy_updated alone doesn't refresh a planet-detail screen).
+    publish_planet_ownership(db, planet, prev_owner_id)
     return True

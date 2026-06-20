@@ -38,6 +38,7 @@ from game.galaxy_generation import is_reserved_planet_name
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
+from api.services.planet_events import publish_planet_ownership
 from api.services.concurrency import lock_for_action
 from api.services.npc_player_service import (
     enforce_npc_last_planet_capital,
@@ -473,23 +474,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         )
 
     try:
-        from api.services.tick_service import _planet_payload
-        from models import Ship as ShipModel
-        payload = _planet_payload(planet)
-        notified = {ship.owner_id}
-        publish_after_commit(db, ship.owner_id, "planet", payload)
-        if old_owner_id is not None and old_owner_id not in notified:
-            publish_after_commit(db, old_owner_id, "planet", payload)
-            notified.add(old_owner_id)
-        for watcher in db.query(ShipModel).filter(
-            ShipModel.current_node_id == planet.node_id,
-            ShipModel.arrival_epoch_seconds == 0,
-            ShipModel.id != ship.id,
-        ).all():
-            if watcher.owner_id and watcher.owner_id not in notified:
-                publish_after_commit(db, watcher.owner_id, "planet", payload)
-                notified.add(watcher.owner_id)
-        broadcast_after_commit(db, "galaxy_updated", {})
+        publish_planet_ownership(db, planet, old_owner_id)
     except Exception:
         pass
 
@@ -606,20 +591,7 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
     node = planet.node
 
     try:
-        from api.services.tick_service import _planet_payload
-        from models import Ship as ShipModel
-        payload = _planet_payload(planet)
-        notified = {ship.owner_id}
-        publish_after_commit(db, ship.owner_id, "planet", payload)
-        for watcher in db.query(ShipModel).filter(
-            ShipModel.current_node_id == planet.node_id,
-            ShipModel.arrival_epoch_seconds == 0,
-            ShipModel.id != ship.id,
-        ).all():
-            if watcher.owner_id and watcher.owner_id not in notified:
-                publish_after_commit(db, watcher.owner_id, "planet", payload)
-                notified.add(watcher.owner_id)
-        broadcast_after_commit(db, "galaxy_updated", {})
+        publish_planet_ownership(db, planet, None)
     except Exception:
         pass
 
