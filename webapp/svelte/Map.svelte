@@ -12,15 +12,15 @@
     withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
   } from '../lib/app-core.js';
   import {
-    _map, applyOwnership, applyAppearance, applySanctuary, onGalaxyUpdated, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
-    GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
+    _map, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
+    GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
   } from '../lib/map-logic.js';
   // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
   // component is the map HUD — it reads the live selection from S.worldSelection and plugs its per-frame
   // overlay updates (eta/recenter/marker) into the engine loop via onFrame.
   import {
     ensureEngine, selectWorld, onFrame, setView as engineSetView,
-    setDiveHandler, hasScene, setHudInset, centerWorld, clearDiveCache,
+    setDiveHandler, hasScene, setHudInset, centerWorld,
   } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
@@ -320,11 +320,6 @@
   // ── lifecycle ──
   let offHandlers = [];
   let offFrame = null;
-  let reloadTimer = null;
-  function scheduleReload() {
-    if (S.route !== 'map' || reloadTimer) return;
-    reloadTimer = setTimeout(() => { reloadTimer = null; if (S.route === 'map') onGalaxyUpdated().catch(() => {}); }, GALAXY_RELOAD_DEBOUNCE_MS);
-  }
 
   let mapAlive = false;
 
@@ -342,24 +337,18 @@
     loadWaypointIds();
     offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); tickSensors(); });
     offHandlers = [
+      // Map live-state (ownership/sanctuary/appearance) is kept fresh by the persistent engine
+      // (game-engine._wireMapStateSync), so it survives navigating off the map — no SSE map-state wiring
+      // or catch-up resync here anymore. The HUD only mirrors a sanctuary toggle into the live selection
+      // panel for the planet that's currently selected.
       onSSEEvent('planet', (data) => {
-        if (data.node_id === undefined) return;
-        applyOwnership(data.node_id, data.owner_id ?? null);
-        if (data.is_sanctuary !== undefined) {
-          applySanctuary(data.node_id, data.is_sanctuary);
-          if (S.worldSelection && S.worldSelection.node_id === data.node_id) S.worldSelection.is_sanctuary = !!data.is_sanctuary;
-        }
-        if (data.atmosphere !== undefined) { applyAppearance(data.node_id, data); clearDiveCache(); }
+        if (data.node_id === undefined || data.is_sanctuary === undefined) return;
+        if (S.worldSelection && S.worldSelection.node_id === data.node_id) S.worldSelection.is_sanctuary = !!data.is_sanctuary;
       }),
-      onSSEEvent('galaxy_updated', scheduleReload),
       onSSEEvent('foreign_ship', () => { if (!shipVisuallyTraveling(S.ship)) refreshSensors().catch(() => {}); }),
       onSSEEvent('chat', (msg) => { if (dm && msg.sender_id === dm.recipientId) { dm = { ...dm, messages: [...dm.messages, msg] }; tick().then(() => { if (dmHistoryEl) dmHistoryEl.scrollTop = dmHistoryEl.scrollHeight; }); } }),
       onSSEEvent('planet_chat', (m) => { if (chat && m && m.node_id === S.ship?.current_node_id) appendChatMsg(m); }),
     ];
-    // Catch-up resync: the SSE handlers above only live while this island is mounted, so any
-    // ownership/sanctuary/appearance change made while we were off the map (e.g. conquering a planet
-    // from the ship view) was missed. Re-sync once on mount so the map opens fresh without a reload.
-    onGalaxyUpdated().catch(() => {});
   });
 
   onDestroy(() => {
@@ -368,7 +357,6 @@
     offFrame?.();
     window.visualViewport?.removeEventListener('resize', onChatViewportResize);
     setDiveHandler(null);
-    if (reloadTimer) clearTimeout(reloadTimer);
     offHandlers.forEach((o) => o && o());
     document.body.classList.remove('world-interactive');
     setChatKeyboardResize(false);   // restore the app default if we unmount with a chat open

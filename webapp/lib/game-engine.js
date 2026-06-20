@@ -18,11 +18,12 @@
 
 import {
   S, api, playerColor, serverNowEpoch,
-  travelAnimComplete, refreshShipHop, loadShip, GAME,
+  travelAnimComplete, refreshShipHop, loadShip, GAME, onSSEEvent,
 } from './app-core.js';
 import {
   _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, moveShipTo,
-  GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
+  applyOwnership, applyAppearance, applySanctuary, onGalaxyUpdated,
+  GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
 } from './map-logic.js';
 import { storeOf } from './app-state.js';
 
@@ -135,6 +136,32 @@ export function updateDivePlanet(params) {
 // appearance delta lands for a planet whose id we may not have on hand.
 export function clearDiveCache() { _diveParamsCache.clear(); }
 
+// ── live map-state sync (session-scoped, NOT view-scoped) ─────────────────────
+// Ownership, sanctuary and appearance are live game state that rides OUTSIDE the cached static graph and
+// is drawn by this persistent engine — so it must be kept fresh for the whole session, NOT only while the
+// map HUD (Map.svelte) is mounted. Subscribing here (once, from ensureEngine) means a conquest/terraform
+// that happens while the player is on another screen is applied immediately to `_map` instead of being
+// lost until a reload. The HUD keeps only its own view-scoped reactions (selection panel, chat, sensors).
+let _mapSyncWired = false;
+let _galaxyReloadTimer = null;
+function _wireMapStateSync() {
+  if (_mapSyncWired) return;
+  _mapSyncWired = true;
+  onSSEEvent('planet', (data) => {
+    if (!data || data.node_id === undefined) return;   // balls-only deltas carry no node_id — ignore here
+    applyOwnership(data.node_id, data.owner_id ?? null);
+    if (data.is_sanctuary !== undefined) applySanctuary(data.node_id, data.is_sanctuary);
+    if (data.atmosphere !== undefined) { applyAppearance(data.node_id, data); clearDiveCache(); }
+  });
+  onSSEEvent('galaxy_updated', () => {
+    if (_galaxyReloadTimer) return;   // debounce bursts (a multi-planet tick can fire several)
+    _galaxyReloadTimer = setTimeout(() => {
+      _galaxyReloadTimer = null;
+      onGalaxyUpdated().then(clearDiveCache).catch(() => {});   // bust dive cache so re-skinned globes refresh
+    }, GALAXY_RELOAD_DEBOUNCE_MS);
+  });
+}
+
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
 function handlePick(sx, sy) {
   if (!scene) return;
@@ -204,6 +231,9 @@ export function ensureEngine() {
     // Load the full galaxy graph (IndexedDB-cached + live ownership) and the ship. After this the whole
     // galaxy is resident locally — pan/zoom never refetch.
     try { await Promise.all([reloadMapData(), loadShip()]); } catch (e) { console.warn('engine data load:', e); }
+    // Keep `_map` live for the whole session (conquests/terraforms apply even off the map), now that the
+    // initial snapshot is loaded. Idempotent — registers exactly once.
+    _wireMapStateSync();
     // galaxy-scene.js is part of the loose three.js stage cluster (webapp/stage/), kept external by
     // vite.config and served loose. Resolve it at RUNTIME relative to the served bundle
     // (/svelte-dist/ballgame-svelte.js) → /stage/galaxy-scene.js. The runtime specifier + @vite-ignore

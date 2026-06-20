@@ -133,13 +133,16 @@ export function applyAppearance(nodeId, data) {
   _map.colorDirty = true;   // triggers a re-render (the globe re-skins via the cleared dive cache)
 }
 
-// Re-sync the live snapshots that ride outside the cached graph (ownership + sanctuary) — used on
-// galaxy_updated when the topology hasn't changed (owners churned / sanctuaries toggled by others).
+// Re-sync the live snapshots that ride outside the cached graph (ownership + sanctuary + appearance) —
+// used on galaxy_updated when the topology hasn't changed (owners churned, or sanctuaries / terraform /
+// bio changed by others). Appearance is a live snapshot too, so it must be resynced here or in-map globes
+// stay stale until a topology bump; the caller busts the dive cache after this so they re-skin.
 export async function resyncOwnership() {
-  const [owners, sanctuaries] = await Promise.all([fetchOwnership(api), fetchSanctuaries(api)]);
+  const [owners, appearance, sanctuaries] = await Promise.all([fetchOwnership(api), fetchAppearance(api), fetchSanctuaries(api)]);
   const ownerMap = {};
   for (const [nid, oid] of owners) ownerMap[nid] = oid;
   _map.nodeOwnerMap = ownerMap;
+  _map.appearance = appearanceMap(appearance);
   const sanctSet = new Set(sanctuaries.map(Number));
   for (const [nid, p] of _planetByNode) { p.owner_id = ownerMap[nid] ?? null; p.is_sanctuary = sanctSet.has(Number(nid)); }
   _map.colorDirty = true;   // recolour in place (also rebuilds sanctuary stars) — no full geometry rebuild
