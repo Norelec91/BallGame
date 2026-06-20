@@ -18,10 +18,16 @@
 
 import { writable } from 'svelte/store';
 
+// Boot-time reads of persisted state must never throw: this module runs at import, so a locked-down
+// localStorage (Safari private mode) or a corrupt persisted value would otherwise brick the whole app
+// with a white screen. Fall back to logged-out instead.
+function _lsGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function _persisted(key) { try { return JSON.parse(_lsGet(key) || 'null'); } catch { return null; } }
+
 // ── Initial reactive state (localStorage-backed where applicable) ────────────
 const _initial = {
-  token: localStorage.getItem('auth_token'),
-  player: JSON.parse(localStorage.getItem('player') || 'null'),
+  token: _lsGet('auth_token'),
+  player: _persisted('player'),
   ship: null,
   planets: [],
   currentPlanet: null,
@@ -33,8 +39,8 @@ const _initial = {
   doronzoStatus: null,
   notifications: [],
   unreadCount: 0,
-  soundEnabled: localStorage.getItem('sound_enabled') !== '0',
-  musicEnabled: localStorage.getItem('music_enabled') !== '0',
+  soundEnabled: _lsGet('sound_enabled') !== '0',
+  musicEnabled: _lsGet('music_enabled') !== '0',
   onTransferComplete: null, // set by ship view for in-place update after load/unload
   serverClockOffsetMs: 0,
   edges: [],

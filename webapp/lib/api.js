@@ -100,7 +100,9 @@ async function _rawApi(method, path, body) {
   // No-content responses (e.g. 204 from DELETE endpoints) have an empty body — don't JSON.parse it.
   if (res.status === 204 || res.status === 205) return null;
   const text = await res.text();
-  return text ? JSON.parse(text) : null;
+  if (!text) return null;
+  try { return JSON.parse(text); }
+  catch { throw new Error('Invalid response from server'); }   // non-JSON 2xx body (e.g. a proxy/CDN error page)
 }
 
 function api(method, path, body) {
