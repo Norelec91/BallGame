@@ -14,7 +14,7 @@
     fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
-  import { sStore, touch } from './store.js';
+  import { sStore, touch, mutateSilently } from './store.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
@@ -217,7 +217,9 @@
     if (cap <= 0) return;
     _timer = setInterval(() => {
       energyNow = projectShipEnergy(e0, rate, t0, cap, Date.now());
-      if (S.ship?.id === s.id) { S.ship.energy = Math.round(energyNow); }
+      // Write the interpolated energy back to the mirror SILENTLY: with deep-reactive S a normal
+      // S.ship.energy = … would notify $ship every 2s and churn every subscriber + restart this timer.
+      if (S.ship?.id === s.id) mutateSilently('ship', (sh) => { if (sh) sh.energy = Math.round(energyNow); });
     }, 2000);
   }
 

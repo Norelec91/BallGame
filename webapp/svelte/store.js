@@ -2,9 +2,9 @@
 // app-state.js; `sStore(key)` hands the actual writable to a component as `$key`. `S` is the imperative
 // facade the engine still reads/writes (loadShip, SSE, navigate, …). Nested mutations (S.ship.energy = x)
 // aren't top-level assignments, so they don't notify — call `touch('ship')` after one.
-import { S, RT, storeOf, touch } from '../lib/app-state.js';
+import { S, RT, storeOf, touch, mutateSilently } from '../lib/app-state.js';
 
-export { S, RT, touch };
+export { S, RT, touch, mutateSilently };
 
 // The native Svelte writable backing this key (use as `const ship = sStore('ship')` → `$ship`).
 export function sStore(key) {

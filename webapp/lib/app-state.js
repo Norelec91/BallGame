@@ -53,8 +53,37 @@ function storeOf(key) {
 }
 for (const k of Object.keys(_initial)) _stores.set(k, writable(_initial[k]));
 
+// ── deep reactivity for object-valued keys (removes the nested-mutation touch() footgun) ──────────────
+// For these singleton-object keys we also mutate in place (`S.ship.energy = …`), so `S.<key>` returns a
+// cached write-through Proxy: a nested set writes through AND notifies the writable, so $ship/$player react
+// without a manual touch(). Arrays (planets, notifications, edges) are deliberately EXCLUDED — the engine
+// hot-reads them every frame, so wrapping their elements would tax the render loop; update those by
+// wholesale reassignment or touch(). High-frequency silent writes (the energy interpolation) deliberately
+// bypass notification via mutateSilently().
+const DEEP_REACTIVE_KEYS = new Set(['ship', 'player', 'currentPlanet', 'doronzoStatus']);
+const _proxyCache = new WeakMap();   // raw object -> its write-through Proxy (stable identity, no per-get alloc)
+function _reactiveWrap(key, obj) {
+  if (obj === null || typeof obj !== 'object') return obj;
+  let p = _proxyCache.get(obj);
+  if (!p) {
+    p = new Proxy(obj, {
+      set(t, prop, value) { t[prop] = value; storeOf(key).set(t); return true; },
+      deleteProperty(t, prop) { delete t[prop]; storeOf(key).set(t); return true; },
+    });
+    _proxyCache.set(obj, p);
+  }
+  return p;
+}
+
+// Apply a nested mutation WITHOUT notifying — for high-frequency writes (e.g. the ship energy
+// interpolation) that drive their own local display and must not churn every subscriber each tick.
+export function mutateSilently(key, fn) { fn(_data[key]); }
+
 // ── S: imperative facade over the writables (reads = mirror, writes = mirror + store) ─────────────
 const S = new Proxy(_data, {
+  get(target, key) {
+    return DEEP_REACTIVE_KEYS.has(key) ? _reactiveWrap(key, target[key]) : target[key];
+  },
   set(target, key, value) {
     target[key] = value;
     storeOf(key).set(value);

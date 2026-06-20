@@ -7,7 +7,7 @@
  * here; modules subscribe to events via onSSEEvent as before.
  */
 
-import { S, RT } from './app-state.js';
+import { S, RT, touch } from './app-state.js';
 import { API } from './api.js';
 
 let _sseRetryMs = 2000;
@@ -90,8 +90,8 @@ function startSSE() {
   src.addEventListener('planet', (e) => {
     const data = JSON.parse(e.data);
     const idx = S.planets.findIndex(p => p.id === data.id);
-    if (idx !== -1) Object.assign(S.planets[idx], data);
-    if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);
+    if (idx !== -1) { Object.assign(S.planets[idx], data); touch('planets'); }   // array elements aren't deep-reactive
+    if (S.currentPlanet?.id === data.id) Object.assign(S.currentPlanet, data);   // currentPlanet is deep-reactive → auto-notifies
     (_sseHandlers['planet'] || []).forEach(fn => fn(data));
   });
   // Named event: ship state change from tick
