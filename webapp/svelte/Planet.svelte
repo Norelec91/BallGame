@@ -16,6 +16,7 @@
   } from '../lib/app-core.js';
   import { projectPlanetNativeBalls } from '../lib/projection.js';
   import { inventoryItemBallColor } from '../lib/inventory-format.js';
+  import { sStore } from './store.js';
   // Phase B: the engine owns the planet globe (it pauses the galaxy while a planet is dived). The HUD
   // drives it through dive()/updatePlanet()/surface() instead of the window.*PlanetViewer API directly.
   import { dive, updatePlanet, updateDivePlanet, surface } from '../lib/game-engine.js';
@@ -156,9 +157,10 @@
   let loading = true;
   let error = '';
   let mode = 'none';        // 'none' | 'enemy' | 'planet'
-  let isOwner = false;
-  let isGameOwner = false;   // game owner/admin — may designate any planet a sanctuary
-  let shipHere = false;
+  // Owner/presence gates are DERIVED (reactive) from the live ship/player stores + p, so they stay correct
+  // when the planet is conquered or the ship moves/arrives while this screen is open — not just at load().
+  const playerStore = sStore('player');
+  const shipStore = sStore('ship');
   let canAct = false;       // enemy view with ship in orbit
   let planetItems = [];     // owner deposit
   let claimShipItems = [];
@@ -180,6 +182,9 @@
   // reading diag.* on null would throw and abort the render (leaving the planet view broken, globe unloaded).
   $: diag = biosphereDiagnostics(p || {});
   $: claimed = !!p?.owner_id;
+  $: isOwner = !!(p && p.owner_id === $playerStore?.id);
+  $: isGameOwner = !!($playerStore?.is_admin || $playerStore?.is_owner);   // game owner/admin — may set any planet a sanctuary
+  $: shipHere = !!(p && (gateTick, shipAtPlanet($shipStore, p)));
   $: showBiology = mode === 'enemy' || isOwner || shipHere;
   $: showClaim = mode === 'planet' && shipHere && !p?.owner_id;
   $: depositSummary = summarizeDeposit(planetItems);
@@ -247,16 +252,15 @@
     if (!pp && !traveling) pp = await getShipOrbitPlanet(S.ship);
     if (!pp) { mode = 'none'; loading = false; return; }
     S.currentPlanet = pp;
-    shipHere = shipAtPlanet(S.ship, pp);
-    isOwner = pp.owner_id === S.player?.id;
-    isGameOwner = !!(S.player?.is_admin || S.player?.is_owner);
-    if (!shipHere && !isOwner) { p = pp; mode = 'enemy'; canAct = false; loading = false; afterRender(); return; }
+    const here0 = shipAtPlanet(S.ship, pp);
+    const owner0 = pp.owner_id === S.player?.id;
+    if (!here0 && !owner0) { p = pp; mode = 'enemy'; canAct = false; loading = false; afterRender(); return; }
     try {
       const pd = await api('GET', `/planets/${pp.id}`);
       S.currentPlanet = pd;
       const pdIsOwner = pd.owner_id === S.player?.id;
       if (pdIsOwner) planetItems = await getPlanetInventory(pd.id);
-      if (shipHere) {
+      if (here0) {
         const sd = S.ship ? await api('GET', `/ships/${S.ship.id}`) : null;
         if (sd) S.ship = syncShipTravelAnimation(sd);
         if (pd.owner_id && !pdIsOwner) { p = pd; mode = 'enemy'; canAct = true; loading = false; afterRender(); return; }
@@ -264,8 +268,6 @@
       }
     } catch (e) { error = errorMessage(e); loading = false; return; }
     p = S.currentPlanet;
-    isOwner = p.owner_id === S.player?.id;
-    shipHere = shipAtPlanet(S.ship, p);
     S.planetInventoryItems = planetItems;
     mode = 'planet';
     loading = false;
