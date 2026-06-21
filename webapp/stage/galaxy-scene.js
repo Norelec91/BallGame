@@ -255,7 +255,9 @@ function createGalaxyScene(deps) {
   const routeLine = new Line2(new LineGeometry(), registerLineMaterial(new LineMaterial({
     color: new THREE.Color('#00b4d8'), transparent: true, opacity: 0.6, linewidth: ROUTE_LINE_PX, worldUnits: false,
     dashed: true, dashSize: 1, gapSize: 1, depthTest: false })));
-  routeLine.visible = false; routeLine.frustumCulled = false; routeLine.renderOrder = 3;
+  // renderOrder 8: above the planet dots (5) and sanctuary stars (6) so the ship route is not hidden by
+  // planets, still below the ships (20+) which stay on top.
+  routeLine.visible = false; routeLine.frustumCulled = false; routeLine.renderOrder = 8;
   scene.add(routeLine);
 
   const shipSelRing = makeRing(0x00b4d8); shipSelRing.visible = false; shipSelRing.renderOrder = 21; overlayScene.add(shipSelRing);
@@ -913,7 +915,8 @@ function createGalaxyScene(deps) {
     const g = new LineGeometry(); g.setPositions(pts);
     const mat = registerLineMaterial(new LineMaterial({ color: new THREE.Color(routeHex), transparent: true, opacity: 0.85, linewidth: PATH_LINE_PX, worldUnits: false, depthTest: false }));
     pathLine = new Line2(g, mat);
-    pathLine.renderOrder = 2; pathLine.frustumCulled = false;
+    // renderOrder 7: above the planet dots (5) / sanctuary stars (6) so the path is not hidden by planets.
+    pathLine.renderOrder = 7; pathLine.frustumCulled = false;
     scene.add(pathLine);
   }
 
