@@ -175,7 +175,7 @@
   // Recompute whenever the deposit refreshes (planetItems) or a tick/transfer fires (gateTick).
   const depositTransferTarget = () => (shipAtPlanet(S.ship, S.currentPlanet) && S.shipHoldTransferReady !== false && S.currentPlanet)
     ? S.currentPlanet.id : null;
-  $: depositPlanetId = (planetItems, gateTick, depositTransferTarget());
+  $: depositPlanetId = ($shipStore, planetItems, gateTick, depositTransferTarget());
 
   // Always an object (never null): the template reads diag.stability/diag.production, and during a reactive
   // flush the inner bindings can update with p transiently null before the {:else} block is torn down —
@@ -195,8 +195,11 @@
   $: claimHaveRed = ballQty(claimShipItems, 'red');
   // gate-dependent derivations reference gateTick + p + S.ship so they recompute on the 1s tick.
   // Never null (same reason as diag): the template iterates terraformRows[attr]; transient null would throw.
-  $: terraformRows = (gateTick, p) ? { atmosphere: [terraformPreview(p, 'atmosphere', false), terraformPreview(p, 'atmosphere', true)], temperature: [terraformPreview(p, 'temperature', false), terraformPreview(p, 'temperature', true)] } : { atmosphere: [], temperature: [] };
-  $: bioSteps = (gateTick, p && diag) ? _BIO_CHAIN.map((step) => {
+  // $shipStore is a dependency because the gate functions (terraformBlockReason/bioActionState) read the
+  // ship (energy, presence, terraform module) — without it these recompute only on the 1s gateTick, which
+  // is what made the "Add plant" button flicker after spending energy on "Add grass".
+  $: terraformRows = ($shipStore, gateTick, p) ? { atmosphere: [terraformPreview(p, 'atmosphere', false), terraformPreview(p, 'atmosphere', true)], temperature: [terraformPreview(p, 'temperature', false), terraformPreview(p, 'temperature', true)] } : { atmosphere: [], temperature: [] };
+  $: bioSteps = ($shipStore, gateTick, p && diag) ? _BIO_CHAIN.map((step) => {
     const count = bioCount(p, step.attr);
     const target = Math.max(1, diag.level);
     let tone = 'ready';
@@ -371,6 +374,9 @@
         p[namesAttr] = [...p[namesAttr], r.name];
         if (S.currentPlanet) { S.currentPlanet[countAttr] = r.count; if (Number.isFinite(r.new_stability)) S.currentPlanet.stability = r.new_stability; S.currentPlanet[namesAttr] = p[namesAttr]; }
       }
+      // Optimistically reflect the spent energy so the next step's gate (which unlocks as the bio count
+      // rises) doesn't render for a frame with stale pre-spend energy; loadShip reconciles the exact value.
+      if (S.ship) S.ship.energy = Math.max(0, Number(S.ship.energy || 0) - GAME.BIO_ENERGY_COST);
       p = p; gateTick++;
       const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
       if (newStability > oldStability) sensory('stability', newStability - oldStability);

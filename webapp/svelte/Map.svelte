@@ -37,6 +37,8 @@
   let panelEl;
   let loadError = '';
   const worldSelection = sStore('worldSelection');
+  const shipStore = sStore('ship');
+  const playerStore = sStore('player');
   $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
 
   // On selecting a planet/node, centre it in the visible area ABOVE the panel — but at the CURRENT zoom
@@ -158,7 +160,10 @@
     } else addMove(nodeId);
     return a;
   }
-  $: actions = (waypointNodeIds, actionsFor(selected));
+  // $shipStore/$playerStore are dependencies because actionsFor() gates Move/Conquer/Claim/Waypoint on the
+  // ship's position and the player's ownership — so the menu refreshes when the ship arrives/leaves or
+  // ownership changes, not only when the selection or waypoint set changes.
+  $: actions = ($shipStore, $playerStore, waypointNodeIds, actionsFor(selected));
 
   // ── sensors ──
   async function refreshSensors() {
