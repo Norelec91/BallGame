@@ -223,7 +223,7 @@ function surfaceParams(atmosphere, temperature, grass = 0, plants = 0, trees = 0
   const theme = hue || 0;
   const warm = clamp01((temperature - 50) / 30);
   const cold = clamp01((50 - temperature) / 35);
-  const lava = t >= 0.85 ? Math.pow((temperature - 85) / 15, 2) : 0;
+  const lava = t >= 0.75 ? Math.pow((temperature - 75) / 25, 2) : 0;
   const ice = t <= 0.25 ? Math.pow((25 - temperature) / 25, 2) : 0;
   const sat = 0.5 + ALIENNESS * 0.32;
 
