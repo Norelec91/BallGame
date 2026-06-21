@@ -251,6 +251,17 @@ function surfaceParams(atmosphere, temperature, grass = 0, plants = 0, trees = 0
   if (pF > 0) c4 = lerp3(c4, setHueKeepL(c4, 115), pF * 0.4);
   if (tF > 0) c5 = lerp3(c5, setHueKeepL(c5, 135), tF * 0.4);
 
+  // scorched land: the hot twin of the snow that creeps DOWN from 65 — charred ground creeps UP from 35,
+  // darkening land toward charcoal before the lava palette takes over at 75. Same shape (squared, width 65)
+  // mirrored about 50, so both temperature extremes get a progressive cover before their extreme palette.
+  const scorch = temperature > 35 ? Math.pow((temperature - 35) / 65, 2) : 0;
+  if (scorch > 0) {
+    const CHAR = hd(18, 0.35, 0.08);
+    c3 = lerp3(c3, CHAR, scorch * 0.7);
+    c4 = lerp3(c4, CHAR, scorch * 0.7);
+    c5 = lerp3(c5, CHAR, scorch * 0.6);
+  }
+
   // lava/ice blend at the temperature extremes
   const LAVA = [[0.02, 0.01, 0.01], [0.12, 0.03, 0.01], [0.30, 0.07, 0.01], [0.75, 0.22, 0.03], [0.98, 0.55, 0.05]];
   const ICE = [[0.05, 0.07, 0.14], [0.14, 0.20, 0.32], [0.30, 0.40, 0.55], [0.52, 0.64, 0.76], [0.74, 0.83, 0.92]];
