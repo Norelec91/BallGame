@@ -2,20 +2,14 @@
   // Faction control panel — create/join (accept invites), member roster, members-only chat, and the
   // leader controls (invite happens from a player's profile; here: transfer leadership, kick, disband,
   // and leave for members). Reuses the chat markup pattern from Map.svelte's planet chat.
-  import { onMount, onDestroy, tick } from 'svelte';
-  import { S, api, navigate, onSSEEvent, showTopAlert, errorMessage, loadShip } from '../lib/app-core.js';
+  import { onMount } from 'svelte';
+  import { api, navigate, showTopAlert, errorMessage, loadShip } from '../lib/app-core.js';
 
   let loading = true;
   let panel = null;          // { faction, members, is_leader, invites }
   let createName = '';
   let createTag = '';
   let busy = false;
-
-  // chat
-  let messages = [];
-  let chatText = '';
-  let chatLoading = false;
-  let chatHistoryEl;
   let transferTarget = '';   // selected member id for leadership transfer
 
   $: faction = panel?.faction || null;
@@ -23,41 +17,13 @@
   $: isLeader = !!panel?.is_leader;
   $: invites = panel?.invites || [];
 
-  const chatTime = (m) => new Date(m.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-  async function scrollChatToBottom() {
-    await tick();
-    if (chatHistoryEl) chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight;
-  }
-
-  function appendMsg(m) {
-    if (!m || messages.some((x) => x.id === m.id)) return;   // de-dupe SSE echo
-    messages = [...messages, m];
-    scrollChatToBottom();
-  }
-
   async function loadPanel() {
     panel = await api('GET', '/factions/mine');
-  }
-
-  async function loadChat() {
-    if (!faction) return;
-    chatLoading = true;
-    try {
-      const res = await api('GET', `/factions/${faction.id}/chat`);
-      messages = res.messages || [];
-      scrollChatToBottom();
-    } catch (e) {
-      showTopAlert('err', errorMessage(e));
-    } finally {
-      chatLoading = false;
-    }
   }
 
   onMount(async () => {
     try {
       await loadPanel();
-      if (faction) await loadChat();
     } catch (e) {
       showTopAlert('err', errorMessage(e));
     } finally {
@@ -65,13 +31,9 @@
     }
   });
 
-  const off = onSSEEvent('faction_chat', (m) => { if (faction && m && m.faction_id === faction.id) appendMsg(m); });
-  onDestroy(() => off && off());
-
-  // After any membership change, reload the panel + chat and refresh the ship so the map faction tag updates.
+  // After any membership change, reload the panel and refresh the ship so the map faction tag updates.
   async function applyPanel(updated) {
     panel = updated;
-    if (faction) await loadChat(); else messages = [];
     loadShip().catch(() => {});
   }
 
@@ -99,16 +61,6 @@
     try { await api('POST', `/factions/invites/${id}/decline`); await loadPanel(); }
     catch (e) { showTopAlert('err', errorMessage(e)); }
     finally { busy = false; }
-  }
-
-  async function sendChat() {
-    const text = chatText.trim();
-    if (!text || !faction) return;
-    try {
-      const m = await api('POST', `/factions/${faction.id}/chat`, { text });
-      chatText = '';
-      appendMsg(m);   // SSE echo de-duped by id
-    } catch (e) { showTopAlert('err', errorMessage(e)); }
   }
 
   async function transfer() {
@@ -207,24 +159,7 @@
 
   <div class="section">
     <div class="card-title">Faction chat</div>
-    <div class="chat-history" bind:this={chatHistoryEl} style="max-height:240px;overflow-y:auto">
-      {#if chatLoading}<div class="empty-muted">LOADING…</div>
-      {:else if !messages.length}<div class="empty-muted">NO MESSAGES</div>
-      {:else}
-        {#each messages as m (m.id)}
-          {@const mine = m.sender_id === S.player?.id}
-          <div class="dm-msg" class:dm-mine={mine}>
-            <div class="dm-msg-meta">{mine ? 'YOU' : (m.sender_username || '?')} · {chatTime(m)}</div>
-            <div class="dm-msg-text">{m.text}</div>
-          </div>
-        {/each}
-      {/if}
-    </div>
-    <div class="rts-modal-compose">
-      <input type="text" maxlength="500" placeholder="Message..." autocomplete="off"
-        bind:value={chatText} on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendChat(); } }}>
-      <button class="btn btn-primary" type="button" on:click={sendChat}>SEND</button>
-    </div>
+    <button class="btn btn-primary btn-full" type="button" on:click={() => navigate('faction-chat')}>Open faction chat</button>
   </div>
 
   <div class="section">
