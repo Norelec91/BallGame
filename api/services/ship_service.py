@@ -89,6 +89,7 @@ def get_visible_ship_markers(db: Session, player) -> List[MapShipMarker]:
             tier=tier,
             owner_id=ship.owner_id if identified else None,
             name=ship.name if identified else None,
+            faction_tag=(ship.owner.faction_tag if identified and ship.owner else None),
             current_node_id=ship.current_node_id,
             next_hop_node_id=ship.next_hop_node_id,
             departure_epoch_seconds=ship.departure_epoch_seconds,

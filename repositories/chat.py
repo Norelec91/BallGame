@@ -2,7 +2,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from models import DirectMessage, PlanetChatMessage
+from models import DirectMessage, FactionChatMessage, PlanetChatMessage
 
 
 def get_conversation(db: Session, player_a: int, player_b: int, limit: int = 50) -> list:
@@ -48,6 +48,29 @@ def get_planet_chat_messages(db: Session, node_id: int, limit: int = 50) -> list
 def add_planet_chat_message(db: Session, node_id: int, sender_id: int, text: str) -> PlanetChatMessage:
     msg = PlanetChatMessage(
         node_id=node_id,
+        sender_id=sender_id,
+        text=text,
+        created_at=int(time.time()),
+    )
+    db.add(msg)
+    return msg
+
+
+def get_faction_chat_messages(db: Session, faction_id: int, limit: int = 50) -> list:
+    # The most recent `limit` messages, returned oldest→newest (mirrors get_planet_chat_messages).
+    rows = (
+        db.query(FactionChatMessage)
+        .filter(FactionChatMessage.faction_id == faction_id)
+        .order_by(FactionChatMessage.created_at.desc(), FactionChatMessage.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return list(reversed(rows))
+
+
+def add_faction_chat_message(db: Session, faction_id: int, sender_id: int, text: str) -> FactionChatMessage:
+    msg = FactionChatMessage(
+        faction_id=faction_id,
         sender_id=sender_id,
         text=text,
         created_at=int(time.time()),

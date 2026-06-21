@@ -109,6 +109,12 @@ class ShipResponse(ShipBase, OrmBaseModel):
 
     @computed_field
     @property
+    def faction_tag(self) -> Optional[str]:
+        """The owner's faction tag, shown after the ship name on the map. None when unaffiliated."""
+        return self.owner.faction_tag if self.owner else None
+
+    @computed_field
+    @property
     def upgrade_cost(self) -> Optional[int]:
         """Balls to raise this ship one level, or None when already at max level."""
         return next_ship_upgrade_cost(self.level)
@@ -232,6 +238,7 @@ class MapShipMarker(BaseModel):
     tier: str
     owner_id: Optional[int] = None
     name: Optional[str] = None
+    faction_tag: Optional[str] = None   # owner's faction tag (intel tier only); rendered after the name
     current_node_id: Optional[int] = None
     next_hop_node_id: Optional[int] = None
     departure_epoch_seconds: int = 0

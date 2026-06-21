@@ -2,7 +2,7 @@
   // Manage Profile screen — ported from app-profile.js. Username (read-only), password change, and
   // the player color picker. Color/password are committed together by Save (nothing saves on a swatch
   // click). Reuses the auth helpers from app-core (external).
-  import { S, api, errorMessage, showTopAlert, saveAuth, PLAYER_COLORS } from '../lib/app-core.js';
+  import { S, api, errorMessage, showTopAlert, saveAuth, navigate, PLAYER_COLORS } from '../lib/app-core.js';
   import { sStore } from './store.js';
 
   // Track the global player so the display reflects any reassignment (e.g. saveAuth after a profile save).
@@ -81,6 +81,17 @@
       <button class="btn btn-primary btn-full" on:click={save} disabled={saving}>
         <svg class="rts-icon" aria-hidden="true"><use href="#rts-ok"></use></svg>
         Save changes
+      </button>
+    </div>
+  </section>
+
+  <section class="section profile-section">
+    <div class="card-title profile-card-title">
+      <span>Faction</span>
+    </div>
+    <div class="profile-actions-inline">
+      <button class="btn btn-primary btn-full" type="button" on:click={() => navigate('faction')}>
+        Open faction panel
       </button>
     </div>
   </section>

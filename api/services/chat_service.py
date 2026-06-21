@@ -1,4 +1,4 @@
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 from api.schemas.chat import (
     ConversationResponse,
@@ -6,15 +6,19 @@ from api.schemas.chat import (
     PlanetChatMessageResponse,
     PlanetChatResponse,
 )
+from api.schemas.faction import FactionChatMessageResponse, FactionChatResponse
 from api.schemas.limits import CHAT_MESSAGE_MAX_LENGTH
 from api.services.after_commit import enqueue_after_commit, publish_after_commit
-from models import Planet, Ship
+from models import Planet, Player, Ship
 from repositories.chat import (
     add_direct_message,
+    add_faction_chat_message,
     add_planet_chat_message,
     get_conversation,
+    get_faction_chat_messages,
     get_planet_chat_messages,
 )
+from repositories.factions import get_members
 from repositories.notifications import add_notification
 
 
@@ -82,4 +86,33 @@ def send_planet_chat_message(db, ship, text: str) -> PlanetChatMessageResponse:
     from api.services import telegram_chat_bridge_service
     if telegram_chat_bridge_service.is_bridge_node(db, node_id):
         enqueue_after_commit(db, lambda: telegram_chat_bridge_service.forward_to_group(response.sender_username, text))
+    return response
+
+
+def _faction_id_or_400(player: Player) -> int:
+    if not player.faction_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You are not in a faction")
+    return player.faction_id
+
+
+def get_faction_chat_history(db, player) -> FactionChatResponse:
+    faction_id = _faction_id_or_400(player)
+    msgs = [FactionChatMessageResponse.from_msg(m) for m in get_faction_chat_messages(db, faction_id)]
+    return FactionChatResponse(messages=msgs, count=len(msgs))
+
+
+def send_faction_chat_message(db, player, text: str) -> FactionChatMessageResponse:
+    faction_id = _faction_id_or_400(player)
+    text = text.strip()
+    if not text:
+        raise HTTPException(422, "Message cannot be empty")
+    if len(text) > CHAT_MESSAGE_MAX_LENGTH:
+        raise HTTPException(422, f"Message too long (max {CHAT_MESSAGE_MAX_LENGTH} chars)")
+    msg = add_faction_chat_message(db, faction_id, player.id, text)
+    db.flush()
+    response = FactionChatMessageResponse.from_msg(msg)
+    # Live delivery to every faction member (including the sender, so other open tabs update).
+    payload = response.model_dump()
+    for member in get_members(db, faction_id):
+        publish_after_commit(db, member.id, "faction_chat", payload)
     return response

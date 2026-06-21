@@ -1043,6 +1043,26 @@ def _m_0051_drop_onboarding_columns(db) -> None:
         db.execute(text(f"ALTER TABLE players DROP COLUMN IF EXISTS {col}"))
 
 
+def _m_0052_players_faction_id(db) -> None:
+    """Add players.faction_id (BIGINT, nullable, FK -> factions ON DELETE SET NULL): the faction a
+    player belongs to, NULL when unaffiliated. The factions / faction_invites / faction_chat_messages
+    tables are new, so create_all() makes them before migrations run; this only adds the column + FK to
+    the pre-existing players table. Idempotent via ADD COLUMN IF NOT EXISTS and a guarded FK add (the
+    constraint is created only when absent), so a no-op on a fresh database whose models.py already
+    defines the column and constraint."""
+    db.execute(text("ALTER TABLE players ADD COLUMN IF NOT EXISTS faction_id BIGINT"))
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF NOT EXISTS (SELECT 1 FROM information_schema.table_constraints "
+        "WHERE constraint_name = 'fk_players_faction' AND table_name = 'players') THEN "
+        "  ALTER TABLE players ADD CONSTRAINT fk_players_faction "
+        "  FOREIGN KEY (faction_id) REFERENCES factions (id) ON DELETE SET NULL; "
+        "END IF; "
+        "END $$;"
+    ))
+    db.execute(text("CREATE INDEX IF NOT EXISTS ix_players_faction_id ON players (faction_id)"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1295,6 +1315,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0051_drop_onboarding_columns",
         "Drop the dead players.onboarding_* columns (onboarding system removed)",
         _m_0051_drop_onboarding_columns,
+    ),
+    (
+        "0052_players_faction_id",
+        "Add players.faction_id (BIGINT, nullable, FK -> factions ON DELETE SET NULL) for faction membership",
+        _m_0052_players_faction_id,
     ),
 ]
 

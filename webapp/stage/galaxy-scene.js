@@ -599,7 +599,9 @@ function createGalaxyScene(deps) {
         if (zo <= 0) continue;
         const color = own ? (deps.ownColor ? deps.ownColor() : '#00b4d8')
           : (m.tier === 'intel' && m.owner_id != null ? playerColor(m.owner_id) : '#7aaabb');
-        const t = textTexture(m.name, color, '', 9, false);
+        // Append the owner's faction tag after the ship name, e.g. "Voyager [VOID]".
+        const label = m.faction_tag ? `${m.name} ${m.faction_tag}` : m.name;
+        const t = textTexture(label, color, '', 9, false);
         cands.push({ key: 's' + m.id, t, wx: h.wx, wy: h.wy, gap: 11, badge: false, priority: own ? 700 : 400, zo, cx: h.x, cy: h.y + 11 });
       }
 

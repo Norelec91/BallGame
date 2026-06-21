@@ -171,6 +171,14 @@ function startSSE() {
   _on(src, 'planet_chat', (data) => {
     (_sseHandlers['planet_chat'] || []).forEach(fn => fn(data));
   });
+  // Named event: a faction invite addressed to this player (drives the accept/decline modal)
+  _on(src, 'faction_invite', (data) => {
+    (_sseHandlers['faction_invite'] || []).forEach(fn => fn(data));
+  });
+  // Named event: incoming faction (members-only) chat message
+  _on(src, 'faction_chat', (data) => {
+    (_sseHandlers['faction_chat'] || []).forEach(fn => fn(data));
+  });
   src.onerror = () => { _reconnect(); };
 }
 

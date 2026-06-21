@@ -38,6 +38,9 @@ class PlayerPublicResponse(OrmBaseModel):
     doronzo_planets_conquered: int = 0
     combat_unlocked: bool = Field(default=False, exclude=True)
     color_index: Optional[int] = None
+    faction_id: Optional[int] = None
+    faction_name: Optional[str] = None
+    faction_tag: Optional[str] = None
 
     @computed_field
     @property

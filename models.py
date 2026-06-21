@@ -35,6 +35,9 @@ class Player(Base):
     telegram_username = Column(String(32), nullable=True)
     is_owner          = Column(Boolean,    default=False)
     is_admin          = Column(Boolean,    default=False)
+    # The faction this player belongs to, or NULL when unaffiliated. SET NULL on faction delete so a
+    # disbanded faction leaves its members unaffiliated (the service also clears these explicitly).
+    faction_id        = Column(BigInteger, ForeignKey("factions.id", name="fk_players_faction", ondelete="SET NULL"), nullable=True, index=True)
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
     doronzo_planets_conquered = Column(Integer, default=0, nullable=False, server_default="0")
@@ -42,6 +45,15 @@ class Player(Base):
     # Chosen player color: a 1-based index into game.constants.PLAYER_COLORS. NULL = use the default
     # id-rotation color. Range is validated in the API (players endpoint) against the palette length.
     color_index       = Column(Integer,    nullable=True)
+    faction           = relationship("Faction", foreign_keys=[faction_id])
+
+    @property
+    def faction_name(self):
+        return self.faction.name if self.faction else None
+
+    @property
+    def faction_tag(self):
+        return self.faction.tag if self.faction else None
 
 
 class SpaceNode(Base):
@@ -323,6 +335,55 @@ class PlanetChatMessage(Base):
     # NULL for messages bridged in from Telegram (no player author); then external_name holds the display name.
     sender_id  = Column(BigInteger, ForeignKey("players.id",     name="fk_sanctmsg_sender", ondelete="CASCADE"), nullable=True, index=True)
     external_name = Column(String(64), nullable=True)
+    text       = Column(Text, nullable=False)
+    created_at = Column(BigInteger, nullable=False)
+    sender     = relationship("Player", foreign_keys=[sender_id])
+
+
+class Faction(Base):
+    """A player-formed group: a unique name plus a unique short tag/abbreviation shown after member
+    ship names on the map. One member is the leader (Faction.leader_id), who can invite, kick, transfer
+    leadership and disband. Membership lives on Player.faction_id."""
+    __tablename__ = "factions"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_factions_name"),
+        UniqueConstraint("tag", name="uq_factions_tag"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    name       = Column(String(32), nullable=False)
+    tag        = Column(String(5),  nullable=False)   # 1–5 chars, stored upper-cased; the map suffix
+    leader_id  = Column(BigInteger, ForeignKey("players.id", name="fk_factions_leader", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(BigInteger, nullable=False)
+    leader     = relationship("Player", foreign_keys=[leader_id])
+
+
+class FactionInvite(Base):
+    """A pending invitation for a player to join a faction (invite-only membership). The invitee accepts
+    or declines; one row per (faction, invitee). Cleared on accept/decline and on faction disband."""
+    __tablename__ = "faction_invites"
+    __table_args__ = (
+        UniqueConstraint("faction_id", "invitee_id", name="uq_faction_invites_faction_invitee"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    faction_id = Column(BigInteger, ForeignKey("factions.id", name="fk_faction_invites_faction", ondelete="CASCADE"), nullable=False, index=True)
+    inviter_id = Column(BigInteger, ForeignKey("players.id",  name="fk_faction_invites_inviter", ondelete="CASCADE"), nullable=False)
+    invitee_id = Column(BigInteger, ForeignKey("players.id",  name="fk_faction_invites_invitee", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(BigInteger, nullable=False)
+    faction    = relationship("Faction", foreign_keys=[faction_id])
+    inviter    = relationship("Player",  foreign_keys=[inviter_id])
+    invitee    = relationship("Player",  foreign_keys=[invitee_id])
+
+
+class FactionChatMessage(Base):
+    """A faction's private group-chat message, scoped to a faction (a chat room only members read/post).
+    Modeled on PlanetChatMessage but keyed by faction_id instead of a node."""
+    __tablename__ = "faction_chat_messages"
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    faction_id = Column(BigInteger, ForeignKey("factions.id", name="fk_factionmsg_faction", ondelete="CASCADE"), nullable=False, index=True)
+    sender_id  = Column(BigInteger, ForeignKey("players.id",  name="fk_factionmsg_sender",  ondelete="CASCADE"), nullable=True, index=True)
     text       = Column(Text, nullable=False)
     created_at = Column(BigInteger, nullable=False)
     sender     = relationship("Player", foreign_keys=[sender_id])

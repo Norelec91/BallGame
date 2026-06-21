@@ -9,6 +9,7 @@
   import Forge from './Forge.svelte';
   import Profile from './Profile.svelte';
   import PlayerProfile from './PlayerProfile.svelte';
+  import Faction from './Faction.svelte';
   import MyPlanets from './MyPlanets.svelte';
   import Ship from './Ship.svelte';
   import Planet from './Planet.svelte';
@@ -19,6 +20,7 @@
 
   const SCREENS = {
     login: Login, forge: Forge, profile: Profile, 'player-profile': PlayerProfile,
+    faction: Faction,
     myplanets: MyPlanets, ship: Ship, planet: Planet, 'attack-ship': AttackShip, map: Map,
   };
   $: Comp = SCREENS[$route] || null;

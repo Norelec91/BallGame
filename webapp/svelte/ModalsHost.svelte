@@ -3,7 +3,9 @@
   // position:fixed so placement doesn't matter). Each renders only when its S slice is set.
   import CombatPreviewModal from './CombatPreviewModal.svelte';
   import CombatResultModal from './CombatResultModal.svelte';
+  import FactionInviteModal from './FactionInviteModal.svelte';
 </script>
 
 <CombatPreviewModal />
 <CombatResultModal />
+<FactionInviteModal />

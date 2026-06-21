@@ -24,6 +24,22 @@
   let catalog = [];        // owner-only: catalog of existing titles to pick from
   let pickText = '';       // owner-only: selected existing title (the <select>)
   let assignText = '';     // owner-only: new title text to create
+  let myFaction = null;    // the viewer's faction panel, to gate the "Invite to faction" action
+  let inviting = false;
+
+  // The viewer can invite this player when they lead a faction and the target is an inviteable human
+  // (a real player, not self, not already in any faction).
+  $: canInvite = !!(myFaction?.is_leader && !isNpc && !isMe && playerData && !playerData.faction_id);
+
+  async function inviteToFaction() {
+    if (!myFaction?.faction || inviting) return;
+    inviting = true;
+    try {
+      await api('POST', `/factions/${myFaction.faction.id}/invite`, { player_id: Number(player_id) });
+      showTopAlert('ok', `Invited ${displayName} to ${myFaction.faction.name}.`);
+    } catch (e) { showTopAlert('err', errorMessage(e)); }
+    finally { inviting = false; }
+  }
 
   // The game owner can award/remove titles from any profile.
   const isGameOwner = !!(S.player?.is_admin || S.player?.is_owner);
@@ -89,6 +105,7 @@
     if (!isNpc) {
       await refreshTitles();
       if (isGameOwner) { try { catalog = await api('GET', '/titles/'); } catch { /* optional */ } }
+      if (!isMe) { try { myFaction = await api('GET', '/factions/mine'); } catch { /* invite gate is optional */ } }
     }
     loading = false;
   });
@@ -113,6 +130,13 @@
     {#if capital}<Row label="Capital">{capital.name}</Row>{/if}
     {#if ascension !== null && ascension !== undefined}<Row label="Ascension"><Icon name="asc" /> {fmtNumber(ascension)}</Row>{/if}
     {#if doronzoCount !== null && doronzoCount !== undefined}<Row label="Doronzo planets">{fmtNumber(doronzoCount)}</Row>{/if}
+    {#if !isNpc && playerData?.faction_name}<Row label="Faction">{playerData.faction_name} [{playerData.faction_tag}]</Row>{/if}
+    {#if canInvite}
+      <div class="row" style="border-bottom:none">
+        <span class="label">Faction</span>
+        <span class="value"><button class="btn btn-primary btn-sm" type="button" disabled={inviting} on:click={inviteToFaction}>Invite to faction</button></span>
+      </div>
+    {/if}
     {#if rel !== null}
       <div class="row" style="border-bottom:none"><span class="label">Relationship</span><span class="value">{relText(rel)}</span></div>
       <div class="bio-health-meter" style="margin-top:6px">
