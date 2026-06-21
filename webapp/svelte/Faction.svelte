@@ -3,7 +3,7 @@
   // leader controls (invite happens from a player's profile; here: transfer leadership, kick, disband,
   // and leave for members). Reuses the chat markup pattern from Map.svelte's planet chat.
   import { onMount } from 'svelte';
-  import { api, navigate, showTopAlert, errorMessage, loadShip } from '../lib/app-core.js';
+  import { S, api, navigate, showTopAlert, errorMessage, loadShip } from '../lib/app-core.js';
 
   let loading = true;
   let panel = null;          // { faction, members, is_leader, invites }
@@ -147,7 +147,7 @@
     {#each members as m (m.id)}
       <div class="row">
         <span class="label">
-          <button class="btn btn-ghost btn-sm" type="button" on:click={() => openMember(m)}>{m.username}</button>
+          <button class="btn btn-ghost owner-profile-btn planet-owner-name-link" class:text-self={m.id === S.player?.id} type="button" on:click={() => openMember(m)}>{m.username}</button>
           {#if m.is_leader}<span class="text-muted">· leader</span>{/if}
         </span>
         {#if isLeader && !m.is_leader}
