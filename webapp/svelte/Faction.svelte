@@ -140,8 +140,9 @@
     {/if}
   </div>
 {:else}
-  <!-- In a faction: header, roster, chat and controls. -->
-  <div class="section">
+  <!-- In a faction: header, roster, chat and controls. #faction-command scopes the player-name link
+       style (style.css), the same way #planet-command / #ship-command do for those panels. -->
+  <div id="faction-command" class="section">
     <div class="card-title">{faction.name} <span class="text-muted">[{faction.tag}]</span></div>
     <div class="row"><span class="label">Members</span><span class="value">{members.length}</span></div>
     {#each members as m (m.id)}

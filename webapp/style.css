@@ -1932,25 +1932,25 @@ color:rgba(255,211,106,.62);
   color:var(--text-bright)!important;
 }
 /* Planet/ship owner link: match leaderboard player-name link */
-#planet-command .planet-owner-name-link,#map-info .planet-owner-name-link,#ship-command .planet-owner-name-link{
+#planet-command .planet-owner-name-link,#map-info .planet-owner-name-link,#ship-command .planet-owner-name-link,#faction-command .planet-owner-name-link{
 appearance:none !important;-webkit-appearance:none !important;min-width:0 !important;max-width:100% !important;width:auto !important;height:auto !important;min-height:0 !important;padding:1px 0 !important;margin:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;color:rgba(208,234,248,.92)!important;display:inline-block !important;overflow:hidden !important;text-overflow:ellipsis !important;white-space:nowrap !important;font:inherit !important;font-size:11px !important;font-weight:700 !important;line-height:1.2 !important;letter-spacing:.035em !important;text-align:left !important;text-transform:none !important;text-shadow:1px 1px 0 #000;cursor:pointer;transform:none !important;
 }
-#planet-command .planet-owner-name-link::after,#map-info .planet-owner-name-link::after,#ship-command .planet-owner-name-link::after{
+#planet-command .planet-owner-name-link::after,#map-info .planet-owner-name-link::after,#ship-command .planet-owner-name-link::after,#faction-command .planet-owner-name-link::after{
 content:'›';margin-left:5px;color:rgba(68,208,191,.55);font-size:12px;vertical-align:-0.02em;
 }
-#planet-command .planet-owner-name-link:hover,#planet-command .planet-owner-name-link:focus-visible,#map-info .planet-owner-name-link:hover,#map-info .planet-owner-name-link:focus-visible,#ship-command .planet-owner-name-link:hover,#ship-command .planet-owner-name-link:focus-visible{
+#planet-command .planet-owner-name-link:hover,#planet-command .planet-owner-name-link:focus-visible,#map-info .planet-owner-name-link:hover,#map-info .planet-owner-name-link:focus-visible,#ship-command .planet-owner-name-link:hover,#ship-command .planet-owner-name-link:focus-visible,#faction-command .planet-owner-name-link:hover,#faction-command .planet-owner-name-link:focus-visible{
 color:var(--text-accent)!important;outline:none !important;text-decoration:none !important;
 }
-#planet-command .planet-owner-name-link:focus-visible,#map-info .planet-owner-name-link:focus-visible,#ship-command .planet-owner-name-link:focus-visible{
+#planet-command .planet-owner-name-link:focus-visible,#map-info .planet-owner-name-link:focus-visible,#ship-command .planet-owner-name-link:focus-visible,#faction-command .planet-owner-name-link:focus-visible{
 box-shadow:0 1px 0 rgba(68,208,191,.75)!important;
 }
-#planet-command .planet-owner-name-link:active,#map-info .planet-owner-name-link:active,#ship-command .planet-owner-name-link:active{
+#planet-command .planet-owner-name-link:active,#map-info .planet-owner-name-link:active,#ship-command .planet-owner-name-link:active,#faction-command .planet-owner-name-link:active{
 transform:none !important;filter:brightness(1.12);
 }
-#planet-command .planet-owner-name-link.text-self,#map-info .planet-owner-name-link.text-self,#ship-command .planet-owner-name-link.text-self{
+#planet-command .planet-owner-name-link.text-self,#map-info .planet-owner-name-link.text-self,#ship-command .planet-owner-name-link.text-self,#faction-command .planet-owner-name-link.text-self{
 color:var(--player-self)!important;
 }
-#planet-command .planet-owner-name-link.text-self::after,#map-info .planet-owner-name-link.text-self::after,#ship-command .planet-owner-name-link.text-self::after{
+#planet-command .planet-owner-name-link.text-self::after,#map-info .planet-owner-name-link.text-self::after,#ship-command .planet-owner-name-link.text-self::after,#faction-command .planet-owner-name-link.text-self::after{
 color:rgba(255,211,106,.62);
 }
 
