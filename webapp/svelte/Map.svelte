@@ -98,8 +98,8 @@
   $: identifiedContact = selected?.__shipKind && selected.__shipKind !== 'own'
     && selected.ship?.tier === 'intel' && selected.ship?.owner_id != null;
   $: contactOwnerName = identifiedContact
-    ? (((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel((S.mapDetectedShips || []).find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
-    : null;
+    ? ((sensors.find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel(sensors.find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
+    : null;   // read the reactive local `sensors` (not S.mapDetectedShips) so it tracks the sensor poll
 
   // Node ids the player already has as a waypoint (saved ones + the virtual defaults) — used to hide the
   // "Mark Waypoint" action once a node is saved.
@@ -447,7 +447,7 @@
           {#if selected}
             {#if selected.__shipKind === 'own'}
               <div class="row"><span class="entity-name"><Icon name="ship" /> {selected.ship.name || 'Your ship'}</span><span class="chip chip-accent">Your ship</span></div>
-              <Row label="Status">{shipVisuallyTraveling(S.ship) ? `In transit · ${eta(Math.max(0, shipEtaSecs(S.ship)))}` : 'Docked'}</Row>
+              <Row label="Status">{shipVisuallyTraveling($shipStore) ? `In transit · ${eta(Math.max(0, shipEtaSecs($shipStore)))}` : 'Docked'}</Row>
             {:else if selected.__shipKind}
               {#if !identifiedContact}
                 <div class="row"><span class="entity-name"><Icon name="ship" /> Unidentified contact</span><span class="chip">contact</span></div>
