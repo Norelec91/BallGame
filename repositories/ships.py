@@ -121,9 +121,24 @@ def used_hold(db, ship) -> int:
     return sum(r.quantity for r in db.query(Item).filter(Item.ship_id == ship.id).all())
 
 
+def _defending_owner_ids(db, owner_id: int) -> list[int]:
+    """The planet owner plus their faction allies (everyone sharing the owner's faction). NPCs and
+    unaffiliated players have no faction, so this is just [owner_id]."""
+    owner = db.get(Player, owner_id)
+    if owner is None or not owner.faction_id:
+        return [owner_id]
+    ally_ids = [pid for (pid,) in db.query(Player.id).filter(Player.faction_id == owner.faction_id).all()]
+    return ally_ids or [owner_id]
+
+
 def defender_ship_in_orbit(db, node_id: int, owner_id: int) -> Optional[Ship]:
+    """A parked, battle-ready ship guarding the planet: the owner's own ship OR a faction ally's (any
+    ship whose owner shares the planet owner's faction). Such a defender blocks conquest and other
+    hostile actions at the node until it is destroyed."""
+    if owner_id is None:
+        return None
     return db.query(Ship).filter(
-        Ship.owner_id == owner_id,
+        Ship.owner_id.in_(_defending_owner_ids(db, owner_id)),
         Ship.current_node_id == node_id,
         Ship.arrival_epoch_seconds == 0,
         Ship.hp > 1,
