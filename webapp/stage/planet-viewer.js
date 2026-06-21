@@ -264,7 +264,9 @@ function surfaceParams(atmosphere, temperature, grass = 0, plants = 0, trees = 0
 
   // lava/ice blend at the temperature extremes
   const LAVA = [[0.02, 0.01, 0.01], [0.12, 0.03, 0.01], [0.30, 0.07, 0.01], [0.75, 0.22, 0.03], [0.98, 0.55, 0.05]];
-  const ICE = [[0.05, 0.07, 0.14], [0.14, 0.20, 0.32], [0.30, 0.40, 0.55], [0.52, 0.64, 0.76], [0.74, 0.83, 0.92]];
+  // Top of the ramp pushed toward white so an airless frozen world reads as ice on its own (no atmosphere
+  // means no white snow overlay) — the cold mirror of how an airless hot world already glows as lava.
+  const ICE = [[0.07, 0.10, 0.18], [0.20, 0.28, 0.42], [0.55, 0.66, 0.78], [0.80, 0.88, 0.95], [0.93, 0.96, 1.00]];
   let colors = [c1, c2, c3, c4, c5];
   if (lava > 0) colors = colors.map((c, i) => lerp3(c, LAVA[i], lava));
   else if (ice > 0) colors = colors.map((c, i) => lerp3(c, ICE[i], ice));
