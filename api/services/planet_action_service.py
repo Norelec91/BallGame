@@ -69,7 +69,6 @@ from api.notification_messages import (
     terraform_attacked_notice,
 )
 from api.announcement_messages import (
-    doronzo_planet_conquered,
     planet_claimed,
     planet_conquered,
     planet_conquest_repelled,
@@ -460,18 +459,15 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
             db, old_owner_id, planet_conquered_notice(_planet_name(planet), attacker_name)
         )
 
-    if was_doronzo_planet:
-        announce(db, doronzo_planet_conquered(attacker_name, _planet_name(planet)))
-    else:
-        defender = db.get(Player, old_owner_id) if old_owner_id is not None else None
-        announce(
-            db,
-            planet_conquered(
-                attacker_name,
-                _planet_name(planet),
-                defender.username if defender else "an unknown player",
-            ),
-        )
+    defender = db.get(Player, old_owner_id) if old_owner_id is not None else None
+    announce(
+        db,
+        planet_conquered(
+            attacker_name,
+            _planet_name(planet),
+            defender.username if defender else "an unknown player",
+        ),
+    )
 
     try:
         publish_planet_ownership(db, planet, old_owner_id)
