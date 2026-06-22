@@ -25,6 +25,7 @@ from api.endpoints import auth, notifications, ship_actions, planet_actions, mod
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
 from api.endpoints import factions as factions_ep
+from api.endpoints import terminal as terminal_ep
 from api.services.rate_limit import action_rate_limit, auth_rate_limit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -135,6 +136,9 @@ api_router.include_router(module_actions.router, dependencies=[Depends(action_ra
 api_router.include_router(events.router)
 api_router.include_router(chat_ep.router, dependencies=[Depends(action_rate_limit)])
 api_router.include_router(factions_ep.router, dependencies=[Depends(action_rate_limit)])
+# Terminal API serves both the JWT chat-view poll and the token-authenticated external service;
+# the external routes have no player context, so the per-player action rate limit can't apply here.
+api_router.include_router(terminal_ep.router)
 api_router.include_router(config_ep.router)
 app.include_router(api_router)
 

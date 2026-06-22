@@ -456,3 +456,55 @@ class Waypoint(Base):
     node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_waypoints_node",   ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(BigInteger, nullable=False)
     node       = relationship("SpaceNode", foreign_keys=[node_id])
+
+
+class ExternalTerminal(Base):
+    """A usable 'terminal' catalog item bound to a player-built external service. The terminal's `token`
+    is the shared secret the creator hands to their service so it can poll the game's terminal web API
+    (read player input, post replies). One terminal per catalog item."""
+    __tablename__ = "external_terminals"
+    __table_args__ = (
+        UniqueConstraint("catalog_id", name="uq_external_terminals_catalog"),
+        UniqueConstraint("token", name="uq_external_terminals_token"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    catalog_id = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_terminal_catalog", ondelete="CASCADE"), nullable=False)
+    owner_id   = Column(BigInteger, ForeignKey("players.id",      name="fk_terminal_owner",   ondelete="SET NULL"), nullable=True)
+    token      = Column(String(64), nullable=False)
+    created_at = Column(BigInteger, nullable=False)
+    catalog    = relationship("ItemCatalog", foreign_keys=[catalog_id])
+
+
+class TerminalSession(Base):
+    """One conversation between a player and a terminal's external service. A player reuses a single open
+    session per terminal (the unique (terminal_id, player_id)). `session_token` keys the player-facing
+    polling URL and identifies the session to the external service."""
+    __tablename__ = "terminal_sessions"
+    __table_args__ = (
+        UniqueConstraint("terminal_id", "player_id", name="uq_terminal_sessions_terminal_player"),
+        UniqueConstraint("session_token", name="uq_terminal_sessions_token"),
+    )
+
+    id             = Column(BigInteger, primary_key=True, autoincrement=True)
+    terminal_id    = Column(BigInteger, ForeignKey("external_terminals.id", name="fk_session_terminal", ondelete="CASCADE"), nullable=False, index=True)
+    player_id      = Column(BigInteger, ForeignKey("players.id",            name="fk_session_player",   ondelete="CASCADE"), nullable=False, index=True)
+    session_token  = Column(String(64), nullable=False)
+    created_at     = Column(BigInteger, nullable=False)
+    last_active_at = Column(BigInteger, nullable=False)
+    terminal       = relationship("ExternalTerminal", foreign_keys=[terminal_id])
+
+
+class TerminalMessage(Base):
+    """A single line in a terminal session. `direction` is 'in' (player -> external service) or 'out'
+    (external service -> player). The autoincrement `id` doubles as the poll cursor for both sides."""
+    __tablename__ = "terminal_messages"
+    __table_args__ = (
+        Index("ix_terminal_messages_session", "session_id", "id"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    session_id = Column(BigInteger, ForeignKey("terminal_sessions.id", name="fk_termmsg_session", ondelete="CASCADE"), nullable=False)
+    direction  = Column(String(3), nullable=False)
+    text       = Column(Text, nullable=False)
+    created_at = Column(BigInteger, nullable=False)

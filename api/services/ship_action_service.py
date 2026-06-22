@@ -112,6 +112,9 @@ class ShipRepairResult:
 @dataclass
 class UseItemResult:
     message: str
+    kind: str = "message"          # "message" (plain notice) | "terminal" (open the chat view)
+    session_token: Optional[str] = None
+    terminal_name: Optional[str] = None
 
 
 @dataclass
@@ -720,6 +723,16 @@ def use_item(db, ship: Ship, item_id: int) -> UseItemResult:
     si = db.query(Item).filter(Item.ship_id == ship.id, Item.catalog_id == item_id).first()
     if si is None or si.quantity <= 0:
         raise HTTPException(status_code=400, detail="Item not in ship hold")
+    from repositories.terminals import get_terminal_by_catalog, get_or_create_session
+    terminal = get_terminal_by_catalog(db, item_id)
+    if terminal is not None:
+        session = get_or_create_session(db, terminal.id, ship.owner_id)
+        return UseItemResult(
+            message=f"Connecting to {item.name}…",
+            kind="terminal",
+            session_token=session.session_token,
+            terminal_name=item.name,
+        )
     add_notification(db, ship.owner_id, "Hello, world!", push=False)
     return UseItemResult(message="Hello, world!")
 

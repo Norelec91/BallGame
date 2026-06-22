@@ -46,6 +46,7 @@ class CreateItemResponse(BaseModel):
     item_id: int
     name: str
     cost: int
+    token: str
 
 
 class UpgradeModuleResponse(BaseModel):

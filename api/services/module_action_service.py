@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from game.constants import (
     MAX_MODULE_BONUS, MAX_MODULE_TOTAL_BALLS, MAX_MODULE_EXCEPTIONAL_BALLS,
-    EXCEPTIONAL_CHANCE,
+    EXCEPTIONAL_CHANCE, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR,
 )
 from game.economy import (
     craft_color_bonus, craft_color_cost, craft_red_bonus, craft_red_cost,
@@ -23,6 +23,7 @@ from api.schemas.limits import ITEM_NAME_MAX_LENGTH
 from repositories.events import record_event
 from repositories.inventory import adjust_ship_item, pay_ship_balls
 from repositories.items import create_item_catalog, item_by_name
+from repositories.terminals import get_or_create_terminal
 from repositories.ships import used_hold
 
 def _publish_ship(db, ship):
@@ -62,6 +63,7 @@ class CreateItemResult:
     item_id: int
     name: str
     cost: int
+    token: str
 
 
 @dataclass
@@ -162,7 +164,8 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
 
 
 def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemResult:
-    """Create a generic (non-module) item into the ship hold, paying 1 ball from the ship hold."""
+    """Create a usable 'terminal' item into the ship hold, paying purple balls. The item is bound to a
+    player-built external service via a connection token (returned for the creator to share)."""
     ship = lock_ship(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
@@ -186,20 +189,21 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
     if free_hold <= 0:
         raise HTTPException(status_code=400, detail="No free hold space")
 
-    cost = 1
-    if not debug and not pay_ship_balls(db, ship, cost):
-        raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
+    cost = CREATE_USABLE_ITEM_COST
+    if not debug and not pay_ship_balls(db, ship, cost, CREATE_USABLE_ITEM_BALL_COLOR):
+        raise HTTPException(status_code=400, detail=f"Not enough purple balls in hold (need {cost})")
 
     if existing is None:
-        item = create_item_catalog(db, name=name, type="item", ship_slot=None, bonus=0, cost=1, owner_id=ship.owner_id)
+        item = create_item_catalog(db, name=name, type="terminal", ship_slot=None, bonus=0, cost=cost, usable=True, owner_id=ship.owner_id)
     else:
         item = existing
     if item.ship_slot is not None:
         raise HTTPException(status_code=400, detail=f"'{name}' already exists as a module")
     if item.owner_id is not None and item.owner_id != ship.owner_id:
         raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
+    terminal = get_or_create_terminal(db, item.id, ship.owner_id)
     adjust_ship_item(db, ship, item, 1)
-    return CreateItemResult(item_id=item.id, name=name, cost=cost)
+    return CreateItemResult(item_id=item.id, name=name, cost=cost, token=terminal.token)
 
 
 def upgrade_module(

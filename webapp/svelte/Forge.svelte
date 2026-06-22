@@ -3,7 +3,7 @@
   // (external) and Svelte reactivity in place of the manual updatePreview DOM updates.
   import { onMount } from 'svelte';
   import {
-    S, api, loadShip, getShipInventory, showTopAlert, withBtn,
+    S, api, loadShip, getShipInventory, showTopAlert, withBtn, errorMessage,
     SHIP_SLOT_OPTIONS, ballQty, GAME, fmtNumber,
   } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
@@ -45,7 +45,7 @@
   }
 
   let loading = true, noShip = false;
-  let have = { red: 0, yellow: 0, green: 0 };
+  let have = { red: 0, yellow: 0, green: 0, purple: 0 };
   let slot = SHIP_SLOT_OPTIONS[0]?.value || '';
   let name = '';
   let levels = { red: 0, yellow: 0, green: 0 };
@@ -54,9 +54,35 @@
     await loadShip();
     if (!S.ship) { noShip = true; loading = false; return; }
     const items = await getShipInventory(S.ship.id);
-    have = { red: ballQty(items, 'red'), yellow: ballQty(items, 'yellow'), green: ballQty(items, 'green') };
+    have = { red: ballQty(items, 'red'), yellow: ballQty(items, 'yellow'), green: ballQty(items, 'green'), purple: ballQty(items, 'purple') };
     loading = false;
   });
+
+  // ── Create usable item: a "terminal" that connects to a player-built external service ──
+  const ITEM_COST = GAME.CREATE_USABLE_ITEM_COST;
+  let itemName = '';
+  let creatingItem = false;
+  let createdToken = '';   // connection token to share with the external service (shown after creation)
+  let createdName = '';
+  async function createItem(e) {
+    const nm = itemName.trim();
+    if (!nm) { showTopAlert('err', 'Enter an item name'); return; }
+    creatingItem = true;
+    await withBtn(e.currentTarget, async () => {
+      try {
+        const r = await api('POST', `/ships/${S.ship.id}/create-item`, { name: nm });
+        createdName = r.name; createdToken = r.token;
+        itemName = '';
+        have = { ...have, purple: Math.max(0, have.purple - (r.cost || 0)) };
+        showTopAlert('ok', `Created ${r.name}`);
+      } catch (err) { showTopAlert('err', errorMessage(err)); }
+    });
+    creatingItem = false;
+  }
+  async function copyToken() {
+    try { await navigator.clipboard.writeText(createdToken); showTopAlert('ok', 'Token copied'); }
+    catch { showTopAlert('err', 'Could not copy'); }
+  }
 
   $: maxLvl = { red: colorBonus('red', have.red), yellow: sliderMax('yellow', have.yellow), green: sliderMax('green', have.green) };
   $: costs = { red: redCost(levels.red), yellow: colorCost('yellow', levels.yellow), green: colorCost('green', levels.green) };
@@ -198,4 +224,42 @@
       <button class="btn btn-primary btn-full forge-primary-action" on:click={craft} disabled={crafting}>FORGE MODULE</button>
     </div>
   </div>
+
+  <div class="section forge-section">
+    <div class="card-title">CREATE USABLE ITEM</div>
+    <div class="forge-card">
+      <div class="forge-intro">
+        <strong>Build a terminal that connects to an external service.</strong>
+        <span>A usable item: from your ship hold, <em>Use</em> it to open a live text link to a player-built
+          service (e.g. a textual minigame). Costs <BallSwatch color="purple" cls="cost-ball" /> {f(ITEM_COST)} purple balls.</span>
+      </div>
+      <div class="forge-module-grid">
+        <div class="form-group">
+          <label for="create-item-name">Name</label>
+          <input id="create-item-name" type="text" bind:value={itemName} placeholder="Item name" maxlength="32">
+        </div>
+      </div>
+      <div class="forge-ball-have">Available <BallSwatch color="purple" cls="cost-ball" /> {f(have.purple)} purple</div>
+      <button class="btn btn-primary btn-full forge-primary-action" on:click={createItem} disabled={creatingItem}>CREATE ITEM</button>
+
+      {#if createdToken}
+        <div class="forge-total-box forge-bonus-ok">
+          <div><strong>{createdName}</strong> created. Share this connection token with your external service:</div>
+          <div class="terminal-token-row">
+            <code class="terminal-token">{createdToken}</code>
+            <button class="btn btn-ghost" type="button" on:click={copyToken}>COPY</button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  </div>
 {/if}
+
+<style>
+  .terminal-token-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .terminal-token {
+    flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap;
+    padding: 4px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.35);
+    font-family: monospace; font-size: 0.85em;
+  }
+</style>

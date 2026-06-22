@@ -136,6 +136,9 @@ class UseItemRequest(BaseModel):
 
 class UseItemResponse(BaseModel):
     message: str
+    kind: str = "message"
+    session_token: Optional[str] = None
+    terminal_name: Optional[str] = None
 
 
 class DestroyItemRequest(BaseModel):

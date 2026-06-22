@@ -319,7 +319,16 @@
   const holdHandlers = {
     equip: (itemId) => shipAction('POST', `/ships/${S.ship.id}/equip`, { item_id: itemId }),
     use: async (itemId) => {
-      try { await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId }); await loadShip(); await refreshAfterAction(); }
+      try {
+        const r = await api('POST', `/ships/${S.ship.id}/use-item`, { item_id: itemId });
+        if (r?.kind === 'terminal' && r.session_token) {
+          // A terminal item: open the external-service chat view instead of just toasting.
+          S.terminal = { session_token: r.session_token, name: r.terminal_name || 'TERMINAL' };
+          navigate('terminal-chat');
+          return;
+        }
+        await loadShip(); await refreshAfterAction();
+      }
       catch (e) { showTopAlert('err', errorMessage(e)); }
     },
     destroy: async (instanceId, quantity) => {

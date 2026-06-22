@@ -11,6 +11,7 @@
   import PlayerProfile from './PlayerProfile.svelte';
   import Faction from './Faction.svelte';
   import FactionChat from './FactionChat.svelte';
+  import TerminalChat from './TerminalChat.svelte';
   import MyPlanets from './MyPlanets.svelte';
   import Ship from './Ship.svelte';
   import Planet from './Planet.svelte';
@@ -21,7 +22,7 @@
 
   const SCREENS = {
     login: Login, forge: Forge, profile: Profile, 'player-profile': PlayerProfile,
-    faction: Faction, 'faction-chat': FactionChat,
+    faction: Faction, 'faction-chat': FactionChat, 'terminal-chat': TerminalChat,
     myplanets: MyPlanets, ship: Ship, planet: Planet, 'attack-ship': AttackShip, map: Map,
   };
   $: Comp = SCREENS[$route] || null;
