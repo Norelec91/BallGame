@@ -1063,6 +1063,20 @@ def _m_0052_players_faction_id(db) -> None:
     db.execute(text("CREATE INDEX IF NOT EXISTS ix_players_faction_id ON players (faction_id)"))
 
 
+def _m_0053_cleanup_disabled_npc_raiders_player_worlds(db) -> None:
+    """One-off cleanup of disabled NPC raiders left at real players' worlds. These are the 1-HP 'finish
+    me for loot' wrecks from the old behavior, which migration 0050 deliberately kept. NPC ships now die
+    on a failed raid instead of lingering disabled, so these remnants are no longer consistent — delete
+    every parked NPC ship with hp <= 1 sitting at a planet owned by a real player. Worlds owned by NPCs
+    were already cleared by 0049. Idempotent: a no-op once there are no such wrecks."""
+    db.execute(text(
+        "DELETE FROM ships s USING planets p "
+        "WHERE s.owner_id < 0 AND s.arrival_epoch_seconds = 0 AND s.hp <= 1 "
+        "AND p.node_id = s.current_node_id "
+        "AND p.owner_id IS NOT NULL AND p.owner_id > 0"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1320,6 +1334,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0052_players_faction_id",
         "Add players.faction_id (BIGINT, nullable, FK -> factions ON DELETE SET NULL) for faction membership",
         _m_0052_players_faction_id,
+    ),
+    (
+        "0053_cleanup_disabled_npc_raiders_player_worlds",
+        "Delete disabled (hp<=1) NPC raiders parked at real players' worlds (NPC ships now die on a failed raid)",
+        _m_0053_cleanup_disabled_npc_raiders_player_worlds,
     ),
 ]
 
