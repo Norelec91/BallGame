@@ -1,7 +1,5 @@
 from typing import Optional
 
-from sqlalchemy import or_
-
 from game.economy import detection_tier, effective_cloaking, effective_sensors
 from game.graph import nodes_within_hops
 from models import Planet, Ship, Item, Player, SpaceNode
@@ -62,9 +60,10 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
     instead of every ship on the map.
 
     Includes ships that are travelling (gated by their current node), so the map can show enemy
-    movement. The observer's own ships are skipped (the client draws those itself). Parked NPC
-    garrisons are excluded too — a moving NPC raider still shows. This is a pure read: it relies on
-    the tick to keep travelling ships' hop state current rather than refreshing it on every poll.
+    movement. The observer's own ships are skipped (the client draws those itself). NPC ships —
+    including parked garrisons — are detected like any other: the sensor range and the
+    sensors-vs-cloaking duel are the only gates. This is a pure read: it relies on the tick to keep
+    travelling ships' hop state current rather than refreshing it on every poll.
     """
     if observer_ship.current_node_id is None:
         return []
@@ -72,10 +71,10 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
     reach = nodes_within_hops(db, observer_ship.current_node_id, sensors)
     rows = []
     # Only ships sitting at a reachable node are candidates — a small, range-bounded set. A moving
-    # ship is gated by its current node; parked NPC garrisons (owner_id < 0, not travelling) stay hidden.
+    # ship is gated by its current node. NPC garrisons are not specially hidden; the sensor range
+    # already bounds what is visible.
     for s in db.query(Ship).filter(
         Ship.current_node_id.in_(reach),
-        or_(Ship.owner_id >= 0, Ship.arrival_epoch_seconds != 0),
     ).all():
         if s.owner_id == observer_ship.owner_id:
             continue
@@ -89,10 +88,9 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
 def detectable_ship_tier(db, observer_ship, target_ship) -> Optional[str]:
     """Detection tier ('intel' or 'contact') of one specific target ship for the observer, or
     None when the observer cannot detect it. The only gates are the genuine intel rules: the
-    target is not the observer's own ship, and sensors beat cloaking. Unlike
-    visible_ships_for_player this does NOT hide parked NPC garrisons — that exclusion is a
-    map-marker clutter optimization, not an intel rule, so a targeted lookup (e.g. recon) must
-    not inherit it.
+    target is not the observer's own ship, and sensors beat cloaking. NPC garrisons are detected
+    like any other ship (no special hiding), matching visible_ships_for_player; this lookup also
+    skips the sensor-range gate, so a targeted check (e.g. recon) works regardless of distance.
     """
     if target_ship is None or target_ship.id == observer_ship.id:
         return None
