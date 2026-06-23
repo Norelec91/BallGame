@@ -12,6 +12,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep
 from api.schemas.terminal import (
+    OwnedTerminalResponse,
+    OwnedTerminalsResponse,
+    RotateTokenResponse,
     TerminalInboundResponse,
     TerminalInputRequest,
     TerminalMessageResponse,
@@ -21,8 +24,10 @@ from api.schemas.terminal import (
 from api.services.terminal_service import (
     list_inbound,
     list_messages,
+    list_owned,
     post_input,
     post_outbound,
+    rotate,
 )
 from repositories.terminals import get_terminal_by_token
 
@@ -39,6 +44,26 @@ def get_terminal_by_token_dep(
     if terminal is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid terminal token")
     return terminal
+
+
+# ── owner-facing (manage your own terminals) ──────────────────────────────────
+@router.get("/mine", response_model=OwnedTerminalsResponse)
+def get_my_terminals(db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+    rows = list_owned(db, current_player.id)
+    return OwnedTerminalsResponse(
+        terminals=[OwnedTerminalResponse(**r) for r in rows],
+        count=len(rows),
+    )
+
+
+@router.post("/{terminal_id}/rotate", response_model=RotateTokenResponse)
+def rotate_terminal_token(
+    terminal_id: int,
+    db=Depends(get_db),
+    current_player=Depends(get_current_player_dep),
+):
+    token = rotate(db, terminal_id, current_player.id)
+    return RotateTokenResponse(id=terminal_id, token=token)
 
 
 # ── player-facing (in-game chat view) ─────────────────────────────────────────

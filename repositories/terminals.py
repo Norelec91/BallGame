@@ -6,7 +6,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from models import ExternalTerminal, TerminalMessage, TerminalSession
+from models import ExternalTerminal, ItemCatalog, TerminalMessage, TerminalSession
 
 
 def _token(prefix: str) -> str:
@@ -38,6 +38,25 @@ def get_or_create_terminal(db: Session, catalog_id: int, owner_id: int | None) -
 
 def get_terminal_by_token(db: Session, token: str) -> ExternalTerminal | None:
     return db.query(ExternalTerminal).filter(ExternalTerminal.token == token).one_or_none()
+
+
+def terminals_for_owner(db: Session, owner_id: int) -> list[tuple[ExternalTerminal, str]]:
+    """The terminals a player created, each paired with its item name, newest first."""
+    rows = (
+        db.query(ExternalTerminal, ItemCatalog.name)
+        .join(ItemCatalog, ExternalTerminal.catalog_id == ItemCatalog.id)
+        .filter(ExternalTerminal.owner_id == owner_id)
+        .order_by(ExternalTerminal.created_at.desc(), ExternalTerminal.id.desc())
+        .all()
+    )
+    return [(t, name) for t, name in rows]
+
+
+def rotate_token(db: Session, terminal: ExternalTerminal) -> str:
+    """Mint a fresh token, invalidating the old one (anything polling with it stops authenticating)."""
+    terminal.token = _token("trm_")
+    db.flush()
+    return terminal.token
 
 
 def get_or_create_session(db: Session, terminal_id: int, player_id: int) -> TerminalSession:

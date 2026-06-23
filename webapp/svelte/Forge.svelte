@@ -55,6 +55,7 @@
     if (!S.ship) { noShip = true; loading = false; return; }
     const items = await getShipInventory(S.ship.id);
     have = { red: ballQty(items, 'red'), yellow: ballQty(items, 'yellow'), green: ballQty(items, 'green'), purple: ballQty(items, 'purple') };
+    await loadMyTerminals();
     loading = false;
   });
 
@@ -74,14 +75,42 @@
         createdName = r.name; createdToken = r.token;
         itemName = '';
         have = { ...have, purple: Math.max(0, have.purple - (r.cost || 0)) };
+        await loadMyTerminals();
         showTopAlert('ok', `Created ${r.name}`);
       } catch (err) { showTopAlert('err', errorMessage(err)); }
     });
     creatingItem = false;
   }
-  async function copyToken() {
-    try { await navigator.clipboard.writeText(createdToken); showTopAlert('ok', 'Token copied'); }
+  async function copyToken(value) {
+    try { await navigator.clipboard.writeText(value); showTopAlert('ok', 'Token copied'); }
     catch { showTopAlert('err', 'Could not copy'); }
+  }
+
+  // ── My terminals: manage the terminals you created (re-view/copy token, rotate, recreate) ──
+  let myTerminals = [];
+  async function loadMyTerminals() {
+    try { const r = await api('GET', '/terminal/mine'); myTerminals = r.terminals || []; }
+    catch { /* leave the list as-is on a transient failure */ }
+  }
+  async function rotateToken(t, e) {
+    // Rotation overwrites the token; anything still polling with the old one stops authenticating.
+    await withBtn(e.currentTarget, async () => {
+      try {
+        const r = await api('POST', `/terminal/${t.id}/rotate`);
+        myTerminals = myTerminals.map((x) => (x.id === t.id ? { ...x, token: r.token } : x));
+        showTopAlert('ok', `Token rotated for ${t.name}`);
+      } catch (err) { showTopAlert('err', errorMessage(err)); }
+    });
+  }
+  async function recreate(t, e) {
+    // Recreating pays the cost again and adds another copy to the hold (same terminal/token).
+    await withBtn(e.currentTarget, async () => {
+      try {
+        const r = await api('POST', `/ships/${S.ship.id}/create-item`, { name: t.name });
+        have = { ...have, purple: Math.max(0, have.purple - (r.cost || 0)) };
+        showTopAlert('ok', `Recreated ${r.name} (+1 in hold)`);
+      } catch (err) { showTopAlert('err', errorMessage(err)); }
+    });
   }
 
   $: maxLvl = { red: colorBonus('red', have.red), yellow: sliderMax('yellow', have.yellow), green: sliderMax('green', have.green) };
@@ -247,12 +276,38 @@
           <div><strong>{createdName}</strong> created. Share this connection token with your external service:</div>
           <div class="terminal-token-row">
             <code class="terminal-token">{createdToken}</code>
-            <button class="btn btn-ghost" type="button" on:click={copyToken}>COPY</button>
+            <button class="btn btn-ghost" type="button" on:click={() => copyToken(createdToken)}>COPY</button>
           </div>
         </div>
       {/if}
     </div>
   </div>
+
+  {#if myTerminals.length}
+    <div class="section forge-section">
+      <div class="card-title">MY TERMINALS</div>
+      <div class="forge-card">
+        <div class="forge-intro">
+          <span>The terminals you created. The token is the secret your external service uses to connect —
+            keep it server-side. <strong>Rotate</strong> mints a new token (the old one stops working);
+            <strong>Recreate</strong> pays the cost again and adds another copy to your ship hold.</span>
+        </div>
+        {#each myTerminals as t (t.id)}
+          <div class="terminal-row">
+            <div class="terminal-row-name"><strong>{t.name}</strong></div>
+            <div class="terminal-token-row">
+              <code class="terminal-token">{t.token}</code>
+              <button class="btn btn-ghost" type="button" on:click={() => copyToken(t.token)}>COPY</button>
+            </div>
+            <div class="terminal-row-actions">
+              <button class="btn btn-ghost" type="button" on:click={(e) => rotateToken(t, e)}>ROTATE TOKEN</button>
+              <button class="btn btn-ghost" type="button" on:click={(e) => recreate(t, e)}>RECREATE ({f(ITEM_COST)} 🟣)</button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -262,4 +317,8 @@
     padding: 4px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.35);
     font-family: monospace; font-size: 0.85em;
   }
+  .terminal-row { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .terminal-row:first-of-type { border-top: 0; }
+  .terminal-row-name { margin-bottom: 2px; }
+  .terminal-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 </style>

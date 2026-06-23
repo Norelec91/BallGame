@@ -27,6 +27,24 @@ class TerminalInputRequest(BaseModel):
     text: str = Field(..., max_length=CHAT_MESSAGE_MAX_LENGTH)
 
 
+# ── owner-facing (manage your own terminals) ──────────────────────────────────
+class OwnedTerminalResponse(BaseModel):
+    id: int
+    name: str
+    token: str
+    created_at: int
+
+
+class OwnedTerminalsResponse(BaseModel):
+    terminals: List[OwnedTerminalResponse]
+    count: int
+
+
+class RotateTokenResponse(BaseModel):
+    id: int
+    token: str
+
+
 # ── external-service facing (authenticated by the per-terminal token) ──────────
 class TerminalInboundMessage(BaseModel):
     id: int

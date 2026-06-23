@@ -13,6 +13,8 @@ from repositories.terminals import (
     get_session_by_token,
     inbound_after,
     messages_after,
+    rotate_token,
+    terminals_for_owner,
     touch_session,
 )
 
@@ -40,6 +42,23 @@ def post_input(db, session_token: str, player_id: int, text: str):
     msg = add_message(db, session.id, "in", text)
     touch_session(db, session)
     return msg
+
+
+# ── owner-facing (manage your own terminals) ──────────────────────────────────
+def list_owned(db, owner_id: int) -> list[dict]:
+    return [
+        {"id": t.id, "name": name, "token": t.token, "created_at": t.created_at}
+        for t, name in terminals_for_owner(db, owner_id)
+    ]
+
+
+def rotate(db, terminal_id: int, owner_id: int) -> str:
+    terminal = db.get(ExternalTerminal, terminal_id)
+    if terminal is None:
+        raise HTTPException(status_code=404, detail="Terminal not found")
+    if terminal.owner_id != owner_id:
+        raise HTTPException(status_code=403, detail="Not your terminal")
+    return rotate_token(db, terminal)
 
 
 # ── external-service facing (caller is authenticated by the terminal token) ────
