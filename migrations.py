@@ -1068,12 +1068,29 @@ def _m_0053_cleanup_disabled_npc_raiders_player_worlds(db) -> None:
     me for loot' wrecks from the old behavior, which migration 0050 deliberately kept. NPC ships now die
     on a failed raid instead of lingering disabled, so these remnants are no longer consistent — delete
     every parked NPC ship with hp <= 1 sitting at a planet owned by a real player. Worlds owned by NPCs
-    were already cleared by 0049. Idempotent: a no-op once there are no such wrecks."""
+    were already cleared by 0049. Idempotent: a no-op once there are no such wrecks.
+
+    Superseded by 0054, which widens the cleanup to ALL parked 1-HP NPC ships (including those at NPC
+    worlds, e.g. a defender beside a failed foreign raider). Kept as-is — applied migrations are never
+    rewritten."""
     db.execute(text(
         "DELETE FROM ships s USING planets p "
         "WHERE s.owner_id < 0 AND s.arrival_epoch_seconds = 0 AND s.hp <= 1 "
         "AND p.node_id = s.current_node_id "
         "AND p.owner_id IS NOT NULL AND p.owner_id > 0"
+    ))
+
+
+def _m_0054_cleanup_all_disabled_npc_ships(db) -> None:
+    """Widen the 0053 cleanup to EVERY parked NPC ship with hp <= 1, regardless of where it sits. With
+    NPC ships now dying on a failed raid (and players' attacks destroying disabled NPC defenders), no
+    legitimate NPC ship is ever parked at 1 HP: defenders seed at full HP and a winning raider keeps
+    hp >= 2. So any hp <= 1 parked NPC ship is a pre-fix wreck — including the doubles on NPC worlds
+    (the planet's full-HP defender beside a failed foreign raider) that 0053 (player worlds only) and
+    0049 (full-HP ships only) missed. A planet left without a defender is re-seeded at full HP by the
+    tick. Idempotent: a no-op once there are no such wrecks."""
+    db.execute(text(
+        "DELETE FROM ships WHERE owner_id < 0 AND arrival_epoch_seconds = 0 AND hp <= 1"
     ))
 
 
@@ -1339,6 +1356,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0053_cleanup_disabled_npc_raiders_player_worlds",
         "Delete disabled (hp<=1) NPC raiders parked at real players' worlds (NPC ships now die on a failed raid)",
         _m_0053_cleanup_disabled_npc_raiders_player_worlds,
+    ),
+    (
+        "0054_cleanup_all_disabled_npc_ships",
+        "Delete ALL parked disabled (hp<=1) NPC ships anywhere (widens 0053 to NPC-world doubles)",
+        _m_0054_cleanup_all_disabled_npc_ships,
     ),
 ]
 
