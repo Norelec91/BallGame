@@ -226,10 +226,15 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
         maybe_roll_travel_event(db, ship, owner, now)
 
     # An NPC raider that has just reached its target resolves the garrison fight here, once: it
-    # conquers the world (and stays as its garrison) or is left disabled in orbit. No-op for any
+    # conquers the world (and stays as its garrison) or, on a loss, is destroyed. No-op for any
     # non-NPC ship (resolve_npc_arrival self-gates on the NPC owner).
-    if arrived_at_destination and resolve_npc_arrival(db, ship, now):
-        broadcast_after_commit(db, "galaxy_updated", {})
+    if arrived_at_destination:
+        outcome = resolve_npc_arrival(db, ship, now)
+        if outcome.changed or outcome.ship_destroyed:
+            broadcast_after_commit(db, "galaxy_updated", {})
+        if outcome.ship_destroyed:
+            # The raider was destroyed; nothing left to announce arrival for (and `ship` is now gone).
+            return True
 
     arriving_cloaking = effective_cloaking(db, ship)
     ship_payload = _ship_payload(db, ship)

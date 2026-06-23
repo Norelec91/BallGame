@@ -5,8 +5,8 @@ seconds. Each run, a single idle NPC defender sets out toward the *nearest* elig
 it sits — a player-occupied world to conquer, or an unclaimed neutral world to claim. Instead of
 teleporting, each ship travels to its target like any player ship (start_travel), and the outcome is
 resolved when it arrives (resolve_npc_arrival, from finalize_ship_arrival): an owned world is taken
-by beating its garrison (a loss leaves the raider disabled in orbit for the player to finish off); an
-unclaimed world is taken uncontested. Either way the raider stays in orbit as the new garrison.
+by beating its garrison (a loss destroys the raider — NPC ships die, they are not left as 1-HP loot
+wrecks); an unclaimed world is taken uncontested. A win leaves the raider in orbit as the new garrison.
 Capitals, tutorial colonies, and novice-protected players are off limits, and two raiders never
 target the same planet (each claims a distinct one).
 
@@ -14,6 +14,7 @@ All NPCs share this logic; they differ only by the NPCPlayer config (game/npc_pl
 which targets they may attack (real players, rival NPCs, or both).
 """
 import random
+from dataclasses import dataclass
 
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import joinedload
@@ -261,25 +262,33 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
     return dispatched
 
 
-def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
+@dataclass
+class NpcArrivalOutcome:
+    """Result of resolving an NPC raider's arrival. `changed` = a planet changed hands (the tick
+    broadcasts a galaxy refresh); `ship_destroyed` = the raider died on a failed raid, so the caller
+    must skip any post-arrival processing that touches the now-deleted ship."""
+    changed: bool = False
+    ship_destroyed: bool = False
+
+
+def resolve_npc_arrival(db, ship: Ship, now: int) -> NpcArrivalOutcome:
     """Resolve an NPC raider's arrival at its target. Called once from finalize_ship_arrival when an
     NPC ship completes its trip (self-gates: a no-op for any non-NPC ship). An unclaimed world is
     taken uncontested; a player world is taken by beating its garrison — the ship fights with its
-    real HP (so it takes damage) and, on a loss, is left disabled (1 HP) in orbit for the player to
-    finish off. Either way a win leaves the raider in orbit as the new garrison. Returns True when a
-    planet changed hands (tick refreshes)."""
+    real HP (so it takes damage) and, on a loss, is destroyed (NPC ships die, defenders or raiders).
+    A win leaves the raider in orbit as the new garrison."""
     npc_player = npc_player_of_owner(db, ship.owner_id)
     if npc_player is None:
-        return False
+        return NpcArrivalOutcome()
     npc = db.query(Player).filter(Player.username == npc_player.username).first()
     if npc is None or ship.owner_id != npc.id:
-        return False
+        return NpcArrivalOutcome()
     target = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
     if target is None:
-        return False
+        return NpcArrivalOutcome()
     planet = lock_planet(db, target)
     if planet is None or not _is_valid_target(db, planet, npc_player, npc.id):
-        return False
+        return NpcArrivalOutcome()
     planet_label = planet.node.name or f"node #{planet.node_id}"
 
     if planet.owner_id is None:
@@ -296,7 +305,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
             planet.node.name = planet_name(npc_player, planet.node_id)
         enforce_npc_last_planet_capital(db, npc_player)
         publish_planet_ownership(db, planet, None)
-        return True
+        return NpcArrivalOutcome(changed=True)
 
     # Occupied world (a player's, or — when attack_npcs — a rival NPC's): fight the garrison.
     prev_owner_id = planet.owner_id
@@ -307,7 +316,11 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
     if not combat.success:
         if owner is not None and owner.id >= 0:  # only a real player reads notifications
             add_notification(db, owner.id, planet_conquest_repelled_notice(planet_label, npc.username))
-        return False
+        # The raider died assaulting the garrison — NPC ships are destroyed on a loss, not left as a
+        # 1-HP loot wreck. Its home was already stamped uncovered on departure, so it re-garrisons
+        # after the respawn cooldown.
+        db.delete(ship)
+        return NpcArrivalOutcome(ship_destroyed=True)
     # Align with player-vs-NPC: a defeated NPC defender dies. The garrison fight is vs a formula, not the
     # rival's actual ship, so its defender (and any of its ships parked here) would otherwise linger
     # orphaned beside the new garrison — destroy them. Player worlds have no NPC ship here (losing_npc None).
@@ -340,4 +353,4 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> bool:
     # Push the ownership change like a player conquest does, so the previous owner's map/planet view
     # updates live (the tick's galaxy_updated alone doesn't refresh a planet-detail screen).
     publish_planet_ownership(db, planet, prev_owner_id)
-    return True
+    return NpcArrivalOutcome(changed=True)
