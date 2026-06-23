@@ -100,7 +100,7 @@ CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for +1 movement speed; geometric
 CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for overclock output/strain; geometric xCRAFT_RED_FACTOR per level
 CRAFT_GREEN_PER_BONUS  = 18_225  # green balls for module output amplification; geometric xCRAFT_RED_FACTOR per level
 # Crafting a usable "terminal" item (an external-service connection) in the Forge: paid in purple balls.
-CREATE_USABLE_ITEM_COST       = 1_000_000   # purple balls to create one usable terminal item
+CREATE_USABLE_ITEM_COST       = 1_000   # purple balls to create one usable terminal item
 CREATE_USABLE_ITEM_BALL_COLOR = "purple"
 MAX_MODULE_TOTAL_BALLS       = 80_000  # max total balls for a normal craft
 EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempting high-ball craft
