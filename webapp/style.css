@@ -3666,3 +3666,26 @@ max-width:calc(var(--app-vw) - 142px);
   padding:0 !important;
 }
 
+/* Map selection picker — the "SELECT TARGET" menu shown when a tap hits overlapping nodes/ships. */
+.map-selection-picker{
+  position:absolute;z-index:calc(var(--z-sticky) + 2);width:min(260px,calc(var(--app-vw) - 24px));padding:8px;border:1px solid rgba(68,208,191,.48);background:linear-gradient(180deg,rgba(8,18,22,.98),rgba(3,8,10,.96));box-shadow:0 18px 42px rgba(0,0,0,.52),0 0 22px rgba(68,208,191,.14);font-family:var(--font-mono);
+}
+.map-selection-picker-title{
+  font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);padding:2px 4px 7px;border-bottom:1px solid rgba(68,208,191,.18);margin-bottom:6px;
+}
+.map-selection-picker-list{
+  display:grid;gap:5px;
+}
+.map-selection-picker-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:36px;padding:8px 9px;border:1px solid rgba(68,208,191,.20);border-radius:0;background:linear-gradient(90deg,rgba(5,10,13,.78),rgba(29,42,50,.22));color:var(--text-bright);font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;text-align:left;cursor:pointer;
+}
+.map-selection-picker-row:hover,.map-selection-picker-row:focus{
+  border-color:rgba(68,208,191,.55);background:linear-gradient(90deg,rgba(8,22,26,.88),rgba(29,42,50,.32));outline:none;color:var(--text-accent);
+}
+.map-selection-picker-name{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.map-selection-picker-meta{
+  flex:0 0 auto;font-size:9px;letter-spacing:.12em;color:var(--text-muted);text-transform:uppercase;
+}
+

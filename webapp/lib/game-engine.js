@@ -162,22 +162,110 @@ function _wireMapStateSync() {
   });
 }
 
+// ── selection picker (overlapping hits → a "SELECT TARGET" menu, as the old map did) ─────────────────
+// Build the picker rows. Each target carries a stable key (de-dupe), a label/meta/icon for the HUD, and
+// what to select. Mirrors the old app-map.js mapTargetLabel/mapTargetMeta.
+function _shipTarget(h) {
+  const own = h.kind === 'own';
+  const ship = h.ship;
+  const identified = !own && ship.tier === 'intel' && ship.name;
+  return {
+    key: `ship:${h.kind}:${ship.id ?? ship.name ?? 'own'}`,
+    kind: 'ship', icon: 'ship', shipKind: h.kind, ship,
+    label: own ? (ship.name || 'Your ship') : (identified ? ship.name : 'Unidentified contact'),
+    meta: own ? 'YOUR SHIP' : (ship.tier === 'intel' && ship.owner_id != null ? 'SHIP' : 'CONTACT'),
+  };
+}
+function _worldTarget(ni) {
+  const ref = ni.ref;
+  const isPlanet = ni.kind === 'planet';
+  let meta;
+  if (isPlanet) meta = ref.owner_id === S.player?.id ? 'YOUR PLANET' : (ref.owner_id ? 'PLANET' : 'UNCLAIMED');
+  else meta = String(ref.type || 'NODE').toUpperCase();
+  return {
+    key: `world:${ref.node_id ?? ref.id}`,
+    kind: 'world', icon: 'planet', node: ref,
+    label: isPlanet ? (ref.name || 'Unclaimed planet') : (ref.name || 'Space node'),
+    meta,
+  };
+}
+function _uniqTargets(targets) {
+  const seen = new Set(); const out = [];
+  for (const t of targets) { if (!t || seen.has(t.key)) continue; seen.add(t.key); out.push(t); }
+  return out;
+}
+function _applyTarget(t) {
+  if (!t) { selectWorld(null); return; }
+  if (t.kind === 'ship') selectShip(t.ship, t.shipKind);
+  else selectWorld(t.node);
+}
+function _openPicker(sx, sy, targets) {
+  const items = _uniqTargets(targets);
+  if (items.length === 0) { selectWorld(null); scene.redraw(); return; }
+  if (items.length === 1) { _applyTarget(items[0]); scene.redraw(); return; }   // nothing ambiguous after de-dupe
+  S.mapPicker = { x: sx, y: sy, targets: items };   // the HUD (Map.svelte) renders the menu
+}
+// Chosen from the HUD picker (Map.svelte): finalize the selection and close the menu.
+export function selectPickerTarget(t) { S.mapPicker = null; _applyTarget(t); if (scene) scene.redraw(); }
+export function closeMapPicker() { S.mapPicker = null; }
+
 // ── scene callbacks (pick / dive) ────────────────────────────────────────────
 function handlePick(sx, sy) {
   if (!scene) return;
+  S.mapPicker = null;   // a fresh tap dismisses any open picker before re-resolving
   const r = mapPickRadii();
   // When zoomed in the planet is drawn as a globe far larger than the dot — let the pick radius grow with it.
   const planetPickR = Math.max(r.planetPick, scene.diveGlobeRadiusPx ? scene.diveGlobeRadiusPx() : 0);
-  let ship = null, sd = r.shipPick ** 2;
-  for (const h of scene.getShipHits()) { const d = (h.x - sx) ** 2 + (h.y - sy) ** 2; if (d < sd) { sd = d; ship = h; } }
-  let node = null, nd = planetPickR ** 2;
-  for (const ni of scene.nodeIndex) { if (!ni) continue; const p = scene.projectWorld(ni.x, ni.y); const d = (p.x - sx) ** 2 + (p.y - sy) ** 2; if (d < nd) { nd = d; node = ni; } }
-  let cluster = null, cd = r.clusterPick ** 2;
-  for (const c of scene.getClusterHits()) { const d = (c.x - sx) ** 2 + (c.y - sy) ** 2; if (d < cd) { cd = d; cluster = c; } }
-  if (cluster && !node && !ship) selectWorld(planetForNode(cluster.node_id));
-  else if (ship && (!node || sd <= nd)) selectShip(ship.ship, ship.kind);
-  else if (node) selectWorld(node.ref);
-  else selectWorld(null);
+
+  const shipHits = scene.getShipHits()
+    .map((h) => ({ h, d: Math.hypot(h.x - sx, h.y - sy) }))
+    .filter((o) => o.d <= r.shipPick)
+    .sort((a, b) => a.d - b.d);
+  const nodeHits = [];
+  for (const ni of scene.nodeIndex) {
+    if (!ni) continue;
+    const p = scene.projectWorld(ni.x, ni.y);
+    const d = Math.hypot(p.x - sx, p.y - sy);
+    if (d <= planetPickR) nodeHits.push({ ni, d, direct: d <= r.planetDirect });
+  }
+  nodeHits.sort((a, b) => a.d - b.d);
+  const clusterHits = scene.getClusterHits()
+    .map((c) => ({ c, d: Math.hypot(c.x - sx, c.y - sy) }))
+    .filter((o) => o.d <= Math.max(r.clusterPick, o.c.r || 0))
+    .sort((a, b) => a.d - b.d);
+
+  // A cluster under the tap → always offer the menu (its planet + every clustered ship + nearby ships).
+  if (clusterHits.length) {
+    const cluster = clusterHits[0].c;
+    const node = scene.nodeIndex.find((n) => n && n.id === cluster.node_id);
+    _openPicker(sx, sy, [
+      ...(node ? [_worldTarget(node)] : []),
+      ...(cluster.ships || []).map((ship) => _shipTarget({ ship, kind: 'visible' })),
+      ...shipHits.map((o) => _shipTarget(o.h)),
+    ]);
+    return;
+  }
+
+  const directNodes = nodeHits.filter((o) => o.direct);
+  const directShips = shipHits.filter((o) => o.d <= r.shipDirect);
+
+  // One unambiguous hit → select it straight away (no menu).
+  if (directNodes.length === 1 && directShips.length === 0) { selectWorld(directNodes[0].ni.ref); scene.redraw(); return; }
+  if (directShips.length === 1 && directNodes.length === 0) { selectShip(directShips[0].h.ship, directShips[0].h.kind); scene.redraw(); return; }
+
+  // Overlapping/ambiguous hits → open the picker.
+  const ambiguous = directNodes.length > 1 || directShips.length > 1
+    || (directNodes.length && directShips.length)
+    || (nodeHits.length && shipHits.length)
+    || shipHits.length > 1;
+  if (ambiguous) {
+    _openPicker(sx, sy, [...nodeHits.map((o) => _worldTarget(o.ni)), ...shipHits.map((o) => _shipTarget(o.h))]);
+    return;
+  }
+
+  if (nodeHits.length) { selectWorld(nodeHits[0].ni.ref); scene.redraw(); return; }
+  if (shipHits.length) { selectShip(shipHits[0].h.ship, shipHits[0].h.kind); scene.redraw(); return; }
+  selectWorld(null);
   scene.redraw();
 }
 

@@ -21,6 +21,7 @@
   import {
     ensureEngine, selectWorld, onFrame, setView as engineSetView,
     setDiveHandler, hasScene, setHudInset, centerWorld,
+    selectPickerTarget, closeMapPicker,
   } from '../lib/game-engine.js';
   import { sStore } from './store.js';
   import { clickOutside } from './actions/clickOutside.js';
@@ -38,6 +39,12 @@
   let loadError = '';
   const worldSelection = sStore('worldSelection');
   const shipStore = sStore('ship');
+  // Overlapping-hit picker (game-engine sets S.mapPicker = { x, y, targets } on an ambiguous tap).
+  const mapPicker = sStore('mapPicker');
+  $: pickerPos = $mapPicker ? {
+    left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 268)),
+    top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 56 - $mapPicker.targets.length * 44)),
+  } : null;
   const playerStore = sStore('player');
   $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
 
@@ -438,6 +445,22 @@
       style="bottom:{chatBtn.bottom}px" title="Planet chat" aria-label="Open planet chat" on:click={openPlanetChat}>
       <Icon name="msg" /> Chat
     </button>
+
+    {#if $mapPicker && pickerPos}
+      <!-- Overlapping-hit picker: choose which target the tap meant (planets/nodes/ships at one spot). -->
+      <div class="map-selection-picker" role="menu" style="left:{pickerPos.left}px;top:{pickerPos.top}px"
+        use:clickOutside={closeMapPicker}>
+        <div class="map-selection-picker-title">SELECT TARGET</div>
+        <div class="map-selection-picker-list">
+          {#each $mapPicker.targets as t (t.key)}
+            <button class="map-selection-picker-row" type="button" role="menuitem" on:click={() => selectPickerTarget(t)}>
+              <span class="map-selection-picker-name"><Icon name={t.icon} /> {t.label}</span>
+              <span class="map-selection-picker-meta">{t.meta}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div id="map-panel" class:is-empty={!selected} bind:this={panelEl} style="transform:translateY({panelDy}px)">
