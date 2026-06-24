@@ -3675,7 +3675,7 @@ max-width:calc(var(--app-vw) - 142px);
 }
 .map-selection-picker-list{
   display:grid;gap:5px;max-height:min(50vh,320px);overflow-y:auto;
-  padding-right:10px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:rgba(68,208,191,.5) transparent;
+  scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:rgba(68,208,191,.5) transparent;
 }
 .map-selection-picker-list::-webkit-scrollbar{width:6px;}
 .map-selection-picker-list::-webkit-scrollbar-thumb{background:rgba(68,208,191,.45);border-radius:3px;}

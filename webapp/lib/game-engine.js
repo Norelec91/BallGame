@@ -21,7 +21,7 @@ import {
   travelAnimComplete, refreshShipHop, loadShip, GAME, onSSEEvent,
 } from './app-core.js';
 import {
-  _map, reloadMapData, refreshVisibleShips, mapPickRadii, planetForNode, moveShipTo,
+  _map, reloadMapData, refreshVisibleShips, mapPickRadii, moveShipTo,
   applyOwnership, applyAppearance, applySanctuary, onGalaxyUpdated,
   GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS, GALAXY_RELOAD_DEBOUNCE_MS,
 } from './map-logic.js';
