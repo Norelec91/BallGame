@@ -3668,7 +3668,7 @@ max-width:calc(var(--app-vw) - 142px);
 
 /* Map selection picker — the "SELECT TARGET" menu shown when a tap hits overlapping nodes/ships. */
 .map-selection-picker{
-  position:absolute;z-index:calc(var(--z-sticky) + 2);width:min(260px,calc(var(--app-vw) - 24px));padding:8px;border:1px solid rgba(68,208,191,.48);background:linear-gradient(180deg,rgba(8,18,22,.98),rgba(3,8,10,.96));box-shadow:0 18px 42px rgba(0,0,0,.52),0 0 22px rgba(68,208,191,.14);font-family:var(--font-mono);
+  position:fixed;z-index:var(--z-overlay);width:min(260px,calc(var(--app-vw) - 24px));padding:8px;border:1px solid rgba(68,208,191,.48);background:linear-gradient(180deg,rgba(8,18,22,.98),rgba(3,8,10,.96));box-shadow:0 18px 42px rgba(0,0,0,.52),0 0 22px rgba(68,208,191,.14);font-family:var(--font-mono);
 }
 .map-selection-picker-title{
   font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);padding:2px 4px 7px;border-bottom:1px solid rgba(68,208,191,.18);margin-bottom:6px;
