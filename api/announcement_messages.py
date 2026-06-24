@@ -33,9 +33,5 @@ def ship_defeated(winner: str, winner_ship: str, loser: str, loser_ship: str) ->
     return f'💥 La "{winner_ship}" di {winner} ha sconfitto la "{loser_ship}" di {loser} in combattimento!'
 
 
-def ship_boarded(attacker: str, target_owner: str, target_ship: str) -> str:
-    return f'🏴‍☠️ {attacker} ha abbordato la "{target_ship}" di {target_owner}!'
-
-
 def novice_protection_ended(username: str) -> str:
     return f"⚠️ {username} ha rinunciato alla protezione novizio ed è entrato in guerra aperta."

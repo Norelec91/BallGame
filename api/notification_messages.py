@@ -93,16 +93,12 @@ def ship_detected_by_sensors(planet_name: str, ship_name: str, username: str, et
 
 # --- Combat (defender-facing) ---
 
-def ship_attacked_notice(your_ship: str, enemy_ship: str, you_lost: bool) -> str:
+def ship_attacked_notice(your_ship: str, enemy_ship: str, you_lost: bool, looted: bool = False) -> str:
     if you_lost:
+        if looted:
+            return f'Your ship "{your_ship}" was defeated and boarded by "{enemy_ship}" — you lost some cargo.'
         return f'Your ship "{your_ship}" was defeated by "{enemy_ship}".'
     return f'Your ship "{your_ship}" won against "{enemy_ship}"!'
-
-
-def ship_boarded_notice(your_ship: str, attacker: str, attacker_won: bool) -> str:
-    if attacker_won:
-        return f'Your ship "{your_ship}" was boarded by {attacker}!'
-    return f'{attacker} tried to board your ship "{your_ship}" but was repelled.'
 
 
 # --- Combat (attacker archive) ---
@@ -140,12 +136,6 @@ def ship_attack_report(
     )
 
 
-def ship_boarding_report(target_ship: str, loot: list) -> str:
-    loot_text = (
-        ", ".join(f"{item['item_name']} x{item['quantity']}" for item in loot)
-        if loot else "nothing"
-    )
-    return f'Boarded "{target_ship}". Loot: {loot_text}.'
 
 
 def planet_conquered_notice(planet_name: str, attacker: str) -> str:

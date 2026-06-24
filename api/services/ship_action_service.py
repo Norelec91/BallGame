@@ -36,10 +36,9 @@ from repositories.ships import orbit_planet
 from api.notification_messages import (
     ship_attack_report,
     ship_attacked_notice,
-    ship_boarded_notice,
     jump_interrupted,
 )
-from api.announcement_messages import ship_boarded, ship_defeated
+from api.announcement_messages import ship_defeated
 from api.services.telegram_announce_service import announce
 from api.services.combat_helpers import (
     forfeit_protection,
@@ -78,11 +77,6 @@ class AttackShipResult:
     opening_side: str = "attacker"
     opening_damage: int = 0
     attacker_crits: int = 0
-    boarded: bool = False
-    board_attacker_wins: bool = False
-    board_fight_rounds: int = 0
-    board_survivors: int = 0
-    board_surviving_garrison: int = 0
     loot: list = field(default_factory=list)
     # When the defeated defender was guarding a conquerable enemy planet at the shared node, the
     # client offers a "go to planet" shortcut to finish the conquest (None otherwise).
@@ -431,28 +425,13 @@ def _require_target_ship(db, ship: Ship, target_ship_id: int, verb: str) -> Ship
     return target
 
 
-def _execute_boarding(db, ship: Ship, target: Ship) -> list:
-    """Loot a disabled target ship. Returns loot list."""
-    loot = [
+def _loot_disabled_ship(db, ship: Ship, target: Ship) -> list:
+    """Transfer a disabled target's cargo to the attacker as combat spoils. Returns the loot list.
+    Feedback is the combat feedback (see _notify_combat_outcome) — there is no separate boarding step."""
+    return [
         {"item_name": item.name, "quantity": quantity}
         for item, _, quantity in loot_ship_hold(db, ship, target)
     ]
-    attacker_owner = db.get(Player, ship.owner_id)
-    if target.owner_id is not None:
-        attacker_name = attacker_owner.username if attacker_owner else "an enemy"
-        add_notification(
-            db, target.owner_id, ship_boarded_notice(target.name, attacker_name, True)
-        )
-        target_owner = db.get(Player, target.owner_id)
-        announce(
-            db,
-            ship_boarded(
-                attacker_name,
-                target_owner.username if target_owner else "a player",
-                target.name,
-            ),
-        )
-    return loot
 
 
 def _conquerable_defended_planet(db, ship: Ship, target: Ship):
@@ -476,6 +455,58 @@ def _destroy_npc_defender(db, target: Ship) -> None:
     if planet is not None:
         planet.doronzo_defender_died_at = int(time.time())
     db.delete(target)
+
+
+def _notify_combat_outcome(db, ship: Ship, target: Ship, attacker_wins: bool, looted: bool) -> None:
+    """Combat feedback shared by both attack paths: tell the defender they were attacked (noting they were
+    boarded and lost cargo when looted, without listing it), and publicly announce a decisive result (the
+    loser left disabled). Call while the target still exists, so a destroyed NPC is readable here."""
+    if target.owner_id is not None:
+        add_notification(db, target.owner_id, ship_attacked_notice(target.name, ship.name, attacker_wins, looted))
+    winner, loser = (ship, target) if attacker_wins else (target, ship)
+    if loser.hp <= 1:
+        winner_owner = db.get(Player, winner.owner_id) if winner.owner_id else None
+        loser_owner = db.get(Player, loser.owner_id) if loser.owner_id else None
+        announce(
+            db,
+            ship_defeated(
+                winner_owner.username if winner_owner else "A player",
+                winner.name,
+                loser_owner.username if loser_owner else "a player",
+                loser.name,
+            ),
+        )
+
+
+def _resolve_attack_aftermath(db, ship: Ship, target: Ship, attacker_wins: bool):
+    """Settle the outcome once a target is left disabled — the single step shared by both entry paths
+    (a fresh duel, or finishing an already-disabled hull): loot a real player's disabled ship as combat
+    spoils, send the combat feedback (with the cargo-loss note when looted), then destroy an NPC hull
+    (no 1-HP survival floor). Returns (destroyed, loot, cp_id, cp_name, cp_node)."""
+    cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
+    is_npc = npc_player_of_owner(db, target.owner_id) is not None
+    loot = []
+    if attacker_wins and target.hp <= 1 and not is_npc:
+        loot = _loot_disabled_ship(db, ship, target)
+    # Feedback before destroying the NPC, so its name is still readable for the announcement.
+    _notify_combat_outcome(db, ship, target, attacker_wins, looted=bool(loot))
+    destroyed = False
+    if target.hp <= 1 and is_npc:
+        _destroy_npc_defender(db, target)
+        destroyed = True
+    return destroyed, loot, cp_id, cp_name, cp_node
+
+
+def _publish_combatants(db, ship: Ship, target: Ship, destroyed: bool) -> None:
+    """Push refreshed ship payloads to both owners after a fight (the target only if it still exists)."""
+    try:
+        from api.services.tick_service import _ship_payload
+
+        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
+        if target.owner_id is not None and not destroyed:
+            publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
+    except Exception:
+        pass
 
 
 def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensive") -> AttackShipResult:
@@ -507,24 +538,11 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     if target_npc is not None:
         apply_relationship_penalty(db, ship.owner_id, target_npc)
 
-    # Already disabled — skip the duel. A real player's ship is boarded and looted; a Doronzo NPC
-    # ship has no 1-HP survival floor, so it is destroyed instead (its hold is empty, nothing to loot).
+    # Already disabled — no duel to fight, go straight to finishing it: an NPC hull is destroyed, a real
+    # player's disabled ship has its cargo taken as combat spoils ("winning" against a 1-HP hull).
     if target.hp <= 1:
-        cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
-        loot = []
-        destroyed = npc_player_of_owner(db, target.owner_id) is not None
-        if destroyed:
-            _destroy_npc_defender(db, target)
-        else:
-            loot = _execute_boarding(db, ship, target)
-        try:
-            from api.services.tick_service import _ship_payload
-
-            publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-            if target.owner_id is not None and not destroyed:
-                publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
-        except Exception:
-            pass
+        destroyed, loot, cp_id, cp_name, cp_node = _resolve_attack_aftermath(db, ship, target, True)
+        _publish_combatants(db, ship, target, destroyed)
         return AttackShipResult(
             winner_id=ship.id,
             loser_id=target.id,
@@ -532,11 +550,6 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
             dmg_to_target=0,
             dmg_to_attacker=0,
             attacker_wins=True,
-            boarded=not destroyed,
-            board_attacker_wins=not destroyed,
-            board_fight_rounds=0,
-            board_survivors=0,
-            board_surviving_garrison=0,
             loot=loot,
             target_planet_id=cp_id,
             target_planet_name=cp_name,
@@ -584,47 +597,9 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         push=False,
         toast=False,
     )
-    if target.owner_id is not None:
-        add_notification(
-            db, target.owner_id, ship_attacked_notice(target.name, ship.name, attacker_wins)
-        )
-
-    # Announce only decisive duels (the loser left disabled), not every exchange of fire.
-    if result.loser.hp <= 1:
-        winner_owner = db.get(Player, result.winner.owner_id) if result.winner.owner_id else None
-        loser_owner = db.get(Player, result.loser.owner_id) if result.loser.owner_id else None
-        announce(
-            db,
-            ship_defeated(
-                winner_owner.username if winner_owner else "A player",
-                result.winner.name,
-                loser_owner.username if loser_owner else "a player",
-                result.loser.name,
-            ),
-        )
-
-    cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
-    boarded = False
-    destroyed = False
-    loot = []
-    if target.hp <= 1 and npc_player_of_owner(db, target.owner_id) is not None:
-        # NPC ships have no 1-HP survival floor like real players: once a duel leaves the defender
-        # disabled it is destroyed (and its planet's respawn clock is stamped), not left as a 1-HP
-        # derelict that no longer defends but would still block re-seeding.
-        _destroy_npc_defender(db, target)
-        destroyed = True
-    elif attacker_wins and target.hp <= 1:
-        loot = _execute_boarding(db, ship, target)
-        boarded = True
-
-    try:
-        from api.services.tick_service import _ship_payload
-
-        publish_after_commit(db, ship.owner_id, "ship", _ship_payload(db, ship))
-        if target.owner_id is not None and not destroyed:
-            publish_after_commit(db, target.owner_id, "ship", _ship_payload(db, target))
-    except Exception:
-        pass
+    # A won duel leaves the loser at 1 HP: loot a player's hull, send the combat feedback, destroy an NPC.
+    destroyed, loot, cp_id, cp_name, cp_node = _resolve_attack_aftermath(db, ship, target, attacker_wins)
+    _publish_combatants(db, ship, target, destroyed)
     record_event(db, ship.owner_id, "first_combat")
 
     return AttackShipResult(
@@ -638,11 +613,6 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         opening_side=result.opening_side,
         opening_damage=result.opening_damage,
         attacker_crits=result.attacker_crits,
-        boarded=boarded,
-        board_attacker_wins=boarded,
-        board_fight_rounds=0,
-        board_survivors=0,
-        board_surviving_garrison=0,
         loot=loot,
         target_planet_id=cp_id,
         target_planet_name=cp_name,

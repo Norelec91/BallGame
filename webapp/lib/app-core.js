@@ -660,7 +660,7 @@ function openAttackResultModal(r, targetName = 'target') {
     tone: won ? 'good' : 'bad',
     outcomeLabel: `${won ? 'Victory' : 'Defeat'} vs ${targetName}`,
     rows,
-    loot: r.boarded ? (r.loot || []) : null,
+    loot: (r.loot && r.loot.length) ? r.loot : null,
     action,
   });
 }

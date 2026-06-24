@@ -93,11 +93,6 @@ class AttackShipResponse(BaseModel):
     opening_side: str = "attacker"
     opening_damage: int = 0
     attacker_crits: int = 0
-    boarded: bool = False
-    board_attacker_wins: bool = False
-    board_fight_rounds: int = 0
-    board_survivors: int = 0
-    board_surviving_garrison: int = 0
     loot: list = []
     # Set when the defeated defender was guarding a conquerable enemy planet at the shared node, so the
     # client can offer a "go to planet" shortcut to finish the conquest.
