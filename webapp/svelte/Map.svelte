@@ -41,6 +41,12 @@
   const shipStore = sStore('ship');
   // Overlapping-hit picker (game-engine sets S.mapPicker = { x, y, targets } on an ambiguous tap).
   const mapPicker = sStore('mapPicker');
+  // Move the picker node to <body> so its position:fixed/z-index escapes #map-screen's stacking context
+  // (#map-screen has z-index:1, which would otherwise trap it below the header/tab bar).
+  function portal(node) {
+    document.body.appendChild(node);
+    return { destroy() { node.remove(); } };
+  }
   $: pickerPos = $mapPicker ? (() => {
     // The list is scrollable (capped), so clamp using the capped height, not the row count.
     const listH = Math.min($mapPicker.targets.length * 44, Math.min(window.innerHeight * 0.5, 320));
@@ -454,7 +460,7 @@
     {#if $mapPicker && pickerPos}
       <!-- Overlapping-hit picker: choose which target the tap meant (planets/nodes/ships at one spot). -->
       <div class="map-selection-picker" role="menu" style="left:{pickerPos.left}px;top:{pickerPos.top}px"
-        use:clickOutside={closeMapPicker}>
+        use:portal use:clickOutside={closeMapPicker}>
         <div class="map-selection-picker-title">SELECT TARGET</div>
         <div class="map-selection-picker-list">
           {#each $mapPicker.targets as t (t.key)}
