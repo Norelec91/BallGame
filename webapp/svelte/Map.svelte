@@ -52,7 +52,7 @@
     const listH = Math.min($mapPicker.targets.length * 44, Math.min(window.innerHeight * 0.5, 320));
     const h = 44 + listH;   // title + padding + (capped) list
     return {
-      left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 268)),
+      left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 368)),
       top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 8 - h)),
     };
   })() : null;
