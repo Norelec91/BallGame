@@ -41,10 +41,15 @@
   const shipStore = sStore('ship');
   // Overlapping-hit picker (game-engine sets S.mapPicker = { x, y, targets } on an ambiguous tap).
   const mapPicker = sStore('mapPicker');
-  $: pickerPos = $mapPicker ? {
-    left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 268)),
-    top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 56 - $mapPicker.targets.length * 44)),
-  } : null;
+  $: pickerPos = $mapPicker ? (() => {
+    // The list is scrollable (capped), so clamp using the capped height, not the row count.
+    const listH = Math.min($mapPicker.targets.length * 44, Math.min(window.innerHeight * 0.5, 320));
+    const h = 44 + listH;   // title + padding + (capped) list
+    return {
+      left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 268)),
+      top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 8 - h)),
+    };
+  })() : null;
   const playerStore = sStore('player');
   $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
 
