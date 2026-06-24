@@ -47,15 +47,13 @@
     document.body.appendChild(node);
     return { destroy() { node.remove(); } };
   }
-  $: pickerPos = $mapPicker ? (() => {
-    // The list is scrollable (capped), so clamp using the capped height, not the row count.
-    const listH = Math.min($mapPicker.targets.length * 44, Math.min(window.innerHeight * 0.5, 320));
-    const h = 44 + listH;   // title + padding + (capped) list
-    return {
-      left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 368)),
-      top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 8 - h)),
-    };
-  })() : null;
+  // The picker sizes to its content; clamp using its measured size (fallbacks until first render) so it
+  // stays on-screen wherever it's tapped.
+  let pickerW = 0, pickerH = 0;
+  $: pickerPos = $mapPicker ? {
+    left: Math.max(8, Math.min($mapPicker.x + 10, window.innerWidth - 8 - (pickerW || 360))),
+    top: Math.max(8, Math.min($mapPicker.y + 10, window.innerHeight - 8 - (pickerH || 240))),
+  } : null;
   const playerStore = sStore('player');
   $: selected = $worldSelection;       // planet | { __shipKind, ship, node_id } | node (engine-owned)
 
@@ -460,6 +458,7 @@
     {#if $mapPicker && pickerPos}
       <!-- Overlapping-hit picker: choose which target the tap meant (planets/nodes/ships at one spot). -->
       <div class="map-selection-picker" role="menu" style="left:{pickerPos.left}px;top:{pickerPos.top}px"
+        bind:clientWidth={pickerW} bind:clientHeight={pickerH}
         use:portal use:clickOutside={closeMapPicker}>
         <div class="map-selection-picker-title">SELECT TARGET</div>
         <div class="map-selection-picker-list">
