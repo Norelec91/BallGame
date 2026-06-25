@@ -172,8 +172,9 @@ void main(){
   if(lavaAmt>0.0){
     float land=smoothstep(t3-blendW,t3+blendW,h);   // 1 on land (above the sea), 0 in the basins
     if(land>0.0){
-      float fa=simplex3(fragPosition*6.0+vec3(time*0.04,time*0.02,0.0));
-      float fb=simplex3(fragPosition*12.0+vec3(0.0,time*0.05,0.0));
+      vec3 lrot=rotY(fragPosition,planetRotY);   // ride the spinning surface (like the terrain/cities), flow via time
+      float fa=simplex3(lrot*6.0+vec3(time*0.04,time*0.02,0.0));
+      float fb=simplex3(lrot*12.0+vec3(0.0,time*0.05,0.0));
       float f=clamp((fa+fb*0.5+1.5)/3.0,0.0,1.0);
       lavaCol=mix(vec3(0.55,0.02,0.0),mix(vec3(0.95,0.40,0.0),vec3(1.0,0.92,0.2),f),f);
       lavaMix=land*lavaAmt;
