@@ -15,6 +15,7 @@ LOCAL/TEST database — never run it against production. Sim users are named sim
 so they can be cleaned up later by that prefix.
 """
 import os
+import secrets
 import sys
 import time
 
@@ -27,7 +28,8 @@ from api.services.auth_service import register_player
 
 _args = [a for a in sys.argv[1:] if not a.startswith("-")]
 COUNT = int(_args[0]) if _args else 1000
-PASSWORD = "change_me"
+# Sims are never logged into; a random password (unless SIMULATE_PASSWORD is set) keeps them unguessable.
+PASSWORD = os.getenv("SIMULATE_PASSWORD") or secrets.token_urlsafe(16)
 
 
 start = time.time()

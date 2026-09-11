@@ -248,7 +248,7 @@ file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
   (with a per-user counter of added quotes); `/addquote <text>` spends 1000 palle to
   add a flavor quote to the announcer pool (`announcer_quotes.json`, shared with the
   announcer); `/quotes [page]` lists the pool numbered; `/delquote <n|exact text>`
-  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`, default `0`);
+  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`; unset = nobody);
   `/mappa` posts a PNG snapshot of the galaxy (60s per-chat cooldown).
 - `/mappa` is rendered by `api/services/telegram_map_service.py`: galaxy state from
   a short-lived DB session (public visibility rules — hidden tutorial colonies and

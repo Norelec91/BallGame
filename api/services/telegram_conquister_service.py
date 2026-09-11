@@ -42,7 +42,7 @@ CONQUISTER_FILE = os.getenv("TELEGRAM_CONQUISTER_FILE", "conquister.json")
 # without touching code; defaults reproduce the original bot exactly.
 PLACE = os.getenv("TELEGRAM_CONQUISTER_PLACE", "@TheConquister37")
 TRIGGER = os.getenv("TELEGRAM_CONQUISTER_TRIGGER", f"We {PLACE}")
-# Only the owner may delete flavor quotes with /delquote.
+# Only the owner may delete flavor quotes with /delquote (unset = nobody).
 OWNER_ID = int(os.getenv("TELEGRAM_CONQUISTER_OWNER_ID") or 0)
 # Adding a flavor quote with /addquote costs this many banked balls.
 QUOTE_COST = 1000

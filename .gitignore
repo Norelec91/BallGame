@@ -55,3 +55,6 @@ desktop.ini
 # Telegram conquister minigame runtime state
 conquister.json
 conquister.json.tmp
+
+# Legacy NorelecBot titles report (holds players' Telegram ids; local only)
+tools/norelecbot_titles_report.txt

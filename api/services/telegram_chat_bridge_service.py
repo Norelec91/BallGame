@@ -18,7 +18,7 @@ import urllib.request
 logger = logging.getLogger(__name__)
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-# The target group (defaults to the configured community group; override via env). The bridged sanctuary's
+# The target group (the -100... id; the bridge stays off while unset). The bridged sanctuary's
 # space-node id is optional: if unset, the sole sanctuary planet is used.
 CHAT_BRIDGE_GROUP_ID = os.getenv("TELEGRAM_CHAT_BRIDGE_GROUP_ID", "").strip()
 _CHAT_BRIDGE_NODE_ID_ENV = os.getenv("TELEGRAM_CHAT_BRIDGE_NODE_ID", "").strip()
