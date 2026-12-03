@@ -82,7 +82,7 @@ Important API conventions:
 
 `api/scheduler.py` runs `run_tick()` from `api/services/tick_service.py` every 30 seconds as an asyncio task started in the `api/main.py` lifespan. The DB-bound tick runs via `asyncio.to_thread` so it does not block the event loop.
 
-The tick applies mining output, planet decay, robot factory production, ship movement/regeneration, and energy updates. Game progression is time-based: most resources accrue from `last_*_check` timestamps compared against `time.time()`, not from fixed per-tick increments.
+The tick applies mining output, robot factory production, ship movement/regeneration, and energy updates. Game progression is time-based: most resources accrue from `last_*_check` timestamps compared against `time.time()`, not from fixed per-tick increments.
 
 Player-facing feedback is delivered by writing rows to the `notifications` table via `repositories/notifications.py`; clients read them through the notification endpoints. `reset_timestamps()` runs once at startup to avoid a large accrual backlog after a restart.
 
@@ -225,7 +225,7 @@ a no-op when unconfigured, and it never raises into the caller.
 - Configured by `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_ANNOUNCE_CHAT_ID`
   (the target channel/group, e.g. `@myballgame` or a numeric `-100…` id). Both empty
   in `.env.example`; the feed stays off until both are set. High-frequency tick events
-  (ship arrivals, deposit-full, planet decay) are intentionally not announced.
+  (ship arrivals, deposit-full) are intentionally not announced.
 - **Language exception:** the announcement strings in `api/announcement_messages.py`
   are written in **Italian** — the project's only intentionally non-English
   user-facing text. Everything else (code, comments, docs, and the per-player
@@ -254,7 +254,7 @@ file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
   a short-lived DB session (public visibility rules — hidden tutorial colonies and
   onboarding capitals excluded), geometry from `game/galaxy_layout.node_positions`,
   drawn with Pillow in the webapp map's overview style (same palette as
-  `webapp/app-core.js`/`style.css`) plus a legend, and posted via `sendPhoto`. The
+  `webapp/lib/app-core.js`/`style.css`) plus a legend, and posted via `sendPhoto`. The
   poller itself stays DB-free; the map service owns the DB access.
 - Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal
   group messages (the trigger is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`.

@@ -8,11 +8,11 @@
  * ships are arrowheads, the planets are shader-built) — no asset pipeline, no glTF loader. A base HULL
  * carries one named SOCKET (an Object3D anchor) per ship module slot; each installed module attaches a
  * small distinctive mesh to its socket. The look of each module is driven by its data (bonus → size +
- * glow; exceptional → brighter; powered/overvolt → emissive), echoing the planet's data-driven grading.
+ * glow; powered → emissive), echoing the planet's data-driven grading.
  *
  * Public API (window.*), mirroring planet-viewer:
- *   initShipViewer(slotEl, loadout, opts)  — mount/replace; loadout = { slot: {present, bonus, exceptional,
- *                                            powered, overvolt} } for the 8 slots.
+ *   initShipViewer(slotEl, loadout, opts)  — mount/replace; loadout = { slot: {present, bonus,
+ *                                            powered} } for the 8 slots.
  *   updateShipViewer(loadout)              — re-skin sockets from a new loadout (no rebuild of the hull).
  *   destroyShipViewer()                    — tear down + dispose.
  *   pauseShipViewer() / resumeShipViewer() — toggle the stage view on/off.
@@ -107,10 +107,10 @@ function hullMaterial() { return new THREE.MeshStandardMaterial({ color: COL_HUL
 function bodyMat() { return new THREE.MeshStandardMaterial({ color: COL_HULL_DARK, metalness: 0.7, roughness: 0.36 }); }
 // Emissive accent in the slot colour (near-black body so it reads as a lit lamp/panel); brighter when powered.
 function accentMat(base, info) {
-  const on = info.powered || info.overvolt;
+  const on = info.powered;
   return new THREE.MeshStandardMaterial({
     color: new THREE.Color(base).multiplyScalar(0.3), emissive: new THREE.Color(base),
-    emissiveIntensity: (on ? 1.1 : 0.16) + (info.overvolt ? 0.7 : 0) + (info.exceptional ? 0.4 : 0),
+    emissiveIntensity: on ? 1.1 : 0.16,
     metalness: 0.3, roughness: 0.5,
   });
 }
@@ -260,10 +260,10 @@ function applyLoadout(v, loadout) {
   v.lastLoadout = loadout || {};
   for (const slot of Object.keys(SLOTS)) skinSocket(v.sockets[slot], slot, v.lastLoadout[slot]);
   // Shields → hull shimmer state (read per-frame by shipFrame); only when POWERED (unpowered = no shield,
-  // so no shimmer). Brighter with overvolt/exceptional.
+  // so no shimmer).
   const sh = v.lastLoadout.shields;
-  v.shield = (sh && sh.present && (sh.powered || sh.overvolt))
-    ? { on: true, color: new THREE.Color(SLOTS.shields.color), amt: 0.7 + (sh.overvolt ? 0.6 : 0) + (sh.exceptional ? 0.3 : 0) }
+  v.shield = (sh && sh.present && sh.powered)
+    ? { on: true, color: new THREE.Color(SLOTS.shields.color), amt: 0.7 }
     : { on: false };
 }
 

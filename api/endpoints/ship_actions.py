@@ -14,13 +14,11 @@ from api.services.ship_action_service import (
     preview_route,
     recall_ship,
     repair_ship,
-    set_module_overvolt,
     upgrade_ship,
     use_item,
 )
 from api.services.jump_service import begin_jump, cancel_jump, save_waypoint
 from api.schemas.waypoints import WaypointResponse, JumpResponse
-from game.economy import OVERVOLTABLE_SLOTS
 from api.services.planet_service import map_node_ids, visible_node_ids
 
 router = APIRouter(prefix="/ships", tags=["ship-actions"])
@@ -53,18 +51,6 @@ class SetStanceRequest(BaseModel):
     def validate_stance(cls, v: str) -> str:
         if v not in _VALID_STANCES:
             raise ValueError(f"stance must be one of {sorted(_VALID_STANCES)}")
-        return v
-
-
-class SetOvervoltRequest(BaseModel):
-    slot: str
-    on: bool
-
-    @field_validator("slot")
-    @classmethod
-    def validate_slot(cls, v: str) -> str:
-        if v not in OVERVOLTABLE_SLOTS:
-            raise ValueError(f"slot must be one of {sorted(OVERVOLTABLE_SLOTS)}")
         return v
 
 
@@ -173,15 +159,6 @@ def set_stance(ship_id: int, body: SetStanceRequest, db=Depends(get_db), current
     ship.stance = body.stance
     db.flush()
     return {"stance": ship.stance}
-
-
-@router.post("/{ship_id}/overvolt")
-def set_overvolt(ship_id: int, body: SetOvervoltRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
-    """Toggle a module's live overvolt: more output for extra energy drain, bursting from the
-    battery until the brownout disengages it. Returns the refreshed ship payload."""
-    ship = get_ship_or_404(ship_id, db)
-    _require_ship_owner(ship, current_player)
-    return set_module_overvolt(db, ship, body.slot, body.on)
 
 
 @router.post("/{ship_id}/attack-ship", response_model=AttackShipResponse)

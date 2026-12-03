@@ -15,19 +15,6 @@ def deposit_full_notice(planet_name: str) -> str:
     )
 
 
-def planet_decay_notice(planet_name: str, change) -> str:
-    lines = [f'Your planet "{planet_name}" is degrading.\n']
-    if change.new_atmosphere != change.old_atmosphere:
-        lines.append(f"Atmosphere: {change.old_atmosphere} -> {change.new_atmosphere}\n")
-    if change.new_temperature != change.old_temperature:
-        lines.append(f"Temperature: {change.old_temperature} -> {change.new_temperature}\n")
-    if change.new_level != change.old_level:
-        lines.append(f"Level: L{change.old_level} -> L{change.new_level}\n")
-    if change.new_stability != change.old_stability:
-        lines.append(f"Stability: {change.old_stability} -> {change.new_stability}\n")
-    return "".join(lines)
-
-
 def ship_arrived_at_planet(ship_name: str, planet_name: str) -> str:
     return f'Your ship "{ship_name}" has arrived at "{planet_name}"!'
 
@@ -72,11 +59,6 @@ def jump_interrupted(ship_name: str) -> str:
     return f'The jump of "{ship_name}" was interrupted.'
 
 
-
-def ship_detected_by_planet_sensors(planet_name: str, ship_name: str) -> str:
-    return f'The sensors of "{planet_name}" detected "{ship_name}"!'
-
-
 def ship_entered_orbit(ship_name: str) -> str:
     return f'A ship entered orbit: "{ship_name}"!'
 
@@ -86,9 +68,6 @@ def ship_stranded(ship_name: str) -> str:
 
 
 # --- Ship movement ---
-
-def ship_detected_by_sensors(planet_name: str, ship_name: str, username: str, eta_seconds: int) -> str:
-    return f'The sensors of "{planet_name}" detected "{ship_name}" ({username}) approaching. ETA: {eta_seconds}s'
 
 
 # --- Combat (defender-facing) ---
@@ -136,8 +115,6 @@ def ship_attack_report(
     )
 
 
-
-
 def planet_conquered_notice(planet_name: str, attacker: str) -> str:
     return f'Your planet "{planet_name}" was conquered by {attacker}.'
 
@@ -178,11 +155,11 @@ def ascension_changed_notice(delta: int) -> str:
 
 
 def terraform_attacked_notice(
-    planet_name: str, old_level: int, new_level: int, stability_dropped: bool, new_stability: int
+    planet_name: str, old_level: int, new_level: int, species_lost: int
 ) -> str:
     lines = [f'Your planet "{planet_name}" is under terraforming attack!\n']
     if new_level != old_level:
         lines.append(f"Level: L{old_level} -> L{new_level}\n")
-    if stability_dropped:
-        lines.append(f"Stability lowered to {new_stability}. Biological chains destroyed.\n")
+    if species_lost > 0:
+        lines.append(f"{species_lost} species destroyed.\n")
     return "".join(lines)

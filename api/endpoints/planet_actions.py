@@ -64,8 +64,7 @@ class TerraformResponse(BaseModel):
     new_value: int
     old_level: int
     new_level: int
-    stability_dropped: bool
-    new_stability: int
+    species_lost: int
     steps_done: int
 
 
@@ -105,8 +104,6 @@ class BuyBioResponse(BaseModel):
     name: str
     count: int
     limit: int
-    old_stability: int
-    new_stability: int
 
 
 class SanctuaryRequest(BaseModel):

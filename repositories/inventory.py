@@ -19,10 +19,6 @@ def planet_item_qty(db, planet, item) -> int:
     return sum(r.quantity for r in db.query(Item).filter(Item.planet_id == planet.id, Item.catalog_id == item.id).all())
 
 
-def space_item_qty(db, node_id, item) -> int:
-    return sum(r.quantity for r in db.query(Item).filter(Item.node_id == node_id, Item.catalog_id == item.id).all())
-
-
 def _locked_item_rows(db, *conditions):
     return db.query(Item).filter(*conditions).order_by(Item.id).with_for_update().all()
 
@@ -82,14 +78,6 @@ def planet_balls(db, planet) -> int:
     return planet_item_qty(db, planet, find_or_create_balls_item(db, color))
 
 
-def planet_all_balls(db, planet) -> int:
-    """Return the total count of all colored balls on this planet (for display)."""
-    return sum(
-        planet_item_qty(db, planet, find_or_create_balls_item(db, c))
-        for c in BALL_COLORS
-    )
-
-
 def planet_total_units(db, planet) -> int:
     """Total units of EVERYTHING in the planet deposit (balls + modules + items) — the deposit fill that
     the capacity governs. Equipped modules live on ships (equipped_ship_id), so they are not counted."""
@@ -116,7 +104,7 @@ def store_balls_to_planet(db, planet, amount: int, capacity: int) -> int:
 def clamp_planet_deposit_to_capacity(db, planet, capacity: int) -> int:
     """Drop deposit contents above `capacity`, returning how many units were removed.
 
-    Called when a planet's capacity shrinks (terraforming that lowers stability): the deposit overflows
+    Called when a planet's capacity shrinks (terraforming that lowers its level): the deposit overflows
     and the excess is lost. The whole deposit counts toward the cap, but the overflow is taken from balls
     first (proportionally across colours) so valuable modules/items survive when balls alone can absorb
     it; only if balls aren't enough are the remaining items removed too.
@@ -172,18 +160,6 @@ def clamp_planet_deposit_to_capacity(db, planet, capacity: int) -> int:
     return removed
 
 
-def pay_planet_balls(db, planet, cost: int) -> bool:
-    if cost <= 0:
-        return True
-    red_item = find_or_create_balls_item(db, "red")
-    _lock_stack(db, "planet", planet.id, red_item.id)
-    rows = _locked_item_rows(db, Item.planet_id == planet.id, Item.catalog_id == red_item.id)
-    if sum((row.quantity or 0) for row in rows) < cost:
-        return False
-    _adjust_qty(db, rows, lambda: Item(planet_id=planet.id, catalog_id=red_item.id, owner_id=planet.owner_id, quantity=0), -cost)
-    return True
-
-
 def pay_ship_balls(db, ship, cost: int, color: str = "red") -> bool:
     if cost <= 0:
         return True
@@ -194,12 +170,6 @@ def pay_ship_balls(db, ship, cost: int, color: str = "red") -> bool:
         return False
     _adjust_qty(db, rows, lambda: Item(ship_id=ship.id, catalog_id=ball_item.id, owner_id=ship.owner_id, quantity=0), -cost)
     return True
-
-
-def adjust_space_item(db, node_id, item, delta: int):
-    _lock_stack(db, "node", node_id, item.id)
-    rows = _locked_item_rows(db, Item.node_id == node_id, Item.catalog_id == item.id)
-    _adjust_qty(db, rows, lambda: Item(node_id=node_id, catalog_id=item.id, quantity=0), delta)
 
 
 def relocate_instances(db, catalog, quantity, *, from_ship=None, from_planet=None,

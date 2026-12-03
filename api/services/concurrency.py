@@ -1,6 +1,5 @@
 """Small helpers for row-level locks around mutating game actions."""
 
-import time
 from typing import Any
 
 from models import Planet, Ship
@@ -35,7 +34,7 @@ def lock_planet(db, planet_or_id) -> Planet | None:
 
 
 # ── Materialize-on-acquire for request-path actions ──────────────────────────────
-# Time-accrued state (ship energy + travel/arrival, planet mining + decay) is stored as a
+# Time-accrued state (ship energy + travel/arrival, planet mining) is stored as a
 # snapshot plus a last-*-check timestamp; the true current value is materialized lazily, only
 # by the background tick or a ship/planet read. The raw lock_* helpers above return that stale
 # snapshot, so a mutating action reading it directly would act on out-of-date values — and
@@ -53,9 +52,7 @@ def _refresh_for_action(db, obj) -> None:
         update_ship_travel(db, obj)  # energy regen + travel/arrival finalization
     elif isinstance(obj, Planet):
         from api.services.mining_service import apply_planet_mining
-        from game.ticks import apply_decay
         apply_planet_mining(db, obj)  # native ball production
-        apply_decay(obj, int(time.time()))  # atmosphere/temperature/level decay
 
 
 def lock_for_action(db, *entities):

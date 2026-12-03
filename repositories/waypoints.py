@@ -15,14 +15,6 @@ def list_waypoints(db, player_id: int) -> list[Waypoint]:
     )
 
 
-def get_waypoint(db, player_id: int, waypoint_id: int) -> Waypoint | None:
-    return (
-        db.query(Waypoint)
-        .filter(Waypoint.id == waypoint_id, Waypoint.player_id == player_id)
-        .first()
-    )
-
-
 def get_waypoint_by_node(db, player_id: int, node_id: int) -> Waypoint | None:
     return (
         db.query(Waypoint)

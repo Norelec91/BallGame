@@ -37,7 +37,6 @@
 
   const MODULE_SLOT_ORDER = ['generator', 'battery', 'engine', 'terraform', 'weapon', 'shields', 'sensors', 'cloaking'];
   const MODULE_SLOT_LABELS = { generator: 'Generator', battery: 'Battery', engine: 'Engine', terraform: 'Terraformer', weapon: 'Weapon', shields: 'Shields', sensors: 'Sensors', cloaking: 'Cloaking' };
-  const OVERVOLTABLE_SLOTS = new Set(['weapon', 'shields', 'sensors', 'cloaking', 'engine', 'terraform']);
   const moduleIcon = (slot) => ({ generator: 'generator', battery: 'battery', terraform: 'atmo', weapon: 'weapon', shields: 'shield', engine: 'engine', sensors: 'sensor', cloaking: 'cloak' }[slot] || 'gear');
   // Focus + select the rename field on open (mirrors the vanilla inline editor).
   const focusSelect = (node) => { node.focus(); node.select?.(); };
@@ -58,34 +57,28 @@
     return {
       powered: !!s.powered, effectiveAtk: s.effective_attack ?? 0, effectiveDef: s.effective_defense ?? 0,
       engineSpeed: s.engine_speed ?? 0, effectiveSensors: s.effective_sensors ?? 0, effectiveCloaking: s.effective_cloaking ?? 0,
-      effectiveTerraform: s.effective_terraform ?? 0, batteryCapacity: s.battery_capacity ?? 0,
+      effectiveTerraform: s.effective_terraform ?? 0, terraformLevel: Number(s.terraform?.bonus ?? s.effective_terraform ?? 0), batteryCapacity: s.battery_capacity ?? 0,
       generatorProduction: s.generator_production ?? 0, idleConsumption: s.energy_consumption_idle ?? 0, movingConsumption: s.energy_consumption_moving ?? 0,
     };
   }
+  // Mirrors game/economy.terraform_step_energy.
+  const terraformStepEnergy = (level) => Math.max(Number(GAME.TERRAFORM_ENERGY_MIN || 1),
+    Number(GAME.TERRAFORM_ENERGY_COST || 0) - Number(GAME.TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL || 0) * Math.max(0, level - 1));
   const modulePrimaryEffect = (slot, stats) => ({
     generator: { label: 'Generation', value: `${f(stats.generatorProduction)}/s` },
     battery: { label: 'Capacity', value: f(stats.batteryCapacity) },
     engine: { label: 'Ship speed', value: f(stats.engineSpeed) },
-    terraform: { label: 'Terraform', value: f(stats.effectiveTerraform) },
+    terraform: { label: 'Energy per step', value: f(terraformStepEnergy(stats.terraformLevel)) },
     weapon: { label: 'Attack', value: f(stats.effectiveAtk) },
     shields: { label: 'Defense', value: f(stats.effectiveDef) },
     sensors: { label: 'Sensors', value: f(stats.effectiveSensors) },
     cloaking: { label: 'Cloak', value: f(stats.effectiveCloaking) },
   }[slot] || { label: 'Output', value: '0' });
   function moduleBonusRows(slot, item, stats) {
-    const yellow = Math.max(0, Number(item.bonus_yellow || 0)), orange = Math.max(0, Number(item.bonus_orange || 0));
-    const blue = Math.max(0, Number(item.bonus_blue || 0)), green = Math.max(0, Number(item.bonus_green || 0));
-    const greenPct = Math.round(green * (GAME.MODULE_GREEN_MULTIPLIER_PER_BONUS || 0) * 100);
-    const bluePct = Math.round(blue * (GAME.MODULE_BLUE_OVERCLOCK_PER_BONUS || 0) * 100);
     const rows = [
       { ...modulePrimaryEffect(slot, stats), tone: 'primary' },
-      { color: 'red', label: 'Base', value: `+${f(item.bonus || 0)}` },
+      { color: GAME.MODULE_UPGRADE_BALL?.[slot] || 'red', label: 'Level', value: `${f(item.bonus || 0)} / ${f(GAME.MAX_MODULE_BONUS)}` },
     ];
-    if (yellow > 0) rows.push({ color: 'yellow', label: 'Efficiency', value: `-${f(yellow)} energy` });
-    if (green > 0) rows.push({ color: 'green', label: 'Amplifier', value: `+${f(greenPct)}% output` });
-    if (orange > 0) rows.push({ color: 'orange', label: 'Speed', value: `+${f(orange)} movement` });
-    if (blue > 0) rows.push({ color: 'blue', label: 'Overclock', value: `+${f(bluePct)}% output, +${f(blue)} strain` });
-    if (item.exceptional) rows.push({ label: 'Quality', value: 'Exceptional' });
     return rows;
   }
 
@@ -185,8 +178,8 @@
     for (const slot of MODULE_SLOT_ORDER) {
       const item = ship?.[slot];
       lo[slot] = item
-        ? { present: true, bonus: Number(item.bonus || 0), exceptional: !!item.exceptional,
-            powered: moduleActive(slot), overvolt: !!ship[`overvolt_${slot}`] }
+        ? { present: true, bonus: Number(item.bonus || 0),
+            powered: moduleActive(slot) }
         : { present: false };
     }
     return lo;
@@ -227,9 +220,9 @@
 
   function computeAux() {
     holdUsed = holdItems.reduce((t, i) => t + (i.quantity || 0), 0);
-    shipBalls = ballQty(holdItems, 'red');
+    shipBalls = ballQty(holdItems, GAME.SHIP_BALL_COLOR || 'gray');   // ship upgrades + repairs
     const capital = S.planets.find((p) => p.is_capital && p.owner_id === S.player?.id) || S.planets.find((p) => p.owner_id === S.player?.id);
-    prodRate = capital ? Number(capital.stability || 0) + 1 : 1;
+    prodRate = capital ? Number(capital.level || 0) + 1 : 1;
     S.shipBalls = shipBalls; S.prodRate = prodRate; S.shipHoldUsed = holdUsed; S.shipOrbitPlanetId = orbitPlanet?.id ?? null;
   }
 
@@ -285,10 +278,6 @@
     shipAction('POST', `/ships/${S.ship.id}/repair`, null);
   }
   function unequip(slot) { closeModuleModal(); shipAction('POST', `/ships/${S.ship.id}/equip`, { slot }); }
-  function overvolt(slot) {
-    const turnOn = !(S.ship && S.ship[`overvolt_${slot}`]);
-    shipAction('POST', `/ships/${S.ship.id}/overvolt`, { slot, on: turnOn });
-  }
 
   // ── rename ──
   function startRename() { renameValue = s.name; renaming = true; }
@@ -303,12 +292,36 @@
   }
 
   // ── module info modal ──
+  // The modal keeps only the slot; item, stats and upgrade rows derive from the live ship, so an
+  // in-place upgrade (which reloads $ship) refreshes the open modal.
   function openModuleModal(slot) {
-    const item = s?.[slot];
-    if (!item) return;
-    moduleModal = { slot, item, label: MODULE_SLOT_LABELS[slot] || slot, rows: moduleBonusRows(slot, item, moduleDiag(s)) };
+    if (!s?.[slot]) return;
+    moduleModal = { slot, label: MODULE_SLOT_LABELS[slot] || slot };
   }
   function closeModuleModal() { moduleModal = null; }
+  $: modalItem = moduleModal && s ? s[moduleModal.slot] : null;
+  $: modalRows = modalItem ? moduleBonusRows(moduleModal.slot, modalItem, moduleDiag(s)) : [];
+
+  // ── in-place module upgrade: one level at a time, paid in the slot's own ball colour ──
+  // Mirrors game/economy.module_upgrade_cost: base x factor^(target-1), rounded like Python's round()
+  // (the values are integers or .5 with an even neighbour, so Math.round agrees).
+  const moduleUpgradeCost = (target) => (target <= 0 ? 0
+    : Math.round(GAME.MODULE_UPGRADE_BASE_COST * Math.pow(GAME.MODULE_UPGRADE_FACTOR, target - 1)));
+  $: upgradeRow = (!readOnly && modalItem) ? (() => {
+    const level = Math.max(0, Number(modalItem.bonus || 0));
+    const color = GAME.MODULE_UPGRADE_BALL?.[moduleModal.slot] || 'red';
+    const maxed = level >= GAME.MAX_MODULE_BONUS;
+    const cost = maxed ? 0 : moduleUpgradeCost(level + 1);
+    return { color, level, maxed, cost, have: ballQty(holdItems, color) };
+  })() : null;
+  let upgradeBusy = false;
+  async function upgradeModule(row) {
+    if (upgradeBusy || row.maxed || !moduleModal) return;
+    if (row.have < row.cost) { closeModuleModal(); return goToLoadBalls(); }
+    upgradeBusy = true;
+    try { await shipAction('POST', `/ships/${S.ship.id}/upgrade-mounted-module`, { slot: moduleModal.slot }); }
+    finally { upgradeBusy = false; }
+  }
 
   // ── cargo hold modal ──
   let holdLoading = false;
@@ -447,7 +460,7 @@
         <div class="bio-health-count" id="vitals-hull-count">{f(s.hp)} / {f(s.hull)}</div>
         <div class="bio-health-meter"><span id="vitals-hull-meter" style="width:{vit.hpPct}%"></span></div>
         {#if !readOnly && repairCost > 0}
-          <button class="btn btn-ghost btn-sm btn-full repair-action-btn" style="margin-top:6px" on:click={doRepair}><Icon name="repair" /> REPAIR <CostLabel n={repairCost} have={shipBalls} /></button>
+          <button class="btn btn-ghost btn-sm btn-full repair-action-btn" style="margin-top:6px" on:click={doRepair}><Icon name="repair" /> REPAIR <CostLabel n={repairCost} have={shipBalls} color={GAME.SHIP_BALL_COLOR} /></button>
         {/if}
       </div>
       {#if !readOnly}
@@ -467,7 +480,7 @@
     </div>
 
     {#if !readOnly && s.upgrade_cost != null}
-      <button class="btn btn-ghost btn-full" id="ship-upgrade" on:click={doUpgrade}><Icon name="upgrade" /> Upgrade <CostLabel n={s.upgrade_cost} have={shipBalls} /></button>
+      <button class="btn btn-ghost btn-full" id="ship-upgrade" on:click={doUpgrade}><Icon name="upgrade" /> Upgrade <CostLabel n={s.upgrade_cost} have={shipBalls} color={GAME.SHIP_BALL_COLOR} /></button>
     {/if}
     {#if !readOnly}
       <button class="btn btn-ghost btn-full" id="ship-waypoints-btn" style="margin-top:8px" aria-haspopup="dialog" on:click={openWaypoints}>
@@ -495,29 +508,19 @@
             <div class="module-name"><span>Not installed</span></div>
           </div>
         {:else}
-          {@const ovPct = Math.round(Number(GAME.OVERVOLT_OUTPUT_BONUS || 0) * 100)}
-          {@const ovStrain = Math.max(0, Number(GAME.OVERVOLT_STRAIN_PER_BONUS || 0) * Number(m.item.bonus || 0))}
-          {@const isOv = !!s[`overvolt_${m.slot}`]}
           <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role a11y_no_static_element_interactions -->
           <div class="module-card module-card-compact" role="button" tabindex="0" aria-label={m.label} title={m.label}
             on:click={(e) => { if (!e.target.closest('button')) openModuleModal(m.slot); }}
             on:keydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openModuleModal(m.slot); } }}>
             <div class="module-head">
               <span class="module-title"><Icon name={moduleIcon(m.slot)} /> <span class="module-slot">{m.label}</span></span>
-              {#if (!readOnly && OVERVOLTABLE_SLOTS.has(m.slot)) || !readOnly}
+              {#if !readOnly}
                 <span class="module-badge-actions">
-                  {#if !readOnly && OVERVOLTABLE_SLOTS.has(m.slot)}
-                    <button class="btn btn-sm btn-icon module-overvolt{isOv ? ' is-on' : ''}" aria-pressed={isOv}
-                      title="Overvolt: +{ovPct}% output for +{f(ovStrain)}/s energy" on:click|stopPropagation={() => overvolt(m.slot)}>OV</button>
-                  {/if}
-                  {#if !readOnly}
-                    <button class="btn btn-danger btn-sm btn-icon module-unequip" title="Unequip" on:click|stopPropagation={() => unequip(m.slot)}><Icon name="close" /></button>
-                  {/if}
+                  <button class="btn btn-danger btn-sm btn-icon module-unequip" title="Unequip" on:click|stopPropagation={() => unequip(m.slot)}><Icon name="close" /></button>
                 </span>
               {/if}
             </div>
             <div class="module-head-meta module-status-row">
-              {#if isOv}<span class="chip chip-overvolt" title="Overvolted">OVERVOLTED</span>{/if}
               <span class="chip {moduleActive(m.slot) ? 'chip-powered' : 'chip-offline'}" title={moduleActive(m.slot) ? 'POWERED' : 'UNPOWERED'}>{moduleActive(m.slot) ? 'POWERED' : 'UNPOWERED'}</span>
               <span class="chip chip-accent module-bonus">+{f(m.item.bonus)}</span>
             </div>
@@ -528,8 +531,8 @@
     </div>
   </div>
 
-  <!-- module info modal -->
-  {#if moduleModal}
+  <!-- module info modal (hidden if the module is unequipped meanwhile) -->
+  {#if moduleModal && modalItem}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div class="rts-modal attack-preview-modal open" on:click={(e) => { if (e.currentTarget === e.target) closeModuleModal(); }}>
       <div class="rts-modal-box" role="dialog" aria-modal="true">
@@ -539,11 +542,23 @@
         </div>
         <div class="rts-modal-body">
           <div class="attack-preview-panel">
-            <div class="attack-preview-target"><div class="module-name"><span>{moduleDisplayName(moduleModal.item)}</span></div></div>
-            {#each moduleModal.rows as r}
+            <div class="attack-preview-target"><div class="module-name"><span>{moduleDisplayName(modalItem)}</span></div></div>
+            {#each modalRows as r}
               <div class="attack-preview-stat"><span>{#if r.color}<BallSwatch color={r.color} cls="cost-ball" /> {/if}{r.label}</span><strong>{r.value}</strong></div>
             {/each}
           </div>
+          {#if upgradeRow}
+            <div class="module-upgrade-row">
+              <span class="module-upgrade-label"><BallSwatch color={upgradeRow.color} cls="cost-ball" /> {upgradeRow.maxed ? `Lv ${upgradeRow.level}` : `Lv ${upgradeRow.level} → ${upgradeRow.level + 1}`}</span>
+              {#if upgradeRow.maxed}
+                <span class="chip">MAX</span>
+              {:else}
+                <button class="btn btn-ghost btn-sm module-upgrade" disabled={upgradeBusy} on:click={() => upgradeModule(upgradeRow)}>
+                  <Icon name="upgrade" /> Upgrade <CostLabel n={upgradeRow.cost} have={upgradeRow.have} color={upgradeRow.color} />
+                </button>
+              {/if}
+            </div>
+          {/if}
         </div>
       </div>
     </div>

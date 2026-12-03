@@ -31,7 +31,7 @@ from api.services.ship_service import (
     count_ships,
 )
 from sqlalchemy.orm import Session
-from game.galaxy_generation import is_reserved_ship_name
+from game.npc_players import is_reserved_ship_name
 from models import Item
 from repositories.ships import orbit_planet, ships_in_orbit_with_tier
 

@@ -9,10 +9,6 @@ def ship_for_user(db, player: Player) -> Optional[Ship]:
     return db.query(Ship).filter(Ship.owner_id == player.id).first()
 
 
-def ship_by_name(db, name: str) -> Optional[Ship]:
-    return db.query(Ship).filter(Ship.name == name).first()
-
-
 def current_node(db, ship) -> Optional[SpaceNode]:
     """Return the SpaceNode the ship is currently at, or None if traveling or unplaced."""
     if ship.arrival_epoch_seconds != 0 or ship.current_node_id is None:
@@ -98,21 +94,6 @@ def detectable_ship_tier(db, observer_ship, target_ship) -> Optional[str]:
         return "intel"
     tier = detection_tier(effective_sensors(db, observer_ship), effective_cloaking(db, target_ship))
     return None if tier == "hidden" else tier
-
-
-def player_ids_at_node(db, node_id: int) -> list[int]:
-    """Return distinct owner IDs for ships docked at the given node."""
-    rows = (
-        db.query(Ship.owner_id)
-        .filter(
-            Ship.current_node_id == node_id,
-            Ship.arrival_epoch_seconds == 0,
-            Ship.owner_id.isnot(None),
-        )
-        .distinct()
-        .all()
-    )
-    return [r[0] for r in rows]
 
 
 def used_hold(db, ship) -> int:

@@ -124,7 +124,6 @@ def render_map_png(data: dict) -> bytes:
     nodes = data["nodes"]
     planets = data["planets"]
     owner_of = {node_id: owner for node_id, owner, _cap in planets if owner is not None}
-    planet_node_ids = {node_id for node_id, _o, _c in planets}
     owner_colors = data.get("owner_colors", {})
 
     def pcolor(owner_id):

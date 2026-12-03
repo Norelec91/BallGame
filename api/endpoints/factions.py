@@ -2,7 +2,7 @@
 
 Route order note: the fixed /invites paths are declared before the dynamic /{faction_id} routes so
 they are not captured by the id matcher (see CLAUDE.md API conventions)."""
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from api.database import get_db

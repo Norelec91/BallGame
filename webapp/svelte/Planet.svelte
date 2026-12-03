@@ -75,15 +75,20 @@
   const bioCount = (p, attr) => Math.max(0, Math.min(_BIO_SPECIES_MAX, Number(p[attr] || 0)));
   function biosphereDiagnostics(p) {
     const level = calcLevel(p.atmosphere, p.temperature);
-    const stability = Math.max(0, Number(p.stability || 0));
     const production = p.production_rate ?? 0;
     const missing = _BIO_CHAIN.find((s) => bioCount(p, s.attr) < 1);
     const weakest = _BIO_CHAIN.reduce((cur, s) => (!cur ? s : bioCount(p, s.attr) < bioCount(p, cur.attr) ? s : cur), null);
     let tone = 'good', bioType = null;
     if (level < 1) tone = 'danger';
     else if (missing) { tone = 'danger'; bioType = missing.type; }
-    else if (stability < level && weakest) { tone = 'warn'; bioType = weakest.type; }
-    return { level, stability, production, tone, bioType };
+    else if (weakest && bioCount(p, weakest.attr) < level) { tone = 'warn'; bioType = weakest.type; }
+    return { level, production, tone, bioType };
+  }
+  // Mirrors game/economy.terraform_step_energy: each terraformer level above 1 makes a step cheaper.
+  function terraformStepEnergy(ship) {
+    const level = Math.max(Number(ship?.effective_terraform || 0), Number(ship?.terraform?.bonus || 0));
+    const discount = Number(GAME.TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL || 0) * Math.max(0, level - 1);
+    return Math.max(Number(GAME.TERRAFORM_ENERGY_MIN || 1), Number(GAME.TERRAFORM_ENERGY_COST || 0) - discount);
   }
   function terraformBlockReason(p) {
     if (!S.ship?.id) return 'No ship available';
@@ -113,7 +118,8 @@
     return {
       sign: increase ? '+' : '-', attribute, increase,
       tone: blocked ? 'disabled' : tone, disabled: !!blocked,
-      title: blocked ? blocked : `${verb} ${label}: ${f(oldValue)} → ${f(newValue)}. Cost: ${f(GAME.TERRAFORM_ENERGY_COST)} energy`,
+      title: blocked ? blocked : `${verb} ${label}: ${f(oldValue)} → ${f(newValue)}. Cost: ${f(terraformStepEnergy(S.ship))} energy`,
+      energy: terraformStepEnergy(S.ship),
     };
   }
   function bioPrereqReason(p, type) {
@@ -145,7 +151,7 @@
     return { hidden: disabled || !recommended, disabled, recommended, label: `Add ${speciesLabel}`, title: `Add ${speciesLabel} for ${f(GAME.BIO_ENERGY_COST)} energy` };
   }
   const ballOutputName = (c) => { c = String(c || 'red').trim() || 'red'; return `${c.charAt(0).toUpperCase()}${c.slice(1)} Ball`; };
-  const completionSteps = (p) => { const level = Math.max(0, Math.min(5, Number(p?.level || 0))); const stability = Math.max(0, Math.min(5, Number(p?.stability || 0))); return { level, stability, done: level + stability, total: 10 }; };
+  const completionSteps = (p) => { const level = Math.max(0, Math.min(5, Number(p?.level || 0))); return { level, done: level, total: 5 }; };
   const completionStyle = (p) => { const s = completionSteps(p); return `--planet-completion-angle:${Math.round((s.done / s.total) * 360)}deg;--planet-completion-steps:${s.done};`; };
   function summarizeDeposit(items = []) {
     const total = (items || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
@@ -177,7 +183,7 @@
     ? S.currentPlanet.id : null;
   $: depositPlanetId = ($shipStore, planetItems, gateTick, depositTransferTarget());
 
-  // Always an object (never null): the template reads diag.stability/diag.production, and during a reactive
+  // Always an object (never null): the template reads diag.level/diag.production, and during a reactive
   // flush the inner bindings can update with p transiently null before the {:else} block is torn down —
   // reading diag.* on null would throw and abort the render (leaving the planet view broken, globe unloaded).
   $: diag = biosphereDiagnostics(p || {});
@@ -205,7 +211,6 @@
     let tone = 'ready';
     if (diag.level < 1) tone = 'waiting';
     else if (count <= 0) tone = step.type === diag.bioType ? 'blocking' : 'waiting';
-    else if (count === diag.stability && diag.stability < diag.level) tone = 'limiting';
     else if (count < target) tone = 'limiting';
     const fill = Math.max(0, Math.min(100, Math.round((Math.min(_BIO_SPECIES_MAX, count) / _BIO_SPECIES_MAX) * 100)));
     return { step, count: Math.max(0, Math.min(_BIO_SPECIES_MAX, count)), tone, recommended: step.type === diag.bioType, fill, action: bioActionState(p, step, diag) };
@@ -329,11 +334,11 @@
     depositOpen = false;
   }
 
-  // ── sensory feedback (level/stability burst) — declarative: an {#if burst} block in #planet-command.
+  // ── sensory feedback (level-up burst) — declarative: an {#if burst} block in #planet-command.
   let burst = null;       // { kind, label, key }
   let _burstTimer = null;
   function sensory(kind, amount = 1) {
-    const labelText = kind === 'level' ? 'LEVEL UP' : amount > 1 ? `STABILITY +${f(amount)}` : 'STABILITY UP';
+    const labelText = amount > 1 ? `LEVEL +${f(amount)}` : 'LEVEL UP';
     burst = { kind, label: labelText, key: (burst?.key || 0) + 1 };
     clearTimeout(_burstTimer);
     _burstTimer = setTimeout(() => { burst = null; }, 1300);
@@ -364,22 +369,18 @@
     if (!type) return;
     if (!S.ship?.id) { showTopAlert('err', 'No ship available'); return; }
     try {
-      const oldStability = Number(p.stability ?? biosphereDiagnostics(p).stability ?? 0);
       const r = await api('POST', `/planets/${p.id}/buy-bio`, { ship_id: S.ship.id, bio_type: type });
       const [countAttr, namesAttr] = _BIO_ATTRS[type] || [];
       if (countAttr) {
         p[countAttr] = r.count;
-        if (Number.isFinite(r.new_stability)) p.stability = r.new_stability;
         if (!p[namesAttr]) p[namesAttr] = [];
         p[namesAttr] = [...p[namesAttr], r.name];
-        if (S.currentPlanet) { S.currentPlanet[countAttr] = r.count; if (Number.isFinite(r.new_stability)) S.currentPlanet.stability = r.new_stability; S.currentPlanet[namesAttr] = p[namesAttr]; }
+        if (S.currentPlanet) { S.currentPlanet[countAttr] = r.count; S.currentPlanet[namesAttr] = p[namesAttr]; }
       }
       // Optimistically reflect the spent energy so the next step's gate (which unlocks as the bio count
       // rises) doesn't render for a frame with stale pre-spend energy; loadShip reconciles the exact value.
       if (S.ship) S.ship.energy = Math.max(0, Number(S.ship.energy || 0) - GAME.BIO_ENERGY_COST);
       p = p; gateTick++;
-      const newStability = Number(p.stability ?? r.new_stability ?? biosphereDiagnostics(p).stability ?? 0);
-      if (newStability > oldStability) sensory('stability', newStability - oldStability);
       updatePlanet({ atmosphere: p.atmosphere, temperature: p.temperature, grass: p.grass || 0, plants: p.plants || 0, trees: p.trees || 0 });
       updateDivePlanet(viewerParams(p));   // keep the in-map globe in sync (no reload)
       if (S.ship?.id) await loadShip();
@@ -525,7 +526,6 @@
       <Row label="Owner"><Icon name="planet" cls="icon-muted" /> Unclaimed</Row>
     {/if}
 
-    <div class="row"><span class="label">Stability</span><span class="value" id="planet-stability-val">{f(diag.stability)}/5</span></div>
     <div class="row"><span class="label">Ball</span><span class="value planet-header-ball-value" id="planet-output-val">
       <span class="bio-output-item"><span>{ballOutputName(p.ball_color)}</span><BallSwatch color={p.ball_color} cls="bio-output-ball" /></span>
     </span></div>
@@ -593,7 +593,7 @@
                         title={tp.title} aria-label={tp.title} disabled={tp.disabled}
                         on:click={() => doTerraform(tp.attribute, tp.increase)}>
                         <span class="terraform-btn-sign">{tp.sign}</span>
-                        <span class="terraform-btn-energy">({f(GAME.TERRAFORM_ENERGY_COST)} <Icon name="battery" />)</span>
+                        <span class="terraform-btn-energy">({f(tp.energy)} <Icon name="battery" />)</span>
                       </button>
                     {/each}
                   </div>

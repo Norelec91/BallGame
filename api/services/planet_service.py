@@ -9,7 +9,7 @@ from models import NodeConnection, Planet, Ship, SpaceNode
 from api.services import crud
 from api.schemas.limits import PLANET_NAME_MAX_LENGTH
 from game.economy import effective_cloaking, detection_tier
-from game.galaxy_generation import is_reserved_planet_name
+from game.npc_players import is_reserved_planet_name
 from repositories.space_nodes import load_node_positions
 from game.galaxy_layout import node_positions
 
@@ -29,14 +29,6 @@ def get_planet_by_name(db: Session, name: str) -> Optional[Planet]:
         .filter(SpaceNode.name == name)
         .first()
     )
-
-
-def get_planets_by_owner(db: Session, owner_id: int) -> List[Planet]:
-    return _planet_query(db).filter(Planet.owner_id == owner_id).all()
-
-
-def get_all_planets(db: Session, skip: int = 0, limit: int = 10000) -> List[Planet]:
-    return _planet_query(db).offset(skip).limit(limit).all()
 
 
 def visible_planets_query(db: Session, player) -> object:
@@ -73,17 +65,6 @@ def get_visible_planet_by_name(db: Session, name: str, player) -> Optional[Plane
 def visible_node_ids(db: Session, player) -> set[int]:
     """All node ids are visible (full topology)."""
     return {row[0] for row in db.query(SpaceNode.id).all()}
-
-
-def visible_nodes(db: Session, player) -> List[SpaceNode]:
-    ids = visible_node_ids(db, player)
-    if not ids:
-        return []
-    return db.query(SpaceNode).filter(SpaceNode.id.in_(ids)).all()
-
-
-def can_player_see_node(db: Session, node_id: int, player) -> bool:
-    return int(node_id) in visible_node_ids(db, player)
 
 
 def map_edges(db: Session, player) -> list:
@@ -189,8 +170,6 @@ def galaxy_sanctuaries(db: Session, player) -> dict:
     return {"sanctuaries": [nid for (nid, s) in rows if s]}
 
 
-
-
 # Map positions are now stored (space_nodes.x/y) and change only on a one-time relax (which coincides
 # with a redeploy/restart that clears this cache), so caching bounds per node-set signature stays valid.
 # Loading every node's position to derive the galaxy bounds on each /nodes request held the request's DB
@@ -282,10 +261,6 @@ def update_planet(db: Session, planet_id: int, update_data: dict) -> Optional[Pl
 
 def delete_planet(db: Session, planet_id: int) -> bool:
     return crud.delete(db, Planet, planet_id)
-
-
-def count_planets(db: Session) -> int:
-    return db.query(Planet).count()
 
 
 def planet_detected_ships(db: Session, planet: Planet) -> List[tuple[Ship, str]]:

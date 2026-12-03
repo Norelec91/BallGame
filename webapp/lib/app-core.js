@@ -81,29 +81,27 @@ function safeSetItem(key, value) {
 // compares this object against game/constants.py and warns on any drift.
 const GAME = {
   TERRAFORM_ENERGY_COST: 10,
+  TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL: 2,
+  TERRAFORM_ENERGY_MIN: 1,
   BIO_ENERGY_COST: 100,
   CLAIM_RED_BALL_COST: 3_600,
-  MODULE_CRAFTING_ENABLED: 0,   // boolean on the server (0 == False); numeric so the startup check parses it
-  CRAFT_RED_PER_BONUS: 3_600,
-  CRAFT_RED_FACTOR: 1.5,
-  CRAFT_YELLOW_PER_BONUS: 5_400,
-  CRAFT_ORANGE_PER_BONUS: 8_100,
-  CRAFT_BLUE_PER_BONUS: 12_150,
-  CRAFT_GREEN_PER_BONUS: 18_225,
+  MODULE_UPGRADE_BASE_COST: 3_600,
+  MODULE_UPGRADE_FACTOR: 1.5,
   CREATE_USABLE_ITEM_COST: 1_000,
   MAX_MODULE_BONUS: 6,
-  MAX_MODULE_TOTAL_BALLS: 80_000,
-  MAX_MODULE_EXCEPTIONAL_BALLS: 140_000,
-  EXCEPTIONAL_CHANCE: 0.20,
-  MODULE_GREEN_MULTIPLIER_PER_BONUS: 0.15,
-  MODULE_BLUE_OVERCLOCK_PER_BONUS: 0.20,
-  OVERVOLT_OUTPUT_BONUS: 0.50,
-  OVERVOLT_STRAIN_PER_BONUS: 2,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
   MAX_SHIP_LEVEL: 6,
   JUMP_CHARGE_SECS: 60,
 };
+// Ball colour each ship module upgrades with — mirrors game/constants.MODULE_UPGRADE_BALL (kept out of
+// the GAME literal: the server's startup drift check parses only its numeric entries).
+GAME.SHIP_BALL_COLOR = 'gray';   // pays ship level upgrades and repairs (game/constants.SHIP_BALL_COLOR)
+GAME.MODULE_UPGRADE_BALL = {
+  weapon: 'red', shields: 'blue', engine: 'orange', generator: 'yellow',
+  terraform: 'green', battery: 'brown', sensors: 'white', cloaking: 'black',
+};
+
 
 // Pull the authoritative cost constants from the backend so UI labels always
 // match what the server charges. Failures keep the fallback defaults above.

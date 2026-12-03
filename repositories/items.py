@@ -12,6 +12,10 @@ SINGLETON_ITEMS = {
     "balls_blue":   "Blue Ball 🔵",
     "balls_green":  "Green Ball 🟢",
     "balls_purple": "Purple Ball 🟣",
+    "balls_gray":   "Gray Ball 🔘",
+    "balls_brown":  "Brown Ball 🟤",
+    "balls_white":  "White Ball ⚪",
+    "balls_black":  "Black Ball ⚫",
 }
 
 

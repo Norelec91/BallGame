@@ -421,9 +421,6 @@ function _startLoop() {
   raf = requestAnimationFrame(frame);
 }
 
-// Persist the camera (call on logout / before teardown). The world otherwise stays alive for the app's
-// lifetime — that's the whole point of the persistent engine.
-export function saveCamera() { if (scene) S.mapCamera3 = scene.getCamera(); }
 
 // ── planet dive (the world's "planet" mode) ──────────────────────────────────
 // Entering a planet pauses the galaxy and shows the 3D globe (planet-viewer.js, a webgl-stage view).
@@ -442,7 +439,6 @@ export function surface() {
   _syncLoop();
   if (scene) scene.redraw();
 }
-export function worldMode() { return _mode; }
 
 // ── HUD-facing API ───────────────────────────────────────────────────────────
 export function onFrame(cb) { _frameCbs.add(cb); return () => _frameCbs.delete(cb); }

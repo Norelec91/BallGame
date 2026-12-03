@@ -14,7 +14,6 @@ from game.npc_players import is_reserved_planet_name
 from models import Faction, FactionChatMessage, Player
 from repositories.factions import (
     add_invite,
-    count_members,
     create_faction,
     delete_invites_for_faction,
     delete_invites_for_player,

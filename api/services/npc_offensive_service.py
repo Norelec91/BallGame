@@ -24,7 +24,6 @@ from game.constants import (
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
-    GARRISON_HP_PER_STABILITY,
     GARRISON_WATCH_PER_LEVEL,
 )
 from game.economy import (
@@ -156,8 +155,7 @@ def _attack_stats(db, ship: Ship) -> ShipCombatStats:
 def _garrison_stats(planet: Planet) -> tuple[ShipCombatStats, int]:
     """Garrison combat stats and HP for the target planet, matching conquer_planet."""
     level = max(0, planet.level or 0)
-    stability = max(0, planet.stability or 0)
-    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY
+    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL
     stats = ShipCombatStats(
         atk=level + GARRISON_ATK_DEF_BONUS,
         defense=level + GARRISON_ATK_DEF_BONUS,

@@ -619,7 +619,7 @@ def _m_0028_players_color_index(db) -> None:
 
 def _m_0029_trim_npc_planets_to_ten(db) -> None:
     """Trim every NPC empire (owner_id < 0) down to 10 planets: keep its capital (if any) plus the
-    9 highest-level worlds (tie-break: stability desc, then node id), and delete the rest. Items on
+    9 highest-level worlds (tie-break: node id), and delete the rest. Items on
     a deleted planet cascade away (fk_items_in_planet ON DELETE CASCADE); its parked NPC garrison
     ship is removed explicitly (the node persists, so the ship would otherwise orbit an ownerless
     node). Idempotent: once an NPC has <= 10 planets the selection is empty, so a no-op on re-run
@@ -628,7 +628,7 @@ def _m_0029_trim_npc_planets_to_ten(db) -> None:
         "SELECT id, node_id FROM ("
         "  SELECT id, node_id, ROW_NUMBER() OVER ("
         "    PARTITION BY owner_id "
-        "    ORDER BY is_capital DESC, level DESC, stability DESC, node_id ASC"
+        "    ORDER BY is_capital DESC, level DESC, node_id ASC"
         "  ) AS rn FROM planets WHERE owner_id < 0"
         ") ranked WHERE rn > 10"
     )).all()
@@ -1094,43 +1094,9 @@ def _m_0054_cleanup_all_disabled_npc_ships(db) -> None:
     ))
 
 
-# The two NPCs retired by 0055 (game/npc_players.py now registers Kio only). Hard-coded here rather
-# than read from the registry, since they are no longer in it.
-_RETIRED_NPC_IDS = "(-1, -2)"                 # Doronzo Empire, TheConquister
-_RETIRED_NPC_KEYS = "('doronzo', 'theconquister')"
-
-
-def _m_0055_retire_doronzo_theconquister(db) -> None:
-    """Retire the Doronzo Empire (-1) and TheConquister (-2) NPCs, leaving Kio as the only NPC.
-
-    - Delete every ship they own, parked or in flight (their equipped/hold items cascade).
-    - Release their planets as unclaimed neutral worlds: no owner, not a capital, no pending defender
-      respawn, and the reserved NPC core name blanked like any freshly seeded neutral planet.
-    - Rename Kio worlds still carrying a retired 'DORONZO-<n>' core name (conquered from Doronzo) to
-      Kio's own node-based 'Kio-<node_id>' (unique by node, so no collision with the name index).
-    - Drop their offensive state and their Player rows (relationships, notifications and DMs cascade).
-
-    The Doronzo conquest leaderboard columns are dropped separately by 0056. Idempotent: a re-run
-    finds no rows to touch."""
-    db.execute(text(f"DELETE FROM ships WHERE owner_id IN {_RETIRED_NPC_IDS}"))
-    db.execute(text(
-        "UPDATE space_nodes AS sn SET name = '' FROM planets p "
-        f"WHERE p.node_id = sn.id AND p.owner_id IN {_RETIRED_NPC_IDS}"
-    ))
-    db.execute(text(
-        "UPDATE planets SET owner_id = NULL, is_capital = FALSE, doronzo_defender_died_at = NULL "
-        f"WHERE owner_id IN {_RETIRED_NPC_IDS}"
-    ))
-    db.execute(text(
-        "UPDATE space_nodes AS sn SET name = 'Kio-' || sn.id::text FROM planets p "
-        "WHERE p.node_id = sn.id AND p.owner_id = -3 AND sn.name ~* '^DORONZO-[0-9]+$'"
-    ))
-    db.execute(text(f"DELETE FROM npc_player_state WHERE npc_player_key IN {_RETIRED_NPC_KEYS}"))
-    db.execute(text(f"DELETE FROM players WHERE id IN {_RETIRED_NPC_IDS}"))
-
-
-def _m_0056_drop_doronzo_leftovers(db) -> None:
-    """Clean up the schema left behind by the Doronzo Empire NPC (retired by 0055):
+def _m_0055_drop_doronzo_leftovers(db) -> None:
+    """Clean up the schema left behind by the retired Doronzo Empire NPC (game/npc_players.py now
+    registers Kio only):
 
     - Rename planets.doronzo_defender_died_at to npc_defender_died_at: it is the respawn marker for
       every NPC's defenders (Kio's included), not a Doronzo-specific field. On a fresh database
@@ -1157,6 +1123,47 @@ def _m_0056_drop_doronzo_leftovers(db) -> None:
     db.execute(text("ALTER TABLE players DROP COLUMN IF EXISTS doronzo_planets_conquered"))
     for col in ("last_doronzo_conqueror_id", "last_doronzo_conquered_planet_id", "last_doronzo_conquest_at"):
         db.execute(text(f"ALTER TABLE game_state DROP COLUMN IF EXISTS {col}"))
+
+
+def _m_0056_module_ball_colors(db) -> None:
+    """Admit the four new singleton ball items (gray, which pays for the ship, plus brown, white
+    and black: each ship module now upgrades with its own colour, see MODULE_UPGRADE_BALL) by
+    re-creating chk_items_singleton_names with
+    their pinned names. Drop + re-add, so it is a no-op on a fresh database whose create_all() already
+    built the widened constraint from models.py."""
+    db.execute(text("ALTER TABLE item_catalog DROP CONSTRAINT IF EXISTS chk_items_singleton_names"))
+    db.execute(text(
+        "ALTER TABLE item_catalog ADD CONSTRAINT chk_items_singleton_names CHECK ("
+        "(type != 'balls_red'    OR name = 'Red Ball 🔴') "
+        "AND (type != 'balls_yellow' OR name = 'Yellow Ball 🟡') "
+        "AND (type != 'balls_orange' OR name = 'Orange Ball 🟠') "
+        "AND (type != 'balls_blue'   OR name = 'Blue Ball 🔵') "
+        "AND (type != 'balls_green'  OR name = 'Green Ball 🟢') "
+        "AND (type != 'balls_purple' OR name = 'Purple Ball 🟣') "
+        "AND (type != 'balls_gray'   OR name = 'Gray Ball \U0001f518') "
+        "AND (type != 'balls_brown'  OR name = 'Brown Ball 🟤') "
+        "AND (type != 'balls_white'  OR name = 'White Ball ⚪') "
+        "AND (type != 'balls_black'  OR name = 'Black Ball ⚫'))"
+    ))
+
+
+def _m_0057_drop_ship_overvolt(db) -> None:
+    """Drop the six ships.overvolt_<slot> toggles added by 0010: the live overvolt mechanic was
+    removed (module output is now just its level). DROP COLUMN IF EXISTS, so it is safe on any
+    database, including a fresh one where 0010 has just re-added them."""
+    for slot in ("weapon", "shields", "sensors", "cloaking", "engine", "terraform"):
+        db.execute(text(f"ALTER TABLE ships DROP COLUMN IF EXISTS overvolt_{slot}"))
+
+
+def _m_0058_drop_unused_columns(db) -> None:
+    """Drop columns no code reads any more: planets.stability (production and capacity follow the
+    planet level), planets.last_decay_check (planet decay was removed) and the forge-only
+    item_catalog.bonus_{yellow,orange,blue,green} / exceptional (module crafting was removed; modules
+    level up in place with their own ball colour). DROP COLUMN IF EXISTS, so safe on any database."""
+    for col in ("stability", "last_decay_check"):
+        db.execute(text(f"ALTER TABLE planets DROP COLUMN IF EXISTS {col}"))
+    for col in ("bonus_yellow", "bonus_orange", "bonus_blue", "bonus_green", "exceptional"):
+        db.execute(text(f"ALTER TABLE item_catalog DROP COLUMN IF EXISTS {col}"))
 
 
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
@@ -1428,14 +1435,24 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         _m_0054_cleanup_all_disabled_npc_ships,
     ),
     (
-        "0055_retire_doronzo_theconquister",
-        "Retire the Doronzo Empire and TheConquister NPCs: delete their ships, release their planets as neutral, drop their players (Kio stays)",
-        _m_0055_retire_doronzo_theconquister,
+        "0055_drop_doronzo_leftovers",
+        "Rename planets.doronzo_defender_died_at to npc_defender_died_at; drop the Doronzo leaderboard columns (players.doronzo_planets_conquered, game_state.last_doronzo_*)",
+        _m_0055_drop_doronzo_leftovers,
     ),
     (
-        "0056_drop_doronzo_leftovers",
-        "Rename planets.doronzo_defender_died_at to npc_defender_died_at; drop the Doronzo leaderboard columns (players.doronzo_planets_conquered, game_state.last_doronzo_*)",
-        _m_0056_drop_doronzo_leftovers,
+        "0056_module_ball_colors",
+        "Widen chk_items_singleton_names for the new gray/brown/white/black ball items (gray pays for the ship; one upgrade ball per ship module)",
+        _m_0056_module_ball_colors,
+    ),
+    (
+        "0057_drop_ship_overvolt",
+        "Drop ships.overvolt_{weapon,shields,sensors,cloaking,engine,terraform}: the live overvolt mechanic was removed",
+        _m_0057_drop_ship_overvolt,
+    ),
+    (
+        "0058_drop_unused_columns",
+        "Drop planets.stability/last_decay_check and item_catalog.bonus_{yellow,orange,blue,green}/exceptional: no longer used",
+        _m_0058_drop_unused_columns,
     ),
 ]
 

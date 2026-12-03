@@ -24,7 +24,6 @@ class PlanetBase(BaseModel):
     atmosphere: int = 0
     temperature: int = 0
     level: int = 0
-    stability: int = 0
     grass: int = 0
     plants: int = 0
     trees: int = 0
@@ -33,7 +32,6 @@ class PlanetBase(BaseModel):
     last_mine_check: int = 0
     is_capital: bool = False
     is_sanctuary: bool = False
-    last_decay_check: int = 0
     grass_names: List[str] = Field(default_factory=list)
     plant_names: List[str] = Field(default_factory=list)
     tree_names: List[str] = Field(default_factory=list)
@@ -54,7 +52,6 @@ class PlanetUpdate(BaseModel):
     atmosphere: Optional[int] = None
     temperature: Optional[int] = None
     level: Optional[int] = None
-    stability: Optional[int] = None
     grass: Optional[int] = None
     plants: Optional[int] = None
     trees: Optional[int] = None
@@ -87,14 +84,14 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     @computed_field
     @property
     def ball_capacity(self) -> int:
-        """Maximum balls storable on this planet at its current stability."""
-        return _ball_capacity(self.stability)
+        """Maximum balls storable on this planet at its current level."""
+        return _ball_capacity(self.level)
 
     @computed_field
     @property
     def production_rate(self) -> int:
-        """Balls mined per second at this planet's current stability."""
-        return _ball_production_rate(self.stability)
+        """Balls mined per second at this planet's current level."""
+        return _ball_production_rate(self.level)
 
 
 class PlanetListResponse(BaseModel):
@@ -115,7 +112,6 @@ class MapPlanetResponse(OrmBaseModel):
     is_capital: bool = False
     is_sanctuary: bool = False
     level: int = 0
-    stability: int = 0
     ball_color: str = Field(default="red", max_length=SHORT_CODE_MAX_LENGTH)
     # Dive-globe appearance: the in-map 3D globes skin from these so the map needs NO per-planet detail
     # fetch (the heavy biosphere/terraform/economy payload is still omitted). Kept in sync with the fields

@@ -2,7 +2,6 @@
 from typing import Any, Optional, Type, TypeVar
 
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.elements import ColumnElement
 
 ModelT = TypeVar("ModelT")
 
@@ -21,24 +20,6 @@ def get_by_field(db: Session, model: Type[ModelT], field, value: Any) -> Optiona
 
 def list_by_field(db: Session, model: Type[ModelT], field, value: Any) -> list[ModelT]:
     return db.query(model).filter(field == value).all()
-
-
-def list_where(
-    db: Session,
-    model: Type[ModelT],
-    *conditions: ColumnElement[bool],
-    skip: int = 0,
-    limit: int = 100,
-) -> list[ModelT]:
-    return db.query(model).filter(*conditions).offset(skip).limit(limit).all()
-
-
-def get_where(db: Session, model: Type[ModelT], *conditions: ColumnElement[bool]) -> Optional[ModelT]:
-    return db.query(model).filter(*conditions).first()
-
-
-def count_where(db: Session, model: Type[ModelT], *conditions: ColumnElement[bool]) -> int:
-    return db.query(model).filter(*conditions).count()
 
 
 def create(db: Session, model: Type[ModelT], data: dict[str, Any]) -> ModelT:

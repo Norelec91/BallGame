@@ -1,5 +1,5 @@
 """ItemCatalog service layer."""
-from typing import Optional, List
+from typing import Optional
 from sqlalchemy.orm import Session
 
 from models import ItemCatalog
@@ -15,14 +15,6 @@ def get_item_by_name(db: Session, name: str) -> Optional[ItemCatalog]:
     return item_by_name(db, name)
 
 
-def get_items_by_owner(db: Session, owner_id: int) -> List[ItemCatalog]:
-    return crud.list_by_field(db, ItemCatalog, ItemCatalog.owner_id, owner_id)
-
-
-def get_all_items(db: Session, skip: int = 0, limit: int = 100) -> List[ItemCatalog]:
-    return crud.get_all(db, ItemCatalog, skip=skip, limit=limit)
-
-
 def create_item(db: Session, item_data: dict) -> ItemCatalog:
     return crud.create(db, ItemCatalog, item_data)
 
@@ -35,9 +27,3 @@ def delete_item(db: Session, item_id: int) -> bool:
     return crud.delete(db, ItemCatalog, item_id)
 
 
-def count_items(db: Session) -> int:
-    return crud.count(db, ItemCatalog)
-
-
-def get_items_by_type(db: Session, item_type: str) -> List[ItemCatalog]:
-    return crud.list_by_field(db, ItemCatalog, ItemCatalog.type, item_type)

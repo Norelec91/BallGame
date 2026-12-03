@@ -44,12 +44,6 @@ class ShipBase(BaseModel):
     shields_id: Optional[int] = None
     sensors_id: Optional[int] = None
     cloaking_id: Optional[int] = None
-    overvolt_weapon: bool = False
-    overvolt_shields: bool = False
-    overvolt_sensors: bool = False
-    overvolt_cloaking: bool = False
-    overvolt_engine: bool = False
-    overvolt_terraform: bool = False
     level: int = 1
     hold: int = 10000
     hull: int = 1000
@@ -168,37 +162,32 @@ class ShipResponse(ShipBase, OrmBaseModel):
     @computed_field
     @property
     def energy_consumption_idle(self) -> int:
-        """Energy/second consumed while idle: passive draw plus live overvolt strain."""
+        """Energy/second consumed while idle (passive module draw)."""
         return _ship_energy_consumption(self._module_lookup(), self._with_slot_ids(), moving=False)
 
     @computed_field
     @property
     def energy_consumption_moving(self) -> int:
-        """Energy/second consumed while traveling: passive draw plus live overvolt strain."""
+        """Energy/second consumed while traveling (passive draw plus the engine)."""
         return _ship_energy_consumption(self._module_lookup(), self._with_slot_ids(), moving=True)
 
     @computed_field
     @property
     def powered(self) -> bool:
-        """Whether the ship's modules are powered (battery charge or generator covers load,
-        overvolt strain included)."""
+        """Whether the ship's modules are powered (battery charge or generator covers load)."""
         return _ship_powered(self._module_lookup(), self._with_slot_ids())
 
     @computed_field
     @property
     def effective_attack(self) -> int:
-        """Attack rating: effective weapon output, 0 when unpowered, boosted while overvolted."""
-        return _effective_attack_value(
-            self.weapon, self._equipped_modules(), powered=self.powered, overvolted=self.overvolt_weapon,
-        )
+        """Attack rating: effective weapon output, 0 when unpowered."""
+        return _effective_attack_value(self.weapon, self._equipped_modules(), powered=self.powered)
 
     @computed_field
     @property
     def effective_defense(self) -> int:
-        """Defense rating: effective shield output, 0 when unpowered, boosted while overvolted."""
-        return _effective_defense_value(
-            self.shields, self._equipped_modules(), powered=self.powered, overvolted=self.overvolt_shields,
-        )
+        """Defense rating: effective shield output, 0 when unpowered."""
+        return _effective_defense_value(self.shields, self._equipped_modules(), powered=self.powered)
 
     @computed_field
     @property

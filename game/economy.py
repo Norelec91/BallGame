@@ -1,18 +1,15 @@
-import math
 from typing import Optional
 
 from models import ItemCatalog
 
 from .constants import (
-    BALL_CAPACITY_PER_STABILITY,
-    BALL_PRODUCTION_PER_STABILITY,
-    CRAFT_BLUE_PER_BONUS,
-    CRAFT_GREEN_PER_BONUS,
-    CRAFT_ORANGE_PER_BONUS,
-    CRAFT_RED_PER_BONUS,
-    CRAFT_RED_FACTOR,
-    CRAFT_YELLOW_PER_BONUS,
-    MAX_MODULE_BONUS,
+    TERRAFORM_ENERGY_COST,
+    TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL,
+    TERRAFORM_ENERGY_MIN,
+    BALL_CAPACITY_PER_LEVEL,
+    BALL_PRODUCTION_PER_LEVEL,
+    MODULE_UPGRADE_BASE_COST,
+    MODULE_UPGRADE_FACTOR,
     MAX_SHIP_LEVEL,
     SHIP_UPGRADE_BASE_COST,
     SHIP_UPGRADE_FACTOR,
@@ -22,23 +19,19 @@ from .constants import (
     SHIP_REPAIR_AWAY_MULTIPLIER,
     MODULE_ENERGY_PER_BONUS,
     ENGINE_ENERGY_PER_BONUS,
-    MODULE_GREEN_MULTIPLIER_PER_BONUS,
-    MODULE_BLUE_OVERCLOCK_PER_BONUS,
-    OVERVOLT_STRAIN_PER_BONUS,
-    OVERVOLT_OUTPUT_BONUS,
     TRAVEL_SECS_PER_UNIT,
     TRAVEL_TIME_MULTIPLIER,
 )
 
 
-def ball_production_rate(stability: int) -> int:
-    """Balls produced per second by a planet at the given stability level."""
-    return (max(0, stability) + 1) * BALL_PRODUCTION_PER_STABILITY
+def ball_production_rate(level: int) -> int:
+    """Balls produced per second by a planet at the given level."""
+    return (max(0, level or 0) + 1) * BALL_PRODUCTION_PER_LEVEL
 
 
-def ball_capacity(stability: int) -> int:
-    """Maximum balls storable on a planet at the given stability level."""
-    return (max(0, stability) + 1) * BALL_CAPACITY_PER_STABILITY
+def ball_capacity(level: int) -> int:
+    """Maximum balls storable on a planet at the given level."""
+    return (max(0, level or 0) + 1) * BALL_CAPACITY_PER_LEVEL
 
 
 
@@ -52,40 +45,12 @@ def ship_upgrade_cost(current_level: int) -> int:
     return upgrade_cost(SHIP_UPGRADE_BASE_COST, max(0, current_level - 1), SHIP_UPGRADE_FACTOR)
 
 
-CRAFT_COLOR_BASES = {
-    "red": CRAFT_RED_PER_BONUS,
-    "yellow": CRAFT_YELLOW_PER_BONUS,
-    "orange": CRAFT_ORANGE_PER_BONUS,
-    "blue": CRAFT_BLUE_PER_BONUS,
-    "green": CRAFT_GREEN_PER_BONUS,
-}
-
-
-def craft_color_cost(color: str, bonus: int) -> int:
-    """Balls for colored forge bonus level `bonus` (1..MAX_MODULE_BONUS)."""
-    if bonus <= 0:
+def module_upgrade_cost(target_level: int) -> int:
+    """Balls (of the upgraded colour) to raise a mounted module's colour track to `target_level`
+    (1..MAX_MODULE_BONUS): MODULE_UPGRADE_BASE_COST x MODULE_UPGRADE_FACTOR^(target_level-1)."""
+    if target_level <= 0:
         return 0
-    return upgrade_cost(CRAFT_COLOR_BASES[color], bonus - 1, CRAFT_RED_FACTOR)
-
-
-def craft_color_bonus(color: str, balls: int) -> int:
-    """Highest colored forge bonus affordable with `balls`, capped at MAX_MODULE_BONUS."""
-    bonus = 0
-    while bonus < MAX_MODULE_BONUS and balls >= craft_color_cost(color, bonus + 1):
-        bonus += 1
-    return bonus
-
-
-def craft_red_cost(bonus: int) -> int:
-    """Red balls to forge a module at red-bonus level `bonus` (1..MAX_MODULE_BONUS).
-    Geometric like ship upgrades: base × factor^(bonus-1)."""
-    return craft_color_cost("red", bonus)
-
-
-def craft_red_bonus(red: int) -> int:
-    """Highest red-bonus level affordable with `red` balls (0 below the first tier),
-    capped at MAX_MODULE_BONUS."""
-    return craft_color_bonus("red", red)
+    return upgrade_cost(MODULE_UPGRADE_BASE_COST, target_level - 1, MODULE_UPGRADE_FACTOR)
 
 
 def next_ship_upgrade_cost(current_level: int) -> Optional[int]:
@@ -126,32 +91,10 @@ def _module_base_bonus(module) -> int:
     return module.bonus if module else 0
 
 
-def _round_bonus(value: float) -> int:
-    """Round half-up so Python and the webapp preview agree on integer stats."""
-    return int(math.floor(value + 0.5))
-
-
-def module_effective_bonus(module, overvolted: bool = False) -> int:
-    """Effective module output after green amplification, crafted blue overclock, and (when
-    `overvolted`) the live per-module overvolt toggle. The live boost stacks multiplicatively
-    like the others and is applied before rounding so the webapp preview and backend agree."""
-    base = _module_base_bonus(module)
-    if base <= 0:
-        return 0
-    green = getattr(module, "bonus_green", 0) or 0
-    blue = getattr(module, "bonus_blue", 0) or 0
-    green_mult = 1 + green * MODULE_GREEN_MULTIPLIER_PER_BONUS
-    overclock_mult = 1 + blue * MODULE_BLUE_OVERCLOCK_PER_BONUS
-    live_mult = 1 + (OVERVOLT_OUTPUT_BONUS if overvolted else 0)
-    return max(base, _round_bonus(base * green_mult * overclock_mult * live_mult))
-
-
-def _module_overclock_energy_cost(module) -> int:
-    """Extra energy strain from blue overclock."""
-    if module is None:
-        return 0
-    blue = getattr(module, "bonus_blue", 0) or 0
-    return max(0, blue)
+def module_effective_bonus(module) -> int:
+    """Effective module output: simply the module level. Modules carry no colour bonuses and no live
+    boost; each just levels up with its own ball colour (MODULE_UPGRADE_BALL)."""
+    return max(0, _module_base_bonus(module))
 
 
 def generator_production(generator, equipped_modules) -> int:
@@ -169,16 +112,14 @@ def battery_capacity(battery) -> int:
 
 
 def _module_energy_cost(module, energy_per_bonus: int) -> int:
-    """Energy draw for one module after yellow efficiency and overclock strain."""
+    """Energy draw for one module: energy_per_bonus per module level."""
     if module is None:
         return 0
-    base = energy_per_bonus * _module_base_bonus(module)
-    yellow = getattr(module, "bonus_yellow", 0) or 0
-    return max(0, base - yellow) + _module_overclock_energy_cost(module)
+    return energy_per_bonus * _module_base_bonus(module)
 
 
 def energy_consumption(weapon, shields, sensors, cloaking, terraform, engine, *, moving: bool) -> int:
-    """Energy/second of passive module draw, after yellow discounts. Weapon, shields, sensors,
+    """Energy/second of passive module draw. Weapon, shields, sensors,
     cloaking, and terraform draw continuously while equipped; the engine draws only while moving."""
     total = (
         _module_energy_cost(weapon, MODULE_ENERGY_PER_BONUS)
@@ -193,30 +134,29 @@ def energy_consumption(weapon, shields, sensors, cloaking, terraform, engine, *,
 
 
 def is_powered(energy, generator, equipped_modules, weapon, shields, sensors, cloaking, terraform, engine, *,
-               moving: bool, extra_consumption: int = 0) -> bool:
+               moving: bool) -> bool:
     """Parallel bus: powered if the battery holds charge, or the generator alone covers current
-    consumption. `extra_consumption` is the live overvolt strain (0 when nothing is overvolted),
-    passed in by `ship_powered` so this primitive stays loadout-agnostic. Operates on module
-    objects so the same check serves the game tick and the API response payloads."""
+    consumption. Operates on module objects so the same check serves the game tick and the API
+    response payloads."""
     if (energy or 0) > 0:
         return True
     return generator_production(generator, equipped_modules) >= energy_consumption(
         weapon, shields, sensors, cloaking, terraform, engine, moving=moving
-    ) + extra_consumption
+    )
 
 
-def effective_attack_value(weapon, equipped_modules, *, powered: bool, overvolted: bool = False) -> int:
-    """Attack rating: effective weapon output; 0 when unpowered, boosted while overvolted."""
+def effective_attack_value(weapon, equipped_modules, *, powered: bool) -> int:
+    """Attack rating: effective weapon output; 0 when unpowered."""
     if not powered:
         return 0
-    return module_effective_bonus(weapon, overvolted)
+    return module_effective_bonus(weapon)
 
 
-def effective_defense_value(shields, equipped_modules, *, powered: bool, overvolted: bool = False) -> int:
-    """Defense rating: effective shield output; 0 when unpowered, boosted while overvolted."""
+def effective_defense_value(shields, equipped_modules, *, powered: bool) -> int:
+    """Defense rating: effective shield output; 0 when unpowered."""
     if not powered:
         return 0
-    return module_effective_bonus(shields, overvolted)
+    return module_effective_bonus(shields)
 
 
 def ship_generator_production(db, ship) -> int:
@@ -235,45 +175,9 @@ def ship_is_moving(ship) -> bool:
     return bool(ship.arrival_epoch_seconds) and not ship.paused_epoch_seconds
 
 
-# Slots whose output can be boosted by a live overvolt toggle (generator/battery are excluded:
-# overvolting the power plant would be perpetual motion). The matching ships.overvolt_<slot>
-# columns hold the per-ship on/off state.
-OVERVOLTABLE_SLOTS = ("weapon", "shields", "sensors", "cloaking", "engine", "terraform")
-
-
-def _overvolted(ship, slot: str) -> bool:
-    """Whether the ship's live overvolt toggle for `slot` is on (False when the attr is absent)."""
-    return bool(getattr(ship, f"overvolt_{slot}", False))
-
-
-def shed_overvolts(ship) -> bool:
-    """Disengage every active overvolt toggle (brownout). Returns True if any were on, so the
-    caller can recompute consumption. Pure ship-state mutation: no DB, no notifications."""
-    shed = False
-    for slot in OVERVOLTABLE_SLOTS:
-        if _overvolted(ship, slot):
-            setattr(ship, f"overvolt_{slot}", False)
-            shed = True
-    return shed
-
-
-def ship_overvolt_strain(db, ship, *, moving: bool) -> int:
-    """Energy/second added by the ship's active overvolt toggles, scaling with each module's base
-    bonus. The engine's strain, like its base draw, counts only while the ship is traveling."""
-    total = 0
-    for slot in OVERVOLTABLE_SLOTS:
-        if slot == "engine" and not moving:
-            continue
-        if _overvolted(ship, slot):
-            module = _module(db, getattr(ship, f"{slot}_id", None))
-            total += OVERVOLT_STRAIN_PER_BONUS * _module_base_bonus(module)
-    return total
-
-
 def ship_energy_consumption(db, ship, *, moving: bool) -> int:
-    """Energy/second consumed by ship modules: passive draw (after yellow discounts) plus the
-    live overvolt strain of whatever toggles are currently on."""
-    passive = energy_consumption(
+    """Energy/second consumed by ship modules (passive draw; the engine only while moving)."""
+    return energy_consumption(
         _module(db, ship.weapon_id),
         _module(db, ship.shields_id),
         _module(db, ship.sensors_id),
@@ -282,13 +186,11 @@ def ship_energy_consumption(db, ship, *, moving: bool) -> int:
         _module(db, ship.engine_id),
         moving=moving,
     )
-    return passive + ship_overvolt_strain(db, ship, moving=moving)
 
 
 def ship_powered(db, ship) -> bool:
     """Parallel bus: powered if the battery holds charge, or if the generator alone covers current
-    consumption (passive draw plus live overvolt strain). The battery is a reserve, not a
-    mandatory link."""
+    consumption. The battery is a reserve, not a mandatory link."""
     moving = ship_is_moving(ship)
     return is_powered(
         ship.energy,
@@ -301,7 +203,6 @@ def ship_powered(db, ship) -> bool:
         _module(db, ship.terraform_id),
         _module(db, ship.engine_id),
         moving=moving,
-        extra_consumption=ship_overvolt_strain(db, ship, moving=moving),
     )
 
 
@@ -310,11 +211,11 @@ def _module(db, slot_id: Optional[int]):
     return db.get(ItemCatalog, slot_id) if slot_id else None
 
 
-def effective_stat(db, slot_id: Optional[int], base: int, overvolted: bool = False) -> int:
+def effective_stat(db, slot_id: Optional[int], base: int) -> int:
     if slot_id is None:
         return base
     item = db.get(ItemCatalog, slot_id)
-    return (base + module_effective_bonus(item, overvolted)) if item else base
+    return (base + module_effective_bonus(item)) if item else base
 
 
 _SLOT_ID_ATTRS = [
@@ -340,7 +241,6 @@ def effective_attack(db, ship) -> int:
         _module(db, ship.weapon_id),
         _equipped_modules(db, ship),
         powered=ship_powered(db, ship),
-        overvolted=_overvolted(ship, "weapon"),
     )
 
 
@@ -349,28 +249,23 @@ def effective_defense(db, ship) -> int:
         _module(db, ship.shields_id),
         _equipped_modules(db, ship),
         powered=ship_powered(db, ship),
-        overvolted=_overvolted(ship, "shields"),
     )
 
 
 def effective_sensors(db, ship) -> int:
     if not ship_powered(db, ship):
         return 0
-    return effective_stat(db, ship.sensors_id, 0, _overvolted(ship, "sensors"))
+    return effective_stat(db, ship.sensors_id, 0)
 
 
 def effective_cloaking(db, ship) -> int:
     if not ship_powered(db, ship):
         return 0
-    return effective_stat(db, ship.cloaking_id, 0, _overvolted(ship, "cloaking"))
+    return effective_stat(db, ship.cloaking_id, 0)
 
 
 def engine_speed(db, ship) -> int:
-    base = effective_stat(db, ship.engine_id, 0, _overvolted(ship, "engine"))
-    if base == 0:
-        return 0
-    orange = sum((m.bonus_orange or 0) for m in _equipped_modules(db, ship))
-    return base + orange
+    return effective_stat(db, ship.engine_id, 0)
 
 
 def hop_travel_seconds(weight: int, speed: int) -> int:
@@ -382,10 +277,18 @@ def hop_travel_seconds(weight: int, speed: int) -> int:
     return max(1, int(weight * TRAVEL_SECS_PER_UNIT * TRAVEL_TIME_MULTIPLIER) // max(1, speed))
 
 
+def terraform_step_energy(level: int) -> int:
+    """Energy one terraform step costs with a terraformer of the given level: TERRAFORM_ENERGY_COST
+    at level 1 (or below), minus TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL per level above, floored at
+    TERRAFORM_ENERGY_MIN."""
+    discount = TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL * max(0, int(level or 0) - 1)
+    return max(TERRAFORM_ENERGY_MIN, TERRAFORM_ENERGY_COST - discount)
+
+
 def effective_terraform(db, ship) -> int:
     if not ship_powered(db, ship):
         return 0
-    return effective_stat(db, ship.terraform_id, 0, _overvolted(ship, "terraform"))
+    return effective_stat(db, ship.terraform_id, 0)
 
 
 def detection_tier(observer_sensors: int, target_cloaking: int) -> str:

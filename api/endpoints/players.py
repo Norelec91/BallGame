@@ -19,10 +19,10 @@ from api.services.player_service import (
     update_player,
     delete_player,
     count_players,
+    leaderboard_entries,
 )
 from api.services.relationship_service import relationships_payload
 from game.constants import PLAYER_COLORS
-from models import Player
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/players", tags=["players"])
@@ -42,23 +42,8 @@ def list_players(
 
 @router.get("/leaderboard", response_model=LeaderboardResponse)
 def get_leaderboard(limit: int = Query(10000, le=10000), db: Session = Depends(get_db)):
-    players = (
-        db.query(Player)
-        .filter(Player.id > 0)   # NPCs live in the negative id space — never list them on the leaderboard
-        .order_by(Player.ascension.desc())
-        .limit(limit)
-        .all()
-    )
-    entries = [
-        LeaderboardEntry(
-            rank=i + 1,
-            player_id=p.id,
-            username=p.username,
-            ascension=p.ascension or 0,
-        )
-        for i, p in enumerate(players)
-    ]
-    return LeaderboardResponse(entries=entries)
+    """Real players with their ascension, planets owned and weighted ball points."""
+    return LeaderboardResponse(entries=[LeaderboardEntry(**e) for e in leaderboard_entries(db, limit)])
 
 
 @router.get("/{player_id}/relationships", response_model=NpcRelationshipsResponse)

@@ -11,7 +11,7 @@ FUNNEL_STEPS = [
     "first_terraform",
     "first_cargo_load",
     "first_move",
-    "first_craft",
+    "first_module_upgrade",
     "first_combat",
 ]
 

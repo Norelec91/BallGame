@@ -1,9 +1,10 @@
 """Grant a hostile NPC player its initial planets (and garrison them).
 
 An NPC player (game/npc_players.py) only defends and raids planets it already owns; the startup path
-(ensure_npc_players) mints the NPC and garrisons whatever it holds, but never hands it new worlds.
-A *newly added* NPC starts
-with zero planets, so this one-off tool claims a batch of unclaimed neutral worlds for it, names them "<PREFIX>-<n>" (the reserved core namespace), and seeds their defenders.
+(ensure_npc_players) mints the NPC, grants it its configured initial_planets when it owns none, and
+garrisons whatever it holds — but never hands it more worlds after that. This one-off tool claims an
+extra batch of unclaimed neutral worlds for an NPC, names them "<PREFIX>-<n>" (the reserved core
+namespace), and seeds their defenders.
 
 Safety:
   - Dry run by default: prints what it would do and changes nothing.
@@ -24,16 +25,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database import get_db
-from game.npc_players import NPC_PLAYERS, npc_player_by_key, planet_name
+from game.npc_players import NPC_PLAYERS, npc_player_by_key
 from game.galaxy_generation import (
     _seed_npc_defenders,
     ensure_npc_player,
-    ensure_planets_available,
     npc_player_row,
-    pick_unassigned_planet,
+    seed_npc_planets,
 )
-from game.planets import init_planet_timestamps
-from models import Planet, SpaceNode
+from models import Planet
 
 
 def main() -> None:
@@ -67,24 +66,10 @@ def main() -> None:
             print("\nDry run — set ALLOW_DESTRUCTIVE_SCHEMA_REPAIR=1 to apply.")
             return
 
-        # Mint the NPC if missing (also garrisons anything it already holds).
+        # Mint the NPC if missing (also grants its initial_planets when it owns none, and garrisons
+        # anything it already holds), then claim the requested extra worlds.
         npc = ensure_npc_player(db, npc_player)
-        # Make sure enough unclaimed planets exist to hand out, then claim them.
-        ensure_planets_available(db, args.count)
-        claimed = 0
-        for _ in range(args.count):
-            planet = pick_unassigned_planet(db)  # locked, or None if the pool ran dry
-            if planet is None:
-                break
-            planet.owner_id = npc.id
-            planet.is_capital = False
-            init_planet_timestamps(planet, now)
-            node = db.get(SpaceNode, planet.node_id)
-            if node is not None:
-                # Core-planet name is a pure function of the node id (no running counter needed).
-                node.name = planet_name(npc_player, planet.node_id)
-            claimed += 1
-        db.flush()
+        claimed = seed_npc_planets(db, npc_player, npc, args.count, now)
         seeded = _seed_npc_defenders(db, npc_player, npc, now)
         print(f"\nApplied: claimed {claimed} planet(s) for {npc_player.username}, seeded {seeded} defender(s).")
 

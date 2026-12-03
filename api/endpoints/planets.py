@@ -72,7 +72,7 @@ def list_map_planets(
     current_player=Depends(get_current_player_dep),
 ):
     """Slim planet list for galaxy-map rendering: only the fields the map draws (node, owner,
-    capital flag, level, stability, ball color), with no biosphere/terraform payload and no COUNT
+    capital flag, level, ball color), with no biosphere/terraform payload and no COUNT
     query — the map ignores both. The detail screen re-fetches the full planet by id, so nothing is
     lost."""
     planets = map_planets(db, current_player)

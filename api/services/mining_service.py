@@ -27,7 +27,7 @@ def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResul
         planet.last_mine_check = now
         return PlanetMiningResult(current_balls, current_balls, 0, False)
 
-    rate = ball_production_rate(planet.stability)
+    rate = ball_production_rate(planet.level)
     if rate <= 0:
         planet.last_mine_check = now
         return PlanetMiningResult(current_balls, current_balls, 0, False)
@@ -42,7 +42,7 @@ def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResul
 
     # Capacity counts the WHOLE deposit (balls + modules + items), so production stops when the total
     # deposit is full — not just the native-ball stack.
-    cap = ball_capacity(planet.stability)
+    cap = ball_capacity(planet.level)
     current_units = planet_total_units(db, planet)
     storable = max(0, cap - current_units)
     if storable == 0:

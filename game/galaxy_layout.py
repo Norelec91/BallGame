@@ -119,14 +119,3 @@ def edge_weight(pos_a: tuple[float, float], pos_b: tuple[float, float],
     return max(1, round(minutes * 60.0 / TRAVEL_SECS_PER_UNIT))
 
 
-def nearest_nodes(positions: dict[int, tuple[float, float]], target_id: int, k: int,
-                  candidates=None) -> list[int]:
-    """Up to k node ids (from candidates, default all) nearest to target IN SPACE, excluding it."""
-    if candidates is None:
-        candidates = positions.keys()
-    target = positions[target_id]
-    ranked = sorted(
-        (c for c in candidates if c != target_id),
-        key=lambda c: distance(positions[c], target),
-    )
-    return ranked[:k]

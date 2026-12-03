@@ -12,11 +12,6 @@ class ItemBase(BaseModel):
     ship_slot: Optional[str] = Field(default=None, max_length=SHORT_CODE_MAX_LENGTH)
     name: str = Field(..., max_length=ITEM_NAME_MAX_LENGTH)
     bonus:        int = 0
-    bonus_yellow: int = 0
-    bonus_orange: int = 0
-    bonus_blue:   int = 0
-    bonus_green:  int = 0
-    exceptional:  bool = False
     cost: int = 0
     owner_id: Optional[int] = None
 

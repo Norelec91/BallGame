@@ -111,7 +111,6 @@ class Planet(Base):
     atmosphere        = Column(Integer,    default=0)
     temperature       = Column(Integer,    default=0)
     level             = Column(Integer,    default=0)
-    stability         = Column(Integer,    default=0)
     grass             = Column(Integer,    default=0)
     plants            = Column(Integer,    default=0)
     trees             = Column(Integer,    default=0)
@@ -122,7 +121,6 @@ class Planet(Base):
     # Owner-toggled safe zone: no ship-vs-ship attacks and no conquest at this planet's node, plus a
     # per-node public chat for ships present here. See api/services/planet_action_service.set_sanctuary.
     is_sanctuary      = Column(Boolean,    default=False, server_default="false", nullable=False)
-    last_decay_check  = Column(BigInteger, default=0)
     # When this planet's NPC defender ship was destroyed, so the tick re-seeds a fresh one after the
     # NPC's respawn_seconds. NULL = no respawn pending (defender alive, or never seeded).
     npc_defender_died_at = Column(BigInteger, nullable=True)
@@ -140,7 +138,7 @@ class Planet(Base):
 
 class GameState(Base):
     """Id-only stub of the former global-state table. Its last_doronzo_* columns were dropped with the
-    Doronzo conquest leaderboard (migration 0056); the table is kept because earlier migrations (0017,
+    Doronzo conquest leaderboard (migration 0055); the table is kept because earlier migrations (0017,
     0025) alter it unconditionally and must still run on a fresh database. Nothing reads or writes it."""
     __tablename__ = "game_state"
 
@@ -176,15 +174,6 @@ class Ship(Base):
     shields_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_shields", ondelete="SET NULL"), nullable=True)
     sensors_id            = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_sensors", ondelete="SET NULL"), nullable=True)
     cloaking_id           = Column(BigInteger, ForeignKey("item_catalog.id", name="fk_ships_cloaking", ondelete="SET NULL"), nullable=True)
-    # Live per-module overvolt toggles: each boosts its module's output for extra energy drain
-    # (game.economy). Default off; the brownout in game.ticks.apply_ship_energy clears them when
-    # the battery is exhausted, so a ship browns out of its boosts instead of going fully dark.
-    overvolt_weapon      = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    overvolt_shields     = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    overvolt_sensors     = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    overvolt_cloaking    = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    overvolt_engine      = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    overvolt_terraform   = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     level                 = Column(Integer,    default=1)
     hold                  = Column(BigInteger, default=10000)
     hull                  = Column(BigInteger, default=1000)
@@ -230,7 +219,11 @@ class ItemCatalog(Base):
             "AND (type != 'balls_orange' OR name = 'Orange Ball \U0001f7e0') "
             "AND (type != 'balls_blue'   OR name = 'Blue Ball \U0001f535') "
             "AND (type != 'balls_green'  OR name = 'Green Ball \U0001f7e2') "
-            "AND (type != 'balls_purple' OR name = 'Purple Ball \U0001f7e3')",
+            "AND (type != 'balls_purple' OR name = 'Purple Ball \U0001f7e3') "
+            "AND (type != 'balls_gray'   OR name = 'Gray Ball \U0001f518') "
+            "AND (type != 'balls_brown'  OR name = 'Brown Ball \U0001f7e4') "
+            "AND (type != 'balls_white'  OR name = 'White Ball ⚪') "
+            "AND (type != 'balls_black'  OR name = 'Black Ball ⚫')",
             name="chk_items_singleton_names",
         ),
     )
@@ -240,11 +233,6 @@ class ItemCatalog(Base):
     ship_slot = Column(String(32))
     name      = Column(String(32))
     bonus        = Column(BigInteger, default=0)
-    bonus_yellow = Column(BigInteger, default=0, server_default="0")
-    bonus_orange = Column(BigInteger, default=0, server_default="0")
-    bonus_blue   = Column(BigInteger, default=0, server_default="0")
-    bonus_green  = Column(BigInteger, default=0, server_default="0")
-    exceptional  = Column(Boolean, default=False, server_default="false")
     cost         = Column(BigInteger, default=0)
     usable       = Column(Boolean, nullable=False, server_default="false")
     owner_id  = Column(BigInteger, ForeignKey("players.id", name="fk_items_owner", ondelete="SET NULL"), nullable=True)

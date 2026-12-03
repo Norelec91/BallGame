@@ -117,7 +117,6 @@ export function stageSize() { return { W: _W, H: _H }; }
 
 // Register a view. def.frame() sets a viewport (full or rect) and renders; def.resize() is optional.
 export function registerView(name, def) { _mount(); _views.set(name, { ...def, active: false }); }
-export function removeView(name) { _views.delete(name); }
 
 export function setViewActive(name, on) {
   const v = _views.get(name);

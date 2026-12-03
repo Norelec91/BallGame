@@ -82,7 +82,7 @@ BRIDGE_MIN_WEIGHT = 4        # legacy: floor for degenerate near-zero distances
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
 MAX_MODULE_BONUS = 6
-# NPC defender combat modules are forged one notch above the player-craftable ceiling
+# NPC defender combat modules are built one notch above the player module ceiling
 # (MAX_MODULE_BONUS), so a defender out-guns any player loadout. Sensors/cloaking are kept weak
 # (configured in game/galaxy_generation.py).
 DEFAULT_NPC_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
@@ -91,57 +91,56 @@ DEFAULT_NPC_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
 DEFAULT_NPC_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
 
 BIO_ENERGY_COST = 100
-TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
-# Module crafting in the Forge (POST /ships/{id}/upgrade-module). Off: the endpoint refuses every
-# craft (debug mode included) and the webapp hides the module section of the Forge. Terminal items
-# (CREATE_USABLE_ITEM_*) are unaffected. Served to the client; flip to True to re-enable.
-MODULE_CRAFTING_ENABLED = False
-CRAFT_COST_PER_BONUS   = 4_000
-CRAFT_RED_PER_BONUS    = 3_600   # red balls for a level-1 module; geometric ×CRAFT_RED_FACTOR per level
-CRAFT_RED_FACTOR       = 1.5     # forge costs grow ×1.5 per module/colored-bonus level
-CRAFT_YELLOW_PER_BONUS = 5_400   # yellow balls for -1 base module energy cost; geometric xCRAFT_RED_FACTOR per level
-CRAFT_ORANGE_PER_BONUS = 8_100   # orange balls for +1 movement speed; geometric xCRAFT_RED_FACTOR per level
-CRAFT_BLUE_PER_BONUS   = 12_150  # blue balls for overclock output/strain; geometric xCRAFT_RED_FACTOR per level
-CRAFT_GREEN_PER_BONUS  = 18_225  # green balls for module output amplification; geometric xCRAFT_RED_FACTOR per level
+TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step with a level-1 terraformer
+# Each terraformer level above 1 makes a step cheaper (Mk1 10, Mk2 8, Mk3 6, Mk4 4, Mk5 2, Mk6 1),
+# never below TERRAFORM_ENERGY_MIN: see game/economy.terraform_step_energy.
+TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL = 2
+TERRAFORM_ENERGY_MIN = 1
+# Upgrading a mounted module in place from the Ship tab (POST /ships/{id}/upgrade-mounted-module):
+# one level at a time up to MAX_MODULE_BONUS, paid in the slot's own ball colour (MODULE_UPGRADE_BALL).
+# Reaching level L costs MODULE_UPGRADE_BASE_COST x MODULE_UPGRADE_FACTOR^(L-1) balls
+# (3,600 / 5,400 / 8,100 / ...). Gray (metal) pays for the ship itself (SHIP_BALL_COLOR) and purple
+# for terminal items, so neither is a module ball.
+MODULE_UPGRADE_BASE_COST = 3_600
+MODULE_UPGRADE_FACTOR    = 1.5
+MODULE_UPGRADE_BALL = {
+    "weapon":    "red",
+    "shields":   "blue",
+    "engine":    "orange",
+    "generator": "yellow",
+    "terraform": "green",
+    "battery":   "brown",
+    "sensors":   "white",
+    "cloaking":  "black",
+}
 # Crafting a usable "terminal" item (an external-service connection) in the Forge: paid in purple balls.
 CREATE_USABLE_ITEM_COST       = 1_000   # purple balls to create one usable terminal item
 CREATE_USABLE_ITEM_BALL_COLOR = "purple"
-MAX_MODULE_TOTAL_BALLS       = 80_000  # max total balls for a normal craft
-EXCEPTIONAL_CHANCE           = 0.20    # probability of exceptional when attempting high-ball craft
-MAX_MODULE_EXCEPTIONAL_BALLS = 140_000  # absolute cap when attempting exceptional
-MODULE_GREEN_MULTIPLIER_PER_BONUS = 0.15
-MODULE_BLUE_OVERCLOCK_PER_BONUS = 0.20
 # Bonus (level) of the shared "Basic Engine" base module: the engine speed every starter ship begins
 # at — a plain base module at bonus 1 like the others. Shared row — migration 0009 sets an existing row
 # to this value (already applied on live DBs; a fresh galaxy creates the row at 1).
 BASIC_ENGINE_BONUS = 1
-SHIP_UPGRADE_BASE_COST = 3_600   # red balls for the first ship upgrade (1 -> 2); ×1.5 per level after
+# Ball colour paying for the ship itself — level upgrades and hull repairs: gray, the common "metal" ball.
+SHIP_BALL_COLOR = "gray"
+SHIP_UPGRADE_BASE_COST = 3_600   # gray balls for the first ship upgrade (1 -> 2); ×1.5 per level after
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
 SHIP_REPAIR_AWAY_MULTIPLIER = 2   # repairs away from one of your own colonies cost double
 CLAIM_RED_BALL_COST = 3_600   # red balls to claim a planet = one hour of base production (1/s)
-# --- Ball production/storage (base rate + planet stability) ---
-BALL_PRODUCTION_PER_STABILITY = 1    # balls/second for each base/stability step
-BALL_CAPACITY_PER_STABILITY = 100_000
+# --- Ball production/storage (base rate + planet level) ---
+BALL_PRODUCTION_PER_LEVEL = 1    # balls/second for the base step and each planet level
+BALL_CAPACITY_PER_LEVEL = 100_000
 
 # New players start with a red-ball head start equal to a full 60 minutes of base
 # production (1/s), so they already hold CLAIM_RED_BALL_COST and can make their first
 # claim without waiting.
-STARTER_RED_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_STABILITY  # = 3_600 (= CLAIM_RED_BALL_COST)
+STARTER_RED_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_LEVEL  # = 3_600 (= CLAIM_RED_BALL_COST)
 
 # --- Ship energy ---
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus
 SHIP_BATTERY_CAPACITY_PER_BONUS = 200 # energy stored per battery module bonus
 MODULE_ENERGY_PER_BONUS = 1           # passive module draw (weapon/shields/sensors/cloaking/terraform), per bonus, per second
 ENGINE_ENERGY_PER_BONUS = 1           # engine, per bonus, per second, only while moving
-# --- Live (runtime) overvolt: a per-module toggle that boosts output for extra energy drain ---
-# Unlike the crafted blue overclock (frozen at forge time), this is flipped on/off live and paid
-# for per second. Strain scales with the module's base bonus so overvolting a strong module costs
-# proportionally more; OUTPUT is the flat effectiveness boost while the toggle is on. STRAIN is
-# tuned so a generator at the ship's module tier sustains ~2 combat overvolts at once, the rest
-# being a battery-limited burst (engine strain, like its base draw, applies only while moving).
-OVERVOLT_STRAIN_PER_BONUS = 2        # extra energy/second per module bonus while overvolted
-OVERVOLT_OUTPUT_BONUS = 0.50         # +50% effective module output while overvolted
 
 COMBAT_SCALE = 100
 COMBAT_DEFENSE_WEIGHT = 2
@@ -171,7 +170,6 @@ COMBAT_CRIT_MULTIPLIER = 1.5
 # planet defends with HP 1000 * (L + 1) and attack/defense L + GARRISON_ATK_DEF_BONUS.
 GARRISON_BASE_HP          = 1000
 GARRISON_HP_PER_LEVEL     = 1000
-GARRISON_HP_PER_STABILITY = 0
 GARRISON_ATK_DEF_BONUS    = 1
 # A planet has no sensors of its own; its home "watch" rating -- what a cloaked ship must
 # match or beat to ambush the garrison -- scales with planet level.
@@ -213,10 +211,16 @@ DISTANCE_CDF_KNOTS = (
     (83.5, 0.75), (89.6, 0.80), (97.5, 0.85), (107.6, 0.90), (123.8, 0.95),
     (261.9, 1.00),
 )
-TG_TEXT_LIMIT = 4_096
 
-BALL_COLORS = ["red", "yellow", "orange", "blue", "green", "purple"]
-BALL_COLOR_WEIGHTS = [0.35, 0.25, 0.18, 0.12, 0.07, 0.03]
+# Ball colours, most to least common. Gray pays for the ship (SHIP_BALL_COLOR), red for claims, each
+# ship module upgrades with its own colour (MODULE_UPGRADE_BALL; red for the weapon), purple pays for
+# terminal items.
+BALL_COLORS = ["gray", "red", "yellow", "orange", "blue", "green", "brown", "white", "black", "purple"]
+BALL_COLOR_WEIGHTS = [0.24, 0.20, 0.11, 0.10, 0.09, 0.08, 0.06, 0.05, 0.05, 0.02]
+# Leaderboard "balls" score: points per ball owned, by color — rarer colors are worth more, following
+# BALL_COLORS order (gray 1 ... purple 10). Counts balls in the player's ship holds and on the planets
+# they own.
+BALL_LEADERBOARD_POINTS = {color: rank for rank, color in enumerate(BALL_COLORS, start=1)}
 CAPITAL_BALL_COLOR = "red"
 
 # --- Random in-travel events (rolled at most once per ship per tick, on a completed hop) ---

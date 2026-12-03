@@ -40,7 +40,7 @@
 
   $: needle = query.trim().toLowerCase();
   $: filtered = needle ? planets.filter((p) => String(p.name || '').toLowerCase().includes(needle)) : planets;
-  $: avgStability = planets.length ? planets.reduce((s, p) => s + Number(p.stability || 0), 0) / planets.length : 0;
+  $: avgLevel = planets.length ? planets.reduce((s, p) => s + Number(p.level || 0), 0) / planets.length : 0;
 
   onMount(async () => {
     try {
@@ -88,8 +88,8 @@
             <strong>{fmtNumber(planets.length)}</strong>
           </div>
           <div class="myplanets-summary-tile">
-            <span class="myplanets-summary-label">Average stability</span>
-            <strong>{fmtNumber(avgStability.toFixed(1))}/5</strong>
+            <span class="myplanets-summary-label">Average level</span>
+            <strong>{fmtNumber(avgLevel.toFixed(1))}/5</strong>
           </div>
         </div>
       {/if}
@@ -98,7 +98,7 @@
       {:else}
         <div class="myplanets-card-list">
           {#each filtered as p (p.id)}
-            {@const stability = Math.max(0, Math.min(5, Number(p.stability || 0)))}
+            {@const level = Math.max(0, Math.min(5, Number(p.level || 0)))}
             {@const bio = bioTotal(p)}
             {@const atmo = climateValue(p, 'atmosphere')}
             {@const temp = climateValue(p, 'temperature')}
@@ -127,8 +127,8 @@
               <div class="myplanets-row-details" aria-label="Planet details">
                 <div class="myplanets-card-stats" aria-label="Planet stats">
                   <div class="myplanets-stat">
-                    <span>Stability</span><strong>{fmtNumber(stability)}/5</strong>
-                    <em class="myplanets-positive-meter"><i style="width:{progress(stability, 5)}%"></i></em>
+                    <span>Level</span><strong>{fmtNumber(level)}/5</strong>
+                    <em class="myplanets-positive-meter"><i style="width:{progress(level, 5)}%"></i></em>
                   </div>
                   <div class="myplanets-stat">
                     <span>Biology</span><strong>{fmtNumber(bio)}/25</strong>

@@ -6,8 +6,8 @@ They are ordinary players in every visible respect — they just happen to be co
 shares the same logic; they differ only in cosmetics and a few tuning knobs, captured by the
 NPCPlayer dataclass below — so adding a new NPC is (almost) just another entry in NPC_PLAYERS.
 
-Kio (id -3) is the only NPC. The Doronzo Empire (-1) and TheConquister (-2) were retired by
-migration 0055 (their worlds released as neutral); their negative ids stay unused.
+Kio (id -3) is the only NPC. The Doronzo Empire (-1) and TheConquister (-2) were retired; their
+negative ids stay unused.
 
 Identity convention: NPCs live in the negative id space, so "is this owner an NPC?" is
 `owner_id < 0`; the specific NPC is resolved from the player's username via npc_player_for_username.
@@ -75,6 +75,10 @@ class NPCPlayer:
     # (Kio), -1 a malus, 0 ignores ascension.
     base_relationship: int = 0
     ascension_relationship_factor: int = 0
+    # Planets the NPC is granted when it owns none — on a fresh galaxy, at startup
+    # (ensure_npc_player). It never re-fires later: an NPC down to one world makes it a capital, so it
+    # can never reach zero. 0 = never auto-seeded (use tools/seed_npc_player.py instead).
+    initial_planets: int = 0
 
 
 # Kio is peaceful toward players by default: it starts at a positive standing (+50) and counts each
@@ -88,6 +92,7 @@ KIO = NPCPlayer(
     planet_prefix="Kio",
     name_prefix="MFNB",
     defender_suffix="",
+    defender_name_template="{prefix} #{node}",  # defender ships are "MFNB #<node_id>" (no empty suffix)
     defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
@@ -98,6 +103,7 @@ KIO = NPCPlayer(
     can_claim=True,
     base_relationship=50,             # players start on good terms with Kio
     ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
+    initial_planets=1,                # a single (capital) world on a fresh galaxy; grows by its raids
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via

@@ -11,5 +11,3 @@ export function sStore(key) {
   return storeOf(key);
 }
 
-// Assign a top-level S key (updates the mirror and notifies the writable's subscribers).
-export function setS(key, value) { S[key] = value; }

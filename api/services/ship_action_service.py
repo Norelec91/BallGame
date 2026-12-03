@@ -7,11 +7,11 @@ from fastapi import HTTPException
 
 from game.combat import ShipCombatStats, resolve_ship_duel
 from game.constants import (
+    SHIP_BALL_COLOR,
     DEBUG_TRAVEL_SECS_PER_HOP,
     MAX_SHIP_LEVEL,
 )
 from game.economy import (
-    OVERVOLTABLE_SLOTS,
     apply_ship_upgrade,
     effective_attack,
     effective_cloaking,
@@ -102,7 +102,6 @@ class ShipRepairResult:
     cost: int
 
 
-
 @dataclass
 class UseItemResult:
     message: str
@@ -127,16 +126,6 @@ class RecallResult:
     departure_epoch_seconds: int
     arrival_epoch_seconds: int
     final_arrival_epoch_seconds: int
-
-
-def _own_planet_in_orbit(db, ship: Ship) -> Planet:
-    """Return the planet the ship orbits, requiring it to be owned by the ship's owner."""
-    if ship.arrival_epoch_seconds != 0:
-        raise HTTPException(status_code=400, detail="Cannot act while traveling")
-    planet = orbit_planet(db, ship)
-    if planet is None or planet.owner_id != ship.owner_id:
-        raise HTTPException(status_code=400, detail="Ship must orbit one of its owner's planets")
-    return planet
 
 
 def _path_eta_seconds(db, path, speed: int) -> int:
@@ -629,8 +618,8 @@ def upgrade_ship(db, ship: Ship, debug: bool = False) -> ShipUpgradeResult:
         raise HTTPException(status_code=400, detail=f"Ship already at max level {MAX_SHIP_LEVEL}")
 
     cost = ship_upgrade_cost(ship.level)
-    if not debug and not pay_ship_balls(db, ship, cost):
-        raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
+    if not debug and not pay_ship_balls(db, ship, cost, color=SHIP_BALL_COLOR):
+        raise HTTPException(status_code=400, detail=f"Not enough {SHIP_BALL_COLOR} balls in hold (need {cost:,})")
 
     apply_ship_upgrade(ship)
     if ship.owner_id:
@@ -666,8 +655,8 @@ def repair_ship(db, ship: Ship, debug: bool = False) -> ShipRepairResult:
     planet = orbit_planet(db, ship)
     at_colony = planet is not None and planet.owner_id == ship.owner_id
     cost = ship_repair_cost(ship.hull, ship.hp, at_colony)
-    if not debug and not pay_ship_balls(db, ship, cost):
-        raise HTTPException(status_code=400, detail=f"Not enough balls in hold (need {cost})")
+    if not debug and not pay_ship_balls(db, ship, cost, color=SHIP_BALL_COLOR):
+        raise HTTPException(status_code=400, detail=f"Not enough {SHIP_BALL_COLOR} balls in hold (need {cost:,})")
 
     ship.hp = ship.hull
     if ship.owner_id:
@@ -746,35 +735,6 @@ def destroy_item(db, ship: Ship, instance_id: int, quantity: int) -> DestroyItem
         quantity_destroyed=destroyed,
         quantity_remaining=remaining,
     )
-
-
-def set_module_overvolt(db, ship: Ship, slot: str, on: bool) -> dict:
-    """Toggle a module's live overvolt on or off. Materializes energy first (lock_for_action) so
-    the drain accrued under the previous setting is banked before the rate changes, then flips the
-    flag. Returns the refreshed ship payload (energy stats reflect the new load); the brownout in
-    the tick will disengage it again if the battery cannot sustain it."""
-    if slot not in OVERVOLTABLE_SLOTS:
-        raise HTTPException(status_code=400, detail=f"slot must be one of {sorted(OVERVOLTABLE_SLOTS)}")
-    ship = lock_for_action(db, ship)
-    if ship is None:
-        raise HTTPException(status_code=404, detail="Ship not found")
-    if getattr(ship, f"{slot}_id") is None:
-        raise HTTPException(status_code=400, detail=f"Ship has no {slot} module")
-    setattr(ship, f"overvolt_{slot}", bool(on))
-    # Overvolting the engine changes travel speed: re-time the hop already in progress so the
-    # ship speeds up (or slows down) immediately, not only from the next node.
-    if slot == "engine":
-        from game.ticks import reschedule_current_hop
-        reschedule_current_hop(db, ship, int(time.time()))
-    db.flush()
-    from api.services.tick_service import _ship_payload
-    payload = _ship_payload(db, ship)
-    if ship.owner_id:
-        try:
-            publish_after_commit(db, ship.owner_id, "ship", payload)
-        except Exception:
-            pass
-    return payload
 
 
 def recall_ship(db, ship: Ship) -> RecallResult:

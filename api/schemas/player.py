@@ -64,10 +64,12 @@ class PlayerListResponse(BaseModel):
 
 
 class LeaderboardEntry(BaseModel):
-    rank: int
+    rank: int                # by ascension (the default ranking); the client re-ranks per metric
     player_id: int
     username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
     ascension: int = 0
+    planets: int = 0         # planets owned right now
+    ball_points: int = 0     # balls in ship holds + on owned planets, weighted by BALL_LEADERBOARD_POINTS
 
 
 class LeaderboardResponse(BaseModel):

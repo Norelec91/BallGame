@@ -12,7 +12,6 @@ from game.biology import (
     apply_terraform_steps,
     bio_prerequisite_error,
     find_bio_on_planet,
-    recalculate_stability,
 )
 from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
@@ -21,9 +20,7 @@ from game.constants import (
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
-    GARRISON_HP_PER_STABILITY,
     GARRISON_WATCH_PER_LEVEL,
-    TERRAFORM_ENERGY_COST,
 )
 from game.economy import (
     ball_capacity,
@@ -31,10 +28,12 @@ from game.economy import (
     effective_cloaking,
     effective_defense,
     effective_sensors,
+    effective_stat,
     engine_speed,
     ship_powered,
+    terraform_step_energy,
 )
-from game.galaxy_generation import is_reserved_planet_name
+from game.npc_players import is_reserved_planet_name
 from game.planets import calculate_level, initialize_claimed_planet
 from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
@@ -85,8 +84,7 @@ class TerraformResult:
     new_value: int
     old_level: int
     new_level: int
-    stability_dropped: bool
-    new_stability: int
+    species_lost: int
     steps_done: int
 
 
@@ -171,7 +169,7 @@ def terraform(
         raise HTTPException(status_code=400, detail="Ship has no terraform module")
     if not ship_powered(db, ship):
         raise HTTPException(status_code=400, detail="Insufficient energy to terraform")
-    cost = TERRAFORM_ENERGY_COST * steps
+    cost = terraform_step_energy(effective_stat(db, ship.terraform_id, 0)) * steps
     if not debug:
         if (ship.energy or 0) < cost:
             raise HTTPException(status_code=400, detail=f"Not enough energy (need {cost})")
@@ -185,7 +183,6 @@ def terraform(
         if defender is not None:
             raise HTTPException(status_code=400, detail=f"Defender ship {defender.name} blocks terraforming")
 
-    old_stability = planet.stability
     old_bio_count = planet.grass + planet.plants + planet.trees + planet.herbivores + planet.carnivores
 
     result = apply_terraform_steps(planet, attribute, increase, steps)
@@ -193,12 +190,12 @@ def terraform(
         limit = 100 if increase else 0
         raise HTTPException(status_code=400, detail=f"Already at limit {limit}")
 
-    # Terraforming that lowers stability shrinks the deposit's capacity; the whole overflow is lost.
-    if result["stability_dropped"]:
-        clamp_planet_deposit_to_capacity(db, planet, ball_capacity(planet.stability))
+    # Terraforming that lowers the level shrinks the deposit's capacity; the whole overflow is lost.
+    if result["new_level"] < result["old_level"]:
+        clamp_planet_deposit_to_capacity(db, planet, ball_capacity(planet.level))
 
     if planet.owner_id is not None and planet.owner_id != ship.owner_id:
-        if result["new_level"] != result["old_level"] or result["stability_dropped"]:
+        if result["new_level"] != result["old_level"] or result["species_lost"]:
             add_notification(
                 db,
                 planet.owner_id,
@@ -206,14 +203,12 @@ def terraform(
                     _planet_name(planet),
                     result["old_level"],
                     result["new_level"],
-                    result["stability_dropped"],
-                    result["new_stability"],
+                    result["species_lost"],
                 ),
             )
 
     new_bio_count = planet.grass + planet.plants + planet.trees + planet.herbivores + planet.carnivores
     _apply_ascension(db, ship.owner_id, result["new_level"] - result["old_level"])
-    _apply_ascension(db, ship.owner_id, result["new_stability"] - old_stability)
     _apply_ascension(db, ship.owner_id, new_bio_count - old_bio_count)
 
     # Terraforming changes the planet's map appearance (atmosphere/temperature/level), which is
@@ -232,8 +227,7 @@ def terraform(
         new_value=getattr(planet, attribute),
         old_level=result["old_level"],
         new_level=result["new_level"],
-        stability_dropped=result["stability_dropped"],
-        new_stability=result["new_stability"],
+        species_lost=result["species_lost"],
         steps_done=result["steps_done"],
     )
 
@@ -379,8 +373,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
 
     level = max(0, planet.level or 0)
-    stability = max(0, planet.stability or 0)
-    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY
+    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL
     garrison_atk = level + GARRISON_ATK_DEF_BONUS
     garrison_def = level + GARRISON_ATK_DEF_BONUS
 
@@ -524,8 +517,6 @@ class BuyBioResult:
     name: str
     count: int
     limit: int
-    old_stability: int
-    new_stability: int
 
 
 def validate_planet_name(db, name: str, node_id: int) -> str:
@@ -661,10 +652,8 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
     if not created or bio_item.type != bio_type or bio_item.ship_slot is not None:
         raise HTTPException(status_code=400, detail=f"Name '{name}' is already in use")
     add_bio_to_planet(planet, bio_type, name)
-    old_stability, new_stability = recalculate_stability(planet)
 
     _apply_ascension(db, ship.owner_id, 1)
-    _apply_ascension(db, ship.owner_id, new_stability - old_stability)
 
     # Adding biology changes the planet's map appearance (grass/plants/trees/herbivores/carnivores),
     # which is public, so broadcast it to everyone — otherwise other players' maps stay stale.
@@ -680,6 +669,4 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
         name=name,
         count=current + 1,
         limit=limit,
-        old_stability=old_stability,
-        new_stability=new_stability,
     )

@@ -22,14 +22,12 @@ from sqlalchemy.orm import aliased
 
 from models import ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 
-from .biology import sync_names
 from .constants import (
     BALL_COLORS,
     BALL_COLOR_WEIGHTS,
     BRIDGE_NEIGHBORS_MAX,
     BRIDGE_NEIGHBORS_MIN,
     GALAXY_MIN_NODE_DIST,
-    MAX_PLANET_LEVEL,
     PLANETS_PER_PLAYER,
 )
 from .npc_players import (
@@ -38,19 +36,14 @@ from .npc_players import (
     defender_module_bonus,
     defender_module_names,
     defender_name,
-    is_reserved_planet_name,
-    is_reserved_ship_name,
+    planet_name,
 )
 from .economy import apply_ship_upgrade, battery_capacity
 from .galaxy_layout import _hash01, distance, edge_weight, node_positions
-from .planets import calculate_level
+from .planets import calculate_level, init_planet_timestamps
 from repositories.space_nodes import load_node_positions
 
 logger = logging.getLogger(__name__)
-
-# Reserved planet/ship name helpers and defender_name are re-exported from game/npc_players (the
-# regexes scan every NPC), so call sites importing them from here are unchanged.
-
 
 def _add_edge(db, a_id: int, b_id: int, weight: int) -> None:
     """Add an undirected edge (node_a_id < node_b_id) with the given weight."""
@@ -312,7 +305,6 @@ def seed_neutral_planet(db, node) -> Planet:
     """Build an unclaimed neutral planet on an existing (already-wired) node and add it to the
     session. Shared by generate_planet (which first mints the node) and the orphan-node repair
     migration (which re-seeds nodes left planet-less by a planet deletion)."""
-    now = int(time.time())
     atm  = random.choice([0, 100])
     temp = random.choice([0, 100])
     planet = Planet(
@@ -323,14 +315,12 @@ def seed_neutral_planet(db, node) -> Planet:
         atmosphere=atm,
         temperature=temp,
         level=calculate_level(atm, temp),
-        stability=0,
         grass=0,
         plants=0,
         trees=0,
         herbivores=0,
         carnivores=0,
         last_mine_check=0,
-        last_decay_check=now,
         grass_names=[],
         plant_names=[],
         tree_names=[],
@@ -520,10 +510,39 @@ def respawn_npc_defenders(db, now: int | None = None) -> int:
     return total
 
 
+def seed_npc_planets(db, npc_player: NPCPlayer, npc: Player, count: int, now: int) -> int:
+    """Hand `count` unclaimed neutral planets to the NPC (generating more if the pool is short),
+    named with its reserved core name "<prefix>-<node_id>". When this leaves the NPC with a single
+    world, that world is its capital (the same last-planet rule the game enforces on every change of
+    hands), so it can never be wiped out. Defenders are not seeded here; the caller does that.
+    Returns the number of planets claimed."""
+    if count <= 0:
+        return 0
+    ensure_planets_available(db, count)
+    claimed = 0
+    for _ in range(count):
+        planet = pick_unassigned_planet(db)  # locked, or None if the pool ran dry
+        if planet is None:
+            break
+        planet.owner_id = npc.id
+        planet.is_capital = False
+        init_planet_timestamps(planet, now)
+        node = db.get(SpaceNode, planet.node_id)
+        if node is not None:
+            node.name = planet_name(npc_player, planet.node_id)
+        claimed += 1
+    db.flush()
+    owned = db.query(Planet).filter(Planet.owner_id == npc.id).all()
+    if len(owned) == 1:
+        owned[0].is_capital = True
+    return claimed
+
+
 def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
     """Ensure one NPC's Player row exists and that each planet it still owns has a maxed defender
-    ship in orbit. NPC planets are not seeded or replenished, so this only mints the NPC on a fresh
-    database and respawns defenders for whatever planets it currently holds. Idempotent."""
+    ship in orbit. An NPC that owns no planet — only possible on a fresh galaxy — is first granted
+    its initial_planets. NPC planets are otherwise never replenished, so after that this only
+    respawns defenders for whatever planets the NPC holds. Idempotent."""
     npc = npc_player_row(db, npc_player)
     if npc is None:
         # NPCs live in the negative id space (real players keep their positive autoincrement ids);
@@ -534,7 +553,12 @@ def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
         db.add(npc)
         db.flush()
 
-    defenders_added = _seed_npc_defenders(db, npc_player, npc, int(time.time()))
+    now = int(time.time())
+    if npc_player.initial_planets > 0 and not db.query(Planet.id).filter(Planet.owner_id == npc.id).first():
+        seeded = seed_npc_planets(db, npc_player, npc, npc_player.initial_planets, now)
+        logger.info("Granted %s its %d initial planet(s)", npc_player.username, seeded)
+
+    defenders_added = _seed_npc_defenders(db, npc_player, npc, now)
     if defenders_added:
         logger.info("Respawned %d %s defender ships", defenders_added, npc_player.username)
     return npc
@@ -664,23 +688,3 @@ def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
     return anchor, mate
 
 
-def grow_colony_adjacent_to(db, anchor_node_id: int) -> Planet:
-    """Mint a fresh public planet spatially adjacent to an existing node and connect them with the
-    normal geometric edge weight. Used when no free planet is a graph-neighbor of a player's
-    capital, so the tutorial colony is never placed across the galaxy regardless of how many
-    neutral planets have been claimed.
-
-    Mirrors grow_and_pick_starter_pair but anchors to an already-existing node instead of minting
-    the anchor too: the per-id jitter is proportional to the radius, so an id-neighbor is not
-    reliably the spatial nearest. We mint a small batch of candidates and use the one spatially
-    closest to the anchor; the unused candidates top up the free pool, and a direct edge is
-    guaranteed.
-    """
-    minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = load_node_positions(db, [anchor_node_id, *(p.node_id for p in minted)])
-    mate = min(minted, key=lambda p: distance(pos[anchor_node_id], pos[p.node_id]))
-    _connect_nodes(
-        db, anchor_node_id, mate.node_id,
-        edge_weight(pos[anchor_node_id], pos[mate.node_id], anchor_node_id, mate.node_id),
-    )
-    return mate

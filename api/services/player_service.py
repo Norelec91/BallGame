@@ -1,8 +1,10 @@
 """Player service layer."""
 from typing import Optional, List
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from models import Player
+from game.constants import BALL_LEADERBOARD_POINTS
+from models import Item, ItemCatalog, Planet, Player, Ship
 from api.services import crud
 
 
@@ -32,3 +34,55 @@ def delete_player(db: Session, player_id: int) -> bool:
 
 def count_players(db: Session) -> int:
     return crud.count(db, Player)
+
+
+def _ball_points_by_owner(db: Session, owner_col, location_join) -> dict[int, int]:
+    """Weighted ball total per owner for one kind of location (ship holds or planet deposits): the sum
+    of quantity x BALL_LEADERBOARD_POINTS[color] over every ball stack there, real players only."""
+    points = case(
+        *[(ItemCatalog.type == f"balls_{color}", pts) for color, pts in BALL_LEADERBOARD_POINTS.items()],
+        else_=0,
+    )
+    rows = (
+        db.query(owner_col, func.sum(Item.quantity * points))
+        .select_from(Item)
+        .join(ItemCatalog, ItemCatalog.id == Item.catalog_id)
+        .join(*location_join)
+        .filter(owner_col > 0, ItemCatalog.type.like("balls_%"))
+        .group_by(owner_col)
+        .all()
+    )
+    return {owner_id: int(total or 0) for owner_id, total in rows}
+
+
+def leaderboard_entries(db: Session, limit: int) -> list[dict]:
+    """Every real player (NPCs live in the negative id space and are never listed) with the three
+    leaderboard metrics: ascension, planets owned now, and weighted ball points (ship holds + owned
+    planets). Ordered and ranked by ascension; the client re-sorts for the other two. Aggregated in
+    three grouped queries rather than per player."""
+    players = (
+        db.query(Player)
+        .filter(Player.id > 0)
+        .order_by(Player.ascension.desc(), Player.id)
+        .limit(limit)
+        .all()
+    )
+    planets = dict(
+        db.query(Planet.owner_id, func.count(Planet.id))
+        .filter(Planet.owner_id > 0)
+        .group_by(Planet.owner_id)
+        .all()
+    )
+    in_holds = _ball_points_by_owner(db, Ship.owner_id, (Ship, Ship.id == Item.ship_id))
+    on_planets = _ball_points_by_owner(db, Planet.owner_id, (Planet, Planet.id == Item.planet_id))
+    return [
+        {
+            "rank": i + 1,
+            "player_id": p.id,
+            "username": p.username,
+            "ascension": p.ascension or 0,
+            "planets": int(planets.get(p.id, 0)),
+            "ball_points": in_holds.get(p.id, 0) + on_planets.get(p.id, 0),
+        }
+        for i, p in enumerate(players)
+    ]

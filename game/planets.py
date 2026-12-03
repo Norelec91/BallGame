@@ -1,6 +1,5 @@
 def init_planet_timestamps(planet, now: int) -> None:
     planet.last_mine_check = now
-    planet.last_decay_check = now
 
 
 def initialize_claimed_planet(planet, player_id: int, name: str, now: int) -> None:

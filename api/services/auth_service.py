@@ -19,9 +19,9 @@ from game.galaxy_generation import (
     ensure_free_planet_buffer,
     ensure_starter_planet_pair_available,
     grow_and_pick_starter_pair,
-    is_reserved_planet_name,
     pick_starter_planet_pair,
 )
+from game.npc_players import is_reserved_planet_name
 from game.planets import calculate_level, init_planet_timestamps
 from models import ItemCatalog, Planet, Player, Ship, SpaceNode
 from repositories.events import record_event
@@ -206,7 +206,7 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
 
     # Starter red-ball head start (a full 60 minutes of base production) so the
     # planet already holds CLAIM_RED_BALL_COST and the first claim needs no waiting.
-    store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.stability or 0))
+    store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.level or 0))
 
 
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:

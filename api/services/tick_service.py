@@ -1,4 +1,4 @@
-"""Background tick: ball production, planet decay, ship movement/regeneration/energy,
+"""Background tick: ball production, ship movement/regeneration/energy,
 and arrival detection.
 
 Scheduled by api/scheduler.py. State changes are persisted as notification rows.
@@ -12,7 +12,6 @@ from database import get_db, get_engine
 from game.constants import DEBUG_TRAVEL_SECS_PER_HOP
 from game.npc_players import NPC_PLAYERS
 from game.economy import (
-    OVERVOLTABLE_SLOTS,
     ball_capacity,
     ball_production_rate,
     battery_capacity,
@@ -33,7 +32,7 @@ from game.economy import (
 from game.galaxy_generation import ensure_free_planet_buffer, respawn_npc_defenders
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
-from game.ticks import apply_decay, apply_ship_energy
+from game.ticks import apply_ship_energy
 from models import Item, NPCPlayerState, Planet, Ship, SpaceNode
 from repositories.notifications import add_notification
 from repositories.players import player_by_id
@@ -43,7 +42,6 @@ from api.services.npc_offensive_service import resolve_npc_arrival, run_npc_offe
 from api.services.travel_events_service import maybe_roll_travel_event
 from api.notification_messages import (
     deposit_full_notice,
-    planet_decay_notice,
     ship_arrived_at_planet,
     ship_entered_orbit,
     ship_stranded,
@@ -65,9 +63,8 @@ def _planet_payload(planet) -> dict:
         "atmosphere": planet.atmosphere,
         "temperature": planet.temperature,
         "level": planet.level,
-        "stability": planet.stability,
-        "ball_capacity": ball_capacity(planet.stability),
-        "production_rate": ball_production_rate(planet.stability),
+        "ball_capacity": ball_capacity(planet.level),
+        "production_rate": ball_production_rate(planet.level),
         "grass": planet.grass,
         "plants": planet.plants,
         "trees": planet.trees,
@@ -106,7 +103,6 @@ def _ship_payload(db, ship) -> dict:
         "energy_consumption_idle": ship_energy_consumption(db, ship, moving=False),
         "energy_consumption_moving": ship_energy_consumption(db, ship, moving=True),
         "powered": powered,
-        **{f"overvolt_{slot}": bool(getattr(ship, f"overvolt_{slot}", False)) for slot in OVERVOLTABLE_SLOTS},
         "effective_attack": effective_attack(db, ship),
         "effective_defense": effective_defense(db, ship),
         "engine_speed": engine_speed(db, ship),
@@ -351,35 +347,6 @@ def _tick_jumps(now: int):
     _run_batched(Ship, ship_ids, process, "ship jump")
 
 
-def _tick_planets(now: int):
-    with get_db() as db:
-        planet_ids = [pid for (pid,) in db.query(Planet.id).order_by(Planet.id).all()]
-
-    def process(db, planet):
-        change = apply_decay(planet, now)
-        if change is None:
-            return
-        if planet.owner_id is not None:
-            add_notification(db, planet.owner_id, planet_decay_notice(planet.node.name, change))
-        try:
-            payload = _planet_payload(planet)
-            notified = set()
-            if planet.owner_id is not None:
-                publish_after_commit(db, planet.owner_id, "planet", payload)
-                notified.add(planet.owner_id)
-            for ship in db.query(Ship).filter(
-                Ship.current_node_id == planet.node_id,
-                Ship.arrival_epoch_seconds == 0,
-            ).all():
-                if ship.owner_id and ship.owner_id not in notified:
-                    publish_after_commit(db, ship.owner_id, "planet", payload)
-                    notified.add(ship.owner_id)
-        except Exception:
-            pass
-
-    _run_batched(Planet, planet_ids, process, "planet")
-
-
 def _tick_ships(now: int):
     # Batched transactions: ship reads apply energy/arrival on read too
     # (ship_service._refresh_ship -> update_ship_travel). Small batches keep the `ships` row
@@ -519,10 +486,6 @@ def run_tick():
             _tick_mining(now)
         except Exception:
             logger.exception("Error ticking mining")
-        try:
-            _tick_planets(now)
-        except Exception:
-            logger.exception("Error ticking planets")
         try:
             _tick_ships(now)
         except Exception:

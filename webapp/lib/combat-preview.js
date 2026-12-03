@@ -11,7 +11,6 @@
 // defends with HP 1000 * (L + 1) and attack/defense L + 1.
 const GARRISON_BASE_HP          = 1000;
 const GARRISON_HP_PER_LEVEL     = 1000;
-const GARRISON_HP_PER_STABILITY = 0;
 const GARRISON_ATK_DEF_BONUS    = 1;
 
 // Mirror of game/combat.py scaled_damage and constants, kept in sync with the backend.
@@ -34,10 +33,9 @@ function shipCombatPreviewStats(ship) {
 
 function planetGarrisonStats(planet) {
   const level    = Math.max(0, Number(planet?.level    || 0));
-  const stability = Math.max(0, Number(planet?.stability || 0));
-  const hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL + stability * GARRISON_HP_PER_STABILITY;
+  const hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL;
   const atkDef = level + GARRISON_ATK_DEF_BONUS;
-  return { powered: true, attack: atkDef, defense: atkDef, hp, hull: hp, level, stability };
+  return { powered: true, attack: atkDef, defense: atkDef, hp, hull: hp, level };
 }
 
 function clampCombatChance(value) {
@@ -136,7 +134,7 @@ function attackSuccessPreview(attacker, target, stance, { defenderTiesWin = fals
 }
 
 export {
-  GARRISON_BASE_HP, GARRISON_HP_PER_LEVEL, GARRISON_HP_PER_STABILITY, GARRISON_ATK_DEF_BONUS,
+  GARRISON_BASE_HP, GARRISON_HP_PER_LEVEL, GARRISON_ATK_DEF_BONUS,
   COMBAT_SCALE, COMBAT_DEFENSE_WEIGHT, COMBAT_DAMAGE_SPREAD,
   shipCombatPreviewStats, planetGarrisonStats, clampCombatChance, stanceCombatPreviewModifiers,
   xmur3, mulberry32, combatScaledDamage, attackSuccessPreview,

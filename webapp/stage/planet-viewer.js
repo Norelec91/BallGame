@@ -1009,7 +1009,6 @@ function bindHeight(u, planetId, res) {
   u.heightMap.value = (e && e.loaded) ? e.tex : _blankHeight;
   u.hasHeight.value = (e && e.loaded) ? 1.0 : 0.0;
 }
-export function prefetchHeightmap(planetId, res) { heightEntry(planetId, res); }
 
 // Copy the per-frame terrain/animation state from the surface uniforms into the water + scatter.
 function syncFrame(v, t) {
@@ -1204,4 +1203,3 @@ export function renderPlanetParamsAt(rect, params, alpha = 1) {
   v.renderer.render(v.scene, v.camera);
 }
 
-export function disposePlanet() { window.destroyPlanetViewer(); }

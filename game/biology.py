@@ -2,7 +2,6 @@ from typing import Optional
 
 from models import Planet
 
-from .constants import MAX_PLANET_LEVEL
 from .planets import calculate_level
 
 
@@ -29,25 +28,21 @@ def find_bio_on_planet(planet, name: str):
     return None
 
 
-def recalculate_stability(planet: Planet):
-    new_stab = min(MAX_PLANET_LEVEL, planet.grass, planet.plants, planet.trees, planet.herbivores, planet.carnivores)
-    old_stab = planet.stability
-    planet.stability = new_stab
-    return old_stab, new_stab
-
-
 def clamp_bio_to_level(planet: Planet, level: int):
     for attr, names_attr, prefix in BIO_ATTRS.values():
         setattr(planet, attr, min(getattr(planet, attr), level))
         names = list(getattr(planet, names_attr))
         sync_names(names, getattr(planet, attr), prefix)
         setattr(planet, names_attr, names)
-    recalculate_stability(planet)
+
+
+def bio_total(planet: Planet) -> int:
+    return planet.grass + planet.plants + planet.trees + planet.herbivores + planet.carnivores
 
 
 def apply_terraform_steps(planet: Planet, attr: str, increase: bool, steps: int, power: int = 1) -> dict:
     old_level = planet.level
-    stability_dropped = False
+    old_bio = bio_total(planet)
     done = 0
 
     for _ in range(steps):
@@ -57,17 +52,13 @@ def apply_terraform_steps(planet: Planet, attr: str, increase: bool, steps: int,
         new_value = value + power if increase else value - power
         setattr(planet, attr, max(0, min(100, new_value)))
         planet.level = calculate_level(planet.atmosphere, planet.temperature)
-        old_stability = planet.stability
         clamp_bio_to_level(planet, planet.level)
-        if planet.stability < old_stability:
-            stability_dropped = True
         done += 1
 
     return {
         "old_level": old_level,
         "new_level": planet.level,
-        "stability_dropped": stability_dropped,
-        "new_stability": planet.stability,
+        "species_lost": old_bio - bio_total(planet),
         "steps_done": done,
     }
 

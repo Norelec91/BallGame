@@ -1,6 +1,5 @@
-"""Module action service: equip/unequip modules, create items, craft and
-upgrade ship modules."""
-import random
+"""Module action service: equip/unequip modules, create terminal items, and upgrade mounted
+ship modules in place."""
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -8,14 +7,9 @@ from typing import Optional
 from fastapi import HTTPException
 
 from game.constants import (
-    MAX_MODULE_BONUS, MAX_MODULE_TOTAL_BALLS, MAX_MODULE_EXCEPTIONAL_BALLS,
-    EXCEPTIONAL_CHANCE, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR,
-    MODULE_CRAFTING_ENABLED,
+    MAX_MODULE_BONUS, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR, MODULE_UPGRADE_BALL,
 )
-from game.economy import (
-    craft_color_bonus, craft_color_cost, craft_red_bonus, craft_red_cost,
-    ship_battery_capacity,
-)
+from game.economy import module_upgrade_cost, ship_battery_capacity
 from game.ticks import apply_ship_energy
 from models import Item, ItemCatalog, Ship
 from api.services.after_commit import publish_after_commit
@@ -65,22 +59,6 @@ class CreateItemResult:
     name: str
     cost: int
     token: str
-
-
-@dataclass
-class UpgradeModuleResult:
-    action: str  # "upgraded" | "created" | "craft_failed"
-    slot: str
-    item_id: int
-    name: str
-    bonus: int
-    cost: int
-    swapped_out: Optional[str] = None
-    bonus_yellow: int = 0
-    bonus_orange: int = 0
-    bonus_blue:   int = 0
-    bonus_green:  int = 0
-    exceptional:  bool = False
 
 
 def _slot_attr_or_400(slot: Optional[str]) -> str:
@@ -207,15 +185,35 @@ def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemRes
     return CreateItemResult(item_id=item.id, name=name, cost=cost, token=terminal.token)
 
 
-def upgrade_module(
-    db, ship: Ship, slot: str, name: Optional[str] = None,
-    red: int = 0, yellow: int = 0, orange: int = 0, blue: int = 0, green: int = 0,
-    debug: bool = False,
-) -> UpgradeModuleResult:
-    """Craft a new module in the given slot using balls. A name is required. Refused outright (debug
-    mode included) while MODULE_CRAFTING_ENABLED is off."""
-    if not MODULE_CRAFTING_ENABLED:
-        raise HTTPException(status_code=403, detail="Module crafting is disabled")
+# Display label of each slot in the generated names of Ship-tab upgraded modules.
+_SLOT_LABELS = {
+    "generator": "Generator",
+    "battery": "Battery",
+    "engine": "Engine",
+    "terraform": "Terraformer",
+    "weapon": "Weapon",
+    "shields": "Shields",
+    "sensors": "Sensors",
+    "cloaking": "Cloaking",
+}
+
+
+@dataclass
+class MountedUpgradeResult:
+    slot: str
+    color: str
+    level: int
+    cost: int
+    item_id: int
+    name: str
+    previous: str
+
+
+def upgrade_mounted_module(db, ship: Ship, slot: str, debug: bool = False) -> MountedUpgradeResult:
+    """Raise the module mounted in `slot` by one level, paying module_upgrade_cost(new level) balls of
+    the slot's own colour (MODULE_UPGRADE_BALL) from the hold. The module transforms in place: the slot
+    is re-pointed to the shared catalog row "<Slot> Mk<level>" (created on first use), so the hold is
+    untouched and the old row stays for any other ship still mounting it."""
     ship = lock_ship(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
@@ -223,154 +221,41 @@ def upgrade_module(
         raise HTTPException(
             status_code=400, detail=f"Unknown slot '{slot}'; expected one of {sorted(_SLOT_MAP)}"
         )
-    if name is None:
-        raise HTTPException(status_code=400, detail="A module name is required; use the Forge to craft a module")
-    result = _create_module(db, ship, slot, name, red=red, yellow=yellow, orange=orange, blue=blue, green=green, debug=debug)
-    _publish_ship(db, ship)
-    return result
-
-
-def _calc_color_bonus(color: str, balls: int) -> int:
-    if balls < 0:
-        raise HTTPException(status_code=400, detail=f"{color} balls cannot be negative")
-    if balls == 0:
-        return 0
-    max_balls = craft_color_cost(color, MAX_MODULE_BONUS)
-    if balls > max_balls:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Too many {color} balls; max bonus is {MAX_MODULE_BONUS} (use at most {max_balls})",
-        )
-    return craft_color_bonus(color, balls)
-
-
-def _create_module(
-    db, ship: Ship, slot: str, name: str,
-    red: int = 0, yellow: int = 0, orange: int = 0, blue: int = 0, green: int = 0,
-    debug: bool = False,
-) -> UpgradeModuleResult:
-    name = name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="Module name is required")
-    if len(name) > ITEM_NAME_MAX_LENGTH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Module name must be {ITEM_NAME_MAX_LENGTH} characters or fewer",
-        )
-    if red < craft_red_cost(1):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Minimum {craft_red_cost(1)} red balls required to craft a module",
-        )
-
-    max_red = craft_red_cost(MAX_MODULE_BONUS)
-    if red > max_red:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Too many red balls; max bonus is {MAX_MODULE_BONUS} (use at most {max_red})",
-        )
-    bonus = craft_red_bonus(red)
-
-    # Orange and blue ball bonuses are not defined yet: the forge rejects them so no
-    # module can be crafted with those colors until their bonuses are designed.
-    if orange > 0 or blue > 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Orange and blue balls are not available in the forge yet",
-        )
-
-    bonus_yellow = _calc_color_bonus('yellow', yellow)
-    bonus_orange = _calc_color_bonus('orange', orange)
-    bonus_blue   = _calc_color_bonus('blue',   blue)
-    bonus_green  = _calc_color_bonus('green',  green)
-
-    total_balls = red + yellow + orange + blue + green
-    if total_balls > MAX_MODULE_EXCEPTIONAL_BALLS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Total balls exceed absolute cap ({total_balls:,} > {MAX_MODULE_EXCEPTIONAL_BALLS:,})",
-        )
-    attempting_exceptional = total_balls > MAX_MODULE_TOTAL_BALLS
-
-    existing = item_by_name(db, name)
-    if existing is not None:
-        if existing.owner_id is not None and existing.owner_id != ship.owner_id:
-            raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
-        if existing.ship_slot != slot or existing.bonus != bonus:
-            raise HTTPException(status_code=400, detail=f"'{name}' already exists with different stats")
-
-    free_hold = max(0, ship.hold - used_hold(db, ship))
-    if free_hold <= 0:
-        raise HTTPException(status_code=400, detail="No free hold space")
-
-    if not debug:
-        for color, amount in [('red', red), ('yellow', yellow), ('orange', orange), ('blue', blue), ('green', green)]:
-            if amount > 0 and not pay_ship_balls(db, ship, amount, color=color):
-                raise HTTPException(status_code=400, detail=f"Not enough {color} balls in hold (need {amount})")
-
-    is_exceptional = False
-    if attempting_exceptional:
-        success = debug or (random.random() < EXCEPTIONAL_CHANCE)
-        if not success:
-            return UpgradeModuleResult(
-                action="craft_failed",
-                slot=slot,
-                item_id=0,
-                name=name,
-                bonus=bonus,
-                cost=total_balls,
-            )
-        is_exceptional = True
-
-    if existing is None:
-        item = create_item_catalog(
-            db,
-            name=name, type="module", ship_slot=slot,
-            bonus=bonus, bonus_yellow=bonus_yellow, bonus_orange=bonus_orange,
-            bonus_blue=bonus_blue, bonus_green=bonus_green,
-            exceptional=is_exceptional,
-            cost=red, owner_id=ship.owner_id,
-        )
-    else:
-        item = existing
-    if item.owner_id is not None and item.owner_id != ship.owner_id:
-        raise HTTPException(status_code=400, detail=f"Name '{name}' is reserved by another player")
-    if (
-        item.ship_slot != slot
-        or item.bonus != bonus
-        or (item.bonus_yellow or 0) != bonus_yellow
-        or (item.bonus_orange or 0) != bonus_orange
-        or (item.bonus_blue or 0) != bonus_blue
-        or (item.bonus_green or 0) != bonus_green
-    ):
-        raise HTTPException(status_code=400, detail=f"'{name}' already exists with different stats")
-    adjust_ship_item(db, ship, item, 1)
-
     attr = _SLOT_MAP[slot]
-    swapped_out = None
     current_id = getattr(ship, attr)
-    if current_id is not None:
-        current_item = db.get(ItemCatalog, current_id)
-        if current_item:
-            setattr(ship, attr, None)
-            adjust_ship_item(db, ship, current_item, 1)
-            adjust_ship_item(db, ship, item, -1)
-            setattr(ship, attr, int(item.id))
-            swapped_out = current_item.name
+    current = db.get(ItemCatalog, current_id) if current_id is not None else None
+    if current is None:
+        raise HTTPException(status_code=400, detail=f"No module installed in the {slot} slot")
 
-    record_event(db, ship.owner_id, "first_craft")
+    level = int(current.bonus or 0) + 1
+    if level > MAX_MODULE_BONUS:
+        raise HTTPException(status_code=400, detail=f"Module is already at max level {MAX_MODULE_BONUS}")
 
-    return UpgradeModuleResult(
-        action="created",
-        slot=slot,
-        item_id=item.id,
-        name=name,
-        bonus=bonus,
-        cost=red,
-        swapped_out=swapped_out,
-        bonus_yellow=bonus_yellow,
-        bonus_orange=bonus_orange,
-        bonus_blue=bonus_blue,
-        bonus_green=bonus_green,
-        exceptional=is_exceptional,
+    color = MODULE_UPGRADE_BALL[slot]
+    cost = module_upgrade_cost(level)
+    if not debug and not pay_ship_balls(db, ship, cost, color=color):
+        raise HTTPException(status_code=400, detail=f"Not enough {color} balls in hold (need {cost:,})")
+
+    name = f"{_SLOT_LABELS[slot]} Mk{level}"
+    item = item_by_name(db, name)
+    if item is None:
+        item = create_item_catalog(
+            db, name=name, type="module", ship_slot=slot, bonus=level, cost=cost, owner_id=None,
+        )
+    if item.ship_slot != slot or int(item.bonus or 0) != level:
+        raise HTTPException(status_code=409, detail=f"'{name}' already exists with different stats")
+
+    # Settle energy at the old loadout's rates before the stats change (generator output, battery
+    # capacity and per-module draw all depend on it).
+    apply_ship_energy(db, ship, int(time.time()))
+    setattr(ship, attr, int(item.id))
+    if slot == "battery":
+        ship.energy = min(ship.energy or 0, ship_battery_capacity(db, ship))
+    record_event(db, ship.owner_id, "first_module_upgrade")
+    _publish_ship(db, ship)
+    return MountedUpgradeResult(
+        slot=slot, color=color, level=level, cost=cost,
+        item_id=int(item.id), name=name, previous=current.name,
     )
+
+

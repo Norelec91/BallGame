@@ -136,7 +136,7 @@ def main():
         # ── Report (blast radius) ────────────────────────────────────────────
         print(f"nodes={len(ids)}  dense block = 1..{dmax}")
         print(f"outliers past the gap: {outliers}")
-        print(f"renumber map: " + ", ".join(f"{o}->{n}" for o, n in mapping.items()))
+        print("renumber map: " + ", ".join(f"{o}->{n}" for o, n in mapping.items()))
         print("per-outlier references to repoint:")
         for old, new in mapping.items():
             typ, name = meta[old]

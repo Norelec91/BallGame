@@ -23,6 +23,10 @@ const INVENTORY_BALL_EMOJI_COLORS = [
   ['🔵', 'blue'],
   ['🟢', 'green'],
   ['🟣', 'purple'],
+  ['🔘', 'gray'],
+  ['🟤', 'brown'],
+  ['⚪', 'white'],
+  ['⚫', 'black'],
 ];
 const INVENTORY_BALL_LABELS = {
   red: 'Red Ball',
@@ -31,8 +35,12 @@ const INVENTORY_BALL_LABELS = {
   blue: 'Blue Ball',
   green: 'Green Ball',
   purple: 'Purple Ball',
+  gray: 'Gray Ball',
+  brown: 'Brown Ball',
+  white: 'White Ball',
+  black: 'Black Ball',
 };
-const BALL_COLORS = ['red', 'yellow', 'orange', 'blue', 'green', 'purple'];
+const BALL_COLORS = ['gray', 'red', 'yellow', 'orange', 'blue', 'green', 'brown', 'white', 'black', 'purple'];
 function inventoryItemBallColor(name) {
   const raw = String(name || '');
   const found = INVENTORY_BALL_EMOJI_COLORS.find(([emoji]) => raw.includes(emoji));

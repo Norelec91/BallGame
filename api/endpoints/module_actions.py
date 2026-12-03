@@ -1,4 +1,4 @@
-"""Module action endpoints: equip modules, create items, craft/upgrade modules."""
+"""Module action endpoints: equip modules, create terminal items, upgrade mounted modules."""
 from dataclasses import asdict
 from typing import Optional
 
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from api.database import get_db
 from api.endpoints._deps import get_current_player_dep, get_ship_or_404
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, SHORT_CODE_MAX_LENGTH
-from api.services.module_action_service import create_item, equip_module, upgrade_module
+from api.services.module_action_service import create_item, equip_module, upgrade_mounted_module
 
 router = APIRouter(prefix="/ships", tags=["module-actions"])
 
@@ -23,15 +23,8 @@ class CreateItemRequest(BaseModel):
     name: str = Field(..., max_length=ITEM_NAME_MAX_LENGTH)
 
 
-class UpgradeModuleRequest(BaseModel):
-    slot: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)
-    # None upgrades mounted; provided crafts a new module.
-    name: Optional[str] = Field(default=None, max_length=ITEM_NAME_MAX_LENGTH)
-    red:    int = 0
-    yellow: int = 0
-    orange: int = 0
-    blue:   int = 0
-    green:  int = 0
+class UpgradeMountedModuleRequest(BaseModel):
+    slot: str = Field(..., max_length=SHORT_CODE_MAX_LENGTH)  # paid in the slot's own ball colour
 
 
 class EquipResponse(BaseModel):
@@ -49,19 +42,14 @@ class CreateItemResponse(BaseModel):
     token: str
 
 
-class UpgradeModuleResponse(BaseModel):
-    action: str
+class UpgradeMountedModuleResponse(BaseModel):
     slot: str
+    color: str
+    level: int
+    cost: int
     item_id: int
     name: str
-    bonus: int
-    cost: int
-    swapped_out: Optional[str] = None
-    bonus_yellow: int = 0
-    bonus_orange: int = 0
-    bonus_blue:   int = 0
-    bonus_green:  int = 0
-    exceptional:  bool = False
+    previous: str
 
 
 def _require_ship_owner(ship, current_player):
@@ -86,14 +74,10 @@ def do_create_item(ship_id: int, body: CreateItemRequest, db=Depends(get_db), cu
     return asdict(result)
 
 
-@router.post("/{ship_id}/upgrade-module", response_model=UpgradeModuleResponse)
-def do_upgrade_module(ship_id: int, body: UpgradeModuleRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
+@router.post("/{ship_id}/upgrade-mounted-module", response_model=UpgradeMountedModuleResponse)
+def do_upgrade_mounted_module(ship_id: int, body: UpgradeMountedModuleRequest, db=Depends(get_db), current_player=Depends(get_current_player_dep)):
     ship = get_ship_or_404(ship_id, db)
     _require_ship_owner(ship, current_player)
     debug = getattr(current_player, 'debug_mode', False)
-    result = upgrade_module(
-        db, ship, body.slot, body.name,
-        red=body.red, yellow=body.yellow, orange=body.orange, blue=body.blue, green=body.green,
-        debug=debug,
-    )
+    result = upgrade_mounted_module(db, ship, body.slot, debug=debug)
     return asdict(result)
