@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import HTTPException
 
 from game.constants import (
-    MAX_MODULE_BONUS, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR, MODULE_UPGRADE_BALL,
+    MAX_MODULE_BONUS, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR, FORGE_ENABLED, MODULE_UPGRADE_BALL,
 )
 from game.economy import module_upgrade_cost, ship_battery_capacity
 from game.ticks import apply_ship_energy
@@ -144,7 +144,10 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
 
 def create_item(db, ship: Ship, name: str, debug: bool = False) -> CreateItemResult:
     """Create a usable 'terminal' item into the ship hold, paying purple balls. The item is bound to a
-    player-built external service via a connection token (returned for the creator to share)."""
+    player-built external service via a connection token (returned for the creator to share). Refused
+    outright (debug mode included) while FORGE_ENABLED is off."""
+    if not FORGE_ENABLED:
+        raise HTTPException(status_code=403, detail="The Forge is disabled")
     ship = lock_ship(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")

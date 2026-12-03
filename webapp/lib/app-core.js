@@ -87,6 +87,7 @@ const GAME = {
   CLAIM_RED_BALL_COST: 3_600,
   MODULE_UPGRADE_BASE_COST: 3_600,
   MODULE_UPGRADE_FACTOR: 1.5,
+  FORGE_ENABLED: 0,   // boolean on the server (0 == False); numeric so the startup check parses it
   CREATE_USABLE_ITEM_COST: 1_000,
   MAX_MODULE_BONUS: 6,
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
@@ -305,6 +306,7 @@ function sortPlanets(planets) {
 const TAB_ROUTES = new Set(['ship', 'planet', 'map', 'forge', 'myplanets', 'login']);
 
 function _doNavigate(route, params) {
+  if (route === 'forge' && !GAME.FORGE_ENABLED) route = 'ship';   // Forge switched off (FORGE_ENABLED)
   if (RT.screenAbort) RT.screenAbort.abort();
   RT.screenAbort = new AbortController();
   if (RT.etaInterval) { clearInterval(RT.etaInterval); RT.etaInterval = null; }

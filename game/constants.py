@@ -113,6 +113,10 @@ MODULE_UPGRADE_BALL = {
     "sensors":   "white",
     "cloaking":  "black",
 }
+# The Forge screen (terminal items). Off: POST /ships/{id}/create-item refuses every request and the
+# webapp hides the Forge tab; terminals already created keep working. Served to the client; flip to
+# True (and the client fallback in webapp/lib/app-core.js to 1) to re-enable.
+FORGE_ENABLED = False
 # Crafting a usable "terminal" item (an external-service connection) in the Forge: paid in purple balls.
 CREATE_USABLE_ITEM_COST       = 1_000   # purple balls to create one usable terminal item
 CREATE_USABLE_ITEM_BALL_COLOR = "purple"

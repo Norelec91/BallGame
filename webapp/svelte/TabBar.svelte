@@ -1,6 +1,6 @@
 <script>
   // Bottom tab bar (replaces the vanilla #tab-bar + its app-boot click listener). Hidden on login.
-  import { navigate } from '../lib/app-core.js';
+  import { navigate, GAME } from '../lib/app-core.js';
   import { route, navParams } from './stores/route.js';
 
   const TABS = [
@@ -9,7 +9,7 @@
     { route: 'map', label: 'Space Map', icon: 'rts-map' },
     { route: 'myplanets', label: 'My Planets', icon: 'rts-planets' },
     { route: 'forge', label: 'Forge', icon: 'rts-tool' },
-  ];
+  ].filter((t) => t.route !== 'forge' || GAME.FORGE_ENABLED);   // Forge switch (game/constants.FORGE_ENABLED)
 
   // No tab is "current" while inspecting another player's ship (route is 'ship' but it's a foreign,
   // read-only view), so the Ship tab doesn't light up for a ship that isn't yours.
