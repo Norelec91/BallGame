@@ -36,7 +36,6 @@ const _initial = {
   // the transparent #world-input layer intercepting taps on the login screen.
   route: null,
   notifOpen: false,
-  doronzoStatus: null,
   notifications: [],
   unreadCount: 0,
   soundEnabled: _lsGet('sound_enabled') !== '0',
@@ -68,7 +67,7 @@ for (const k of Object.keys(_initial)) _stores.set(k, writable(_initial[k]));
 // hot-reads them every frame, so wrapping their elements would tax the render loop; update those by
 // wholesale reassignment or touch(). High-frequency silent writes (the energy interpolation) deliberately
 // bypass notification via mutateSilently().
-const DEEP_REACTIVE_KEYS = new Set(['ship', 'player', 'currentPlanet', 'doronzoStatus']);
+const DEEP_REACTIVE_KEYS = new Set(['ship', 'player', 'currentPlanet']);
 const _proxyCache = new WeakMap();   // raw object -> its write-through Proxy (stable identity, no per-get alloc)
 function _reactiveWrap(key, obj) {
   if (obj === null || typeof obj !== 'object') return obj;

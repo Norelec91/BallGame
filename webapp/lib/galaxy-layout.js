@@ -4,7 +4,7 @@
  *
  * The galaxy is a pure graph with no coordinates. Map geometry is derived only from each
  * node's id: the id maps to a point on a spiral-arm disk (id assigned to one of GALAXY_ARMS
- * arms winding outward), an evenly-filled round galaxy with the lowest ids (Doronzo) at the
+ * arms winding outward), an evenly-filled round galaxy with the lowest (oldest) ids at the
  * center. It MUST match game/galaxy_layout.node_positions (game/galaxy_layout.py +
  * game/constants.py): the server wires each node to its nearest neighbors in space and weights
  * the edges by drawn distance on THIS layout, so any divergence breaks the travel graph.

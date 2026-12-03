@@ -1,6 +1,6 @@
 <script>
   // Public player profile screen — ported from the player-profile route in app-leaderboard.js. Shows a
-  // player's worlds; for an NPC (negative id: Doronzo, TheConquister, Kio) it shows the current
+  // player's worlds; for an NPC (negative id, e.g. Kio) it shows the current
   // player's standing instead, on a red->green meter that updates live from the npc_relationships SSE.
   import { onMount, onDestroy } from 'svelte';
   import { S, api, sortPlanets, fmtNumber, onSSEEvent, showTopAlert, errorMessage } from '../lib/app-core.js';
@@ -12,7 +12,7 @@
   export let player_id = undefined;
   export let username = undefined;
 
-  const player = sStore('player');   // live, so own ascension/doronzo count update while viewing your profile
+  const player = sStore('player');   // live, so own ascension updates while viewing your profile
   const isNpc = Number(player_id) < 0;
   const isMe = S.player && player_id === S.player.id;
 
@@ -84,7 +84,6 @@
   $: displayName = username || playerData?.username || 'Player';
   $: capital = planets.find((p) => p.is_capital);
   $: ascension = playerData?.ascension ?? (isMe ? $player?.ascension : null);
-  $: doronzoCount = playerData?.doronzo_planets_conquered ?? (isMe ? $player?.doronzo_planets_conquered : null);
   $: sortedPlanets = sortPlanets(planets);
 
   onMount(async () => {
@@ -129,7 +128,6 @@
     <Row label="Planets">{fmtNumber(planets.length)}</Row>
     {#if capital}<Row label="Capital">{capital.name}</Row>{/if}
     {#if ascension !== null && ascension !== undefined}<Row label="Ascension"><Icon name="asc" /> {fmtNumber(ascension)}</Row>{/if}
-    {#if doronzoCount !== null && doronzoCount !== undefined}<Row label="Doronzo planets">{fmtNumber(doronzoCount)}</Row>{/if}
     {#if !isNpc && playerData?.faction_name}<Row label="Faction">{playerData.faction_name} [{playerData.faction_tag}]</Row>{/if}
     {#if canInvite}
       <div class="row" style="border-bottom:none">

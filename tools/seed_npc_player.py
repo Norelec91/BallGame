@@ -2,9 +2,8 @@
 
 An NPC player (game/npc_players.py) only defends and raids planets it already owns; the startup path
 (ensure_npc_players) mints the NPC and garrisons whatever it holds, but never hands it new worlds.
-The Doronzo Empire's planets predate this and live in the database already. A *newly added* NPC
-starts with zero planets, so this one-off tool claims a batch of unclaimed neutral worlds for it,
-names them "<PREFIX>-<n>" (the reserved core namespace), and seeds their defenders.
+A *newly added* NPC starts
+with zero planets, so this one-off tool claims a batch of unclaimed neutral worlds for it, names them "<PREFIX>-<n>" (the reserved core namespace), and seeds their defenders.
 
 Safety:
   - Dry run by default: prints what it would do and changes nothing.

@@ -6,8 +6,8 @@ They are ordinary players in every visible respect — they just happen to be co
 shares the same logic; they differ only in cosmetics and a few tuning knobs, captured by the
 NPCPlayer dataclass below — so adding a new NPC is (almost) just another entry in NPC_PLAYERS.
 
-The Doronzo Empire is the first NPC (id -1). Its rendered names (defender ships, catalog modules,
-reserved planet names) are reproduced exactly by the helpers here, so its existing rows are reused.
+Kio (id -3) is the only NPC. The Doronzo Empire (-1) and TheConquister (-2) were retired by
+migration 0055 (their worlds released as neutral); their negative ids stay unused.
 
 Identity convention: NPCs live in the negative id space, so "is this owner an NPC?" is
 `owner_id < 0`; the specific NPC is resolved from the player's username via npc_player_for_username.
@@ -25,7 +25,7 @@ from .constants import (
 )
 
 # The eight ship module slots and the title used in an NPC defender's catalog module name; the
-# rendered name is "<name_prefix> <label>" (e.g. "Doronzo Weapon", "Doronzo Terraformer"). The
+# rendered name is "<name_prefix> <label>" (e.g. "MFNB Weapon", "MFNB Terraformer"). The
 # cloaking slot is intentionally absent — an NPC defender carries no cloak (always detectable).
 _MODULE_SLOT_LABELS = {
     "weapon":    "Weapon",
@@ -55,7 +55,7 @@ class NPCPlayer:
     offensive_interval_seconds: int        # how often the offensive runs
     # Defender ship name template, formatted with {prefix} (name_prefix), {suffix} (defender_suffix)
     # and {node} (node id). The default reproduces the historical "<prefix> <suffix> #<node>" format;
-    # override it for an NPC that names its ships differently (e.g. TheConquister -> "TheConquister42").
+    # override it for an NPC that names its ships differently (e.g. "{prefix}{node}" -> "Raider42").
     defender_name_template: str = "{prefix} {suffix} #{node}"
     # Per-slot module bonus overrides for the weak (non-combat) slots; slots absent here are forged
     # at defender_combat_bonus.
@@ -71,51 +71,11 @@ class NPCPlayer:
     can_claim: bool = True
     # Per-player relationship (game/relationships.py): a new player starts at base_relationship with
     # this NPC, and the NPC raids them only while their effective standing is <= 0.
-    # ascension_relationship_factor scales the player's ascension into the standing — Kio +1 (a
-    # bonus), TheConquister -1 (a malus), Doronzo 0 (ignores ascension).
+    # ascension_relationship_factor scales the player's ascension into the standing — +1 a bonus
+    # (Kio), -1 a malus, 0 ignores ascension.
     base_relationship: int = 0
     ascension_relationship_factor: int = 0
 
-
-DORONZO = NPCPlayer(
-    key="doronzo",
-    username="Doronzo Empire",
-    npc_id=-1,
-    announce_name="Impero Doronzo",
-    planet_prefix="DORONZO",
-    name_prefix="Doronzo",
-    defender_suffix="Sentinel",
-    defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
-    defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
-    respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    defender_module_bonuses={"sensors": 7},
-    can_attack_npcs=True,
-    can_attack_players=True,
-    can_claim=True,
-    base_relationship=-50,  # players start hostile to Doronzo; it ignores ascension (factor 0)
-)
-
-THECONQUISTER = NPCPlayer(
-    key="theconquister",
-    username="TheConquister",
-    npc_id=-2,
-    announce_name="IL CONQUISTATORE",
-    planet_prefix="TheConquister",
-    name_prefix="TheConquister",
-    defender_suffix="",
-    defender_name_template="{prefix}{node}",  # defender ships are "TheConquister<node_id>"
-    defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
-    defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
-    respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
-    defender_module_bonuses={"sensors": 7},
-    can_attack_npcs=False,
-    can_attack_players=True,
-    can_claim=False,
-    base_relationship=-50,             # players start hostile to TheConquister (mirror of Kio's +50)
-    ascension_relationship_factor=-1,  # ascension is a malus: it deepens the hostility toward -100
-)
 
 # Kio is peaceful toward players by default: it starts at a positive standing (+50) and counts each
 # player's ascension as a relationship bonus, so it raids a player only once provoked into hostility
@@ -142,7 +102,7 @@ KIO = NPCPlayer(
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via
 # tools/seed_npc_player.py); the defender/respawn/offensive machinery picks it up automatically.
-NPC_PLAYERS: tuple[NPCPlayer, ...] = (DORONZO, THECONQUISTER, KIO)
+NPC_PLAYERS: tuple[NPCPlayer, ...] = (KIO,)
 
 _BY_USERNAME = {n.username: n for n in NPC_PLAYERS}
 
@@ -186,7 +146,7 @@ def planet_name(npc_player: NPCPlayer, node_id: int) -> str:
 
 def defender_module_names(npc_player: NPCPlayer) -> dict:
     """Slot -> shared catalog module name for this NPC's defenders (e.g.
-    {"weapon": "Doronzo Weapon", ...})."""
+    {"weapon": "MFNB Weapon", ...})."""
     return {slot: f"{npc_player.name_prefix} {label}" for slot, label in _MODULE_SLOT_LABELS.items()}
 
 

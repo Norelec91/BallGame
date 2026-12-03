@@ -3,16 +3,16 @@
 # Each node links to its nearest neighbors in space on the spiral-arm layout, so the graph grows
 # outward from the lowest ids. It is unbounded: new neutral planets are minted on demand.
 
-# The Doronzo Empire is a hostile NPC. Its planets are identified by their owner (the NPC), not by
-# any grouping. They are not seeded or replenished: a planet lost to a player is never replaced, so
-# the empire can only shrink over time.
+# NPC planets (game/npc_players.py) are identified by their owner (the NPC), not by any grouping.
+# They are not seeded or replenished: a planet lost to a player is never replaced, so an NPC grows
+# only by its own raids and claims.
 #
 # Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
 # human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
 PLANETS_PER_PLAYER = 10
 # A destroyed NPC defender is re-seeded by the background tick this long after it dies. The
-# planet remembers the death time (planets.doronzo_defender_died_at), so the cooldown survives
-# restarts instead of the defender popping back on the next startup.
+# planet remembers the death time (planets.npc_defender_died_at), so the cooldown survives
+# restarts instead of the defender popping back on startup.
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
 # Default NPC offensive cadence: every interval the NPC sends up to one idle defender per real player
 # toward the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed
@@ -52,7 +52,7 @@ PLAYER_COLORS = [
 # and its angle is the arm's base angle plus GALAXY_SWIRL*ln(id), a log spiral with a constant pitch
 # — long, sweeping arms that look the same at ANY galaxy size (turns grow only as ln N, so it never
 # degenerates into concentric rings the way the old angle∝sqrt(id) Archimedean spiral did at scale).
-# The lowest ids land in the center, so the Doronzo block is the galactic core. A constant cartesian
+# The lowest ids land in the center, so the oldest worlds form the galactic core. A constant cartesian
 # jitter gives the arms thickness. Edges connect each node to its nearest neighbors IN SPACE (not by
 # id) and weigh by the drawn distance, so the map a player sees matches the travel graph. These values
 # (and the ln-spiral formula) are MIRRORED in webapp/lib/galaxy-layout.js (computeGraphLayout) and

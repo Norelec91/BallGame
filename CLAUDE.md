@@ -164,8 +164,8 @@ in `app-state.js`) AND a Svelte writable per key. In components, read live state
 reactive dependency, so the view goes stale. Derive view state with `$:` from `$stores`; never hand-set a
 `let` from `S` in `load()` + handlers. Reading `S.x` at imperative call time (inside an event handler) is
 fine. When you mutate state *through* `S`: a top-level assign (`S.ship = obj`) notifies; a **nested**
-write (`S.ship.x = v`) only notifies for the deep-reactive object keys (`ship`/`player`/`currentPlanet`/
-`doronzoStatus`) — for arrays (`planets`, …) call `touch('planets')` after, or use `mutateSilently` to
+write (`S.ship.x = v`) only notifies for the deep-reactive object keys (`ship`/`player`/`currentPlanet`)
+— for arrays (`planets`, …) call `touch('planets')` after, or use `mutateSilently` to
 update silently on purpose. Server-side, change a planet's owner only via `publish_planet_ownership`
 (`api/services/planet_events.py`) so the owner-change deltas are never forgotten.
 

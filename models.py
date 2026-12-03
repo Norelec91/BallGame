@@ -40,7 +40,6 @@ class Player(Base):
     faction_id        = Column(BigInteger, ForeignKey("factions.id", name="fk_players_faction", ondelete="SET NULL"), nullable=True, index=True)
     debug_mode        = Column(Boolean,    default=False, nullable=False, server_default="false")
     ascension         = Column(Integer,    default=0,     nullable=False, server_default="0")
-    doronzo_planets_conquered = Column(Integer, default=0, nullable=False, server_default="0")
     combat_unlocked   = Column(Boolean,    default=False, nullable=False, server_default="false")
     # Chosen player color: a 1-based index into game.constants.PLAYER_COLORS. NULL = use the default
     # id-rotation color. Range is validated in the API (players endpoint) against the palette length.
@@ -124,9 +123,9 @@ class Planet(Base):
     # per-node public chat for ships present here. See api/services/planet_action_service.set_sanctuary.
     is_sanctuary      = Column(Boolean,    default=False, server_default="false", nullable=False)
     last_decay_check  = Column(BigInteger, default=0)
-    # When this planet's Doronzo defender ship was destroyed, so the tick re-seeds a fresh one after
-    # DORONZO_DEFENDER_RESPAWN_SECONDS. NULL = no respawn pending (defender alive, or never seeded).
-    doronzo_defender_died_at = Column(BigInteger, nullable=True)
+    # When this planet's NPC defender ship was destroyed, so the tick re-seeds a fresh one after the
+    # NPC's respawn_seconds. NULL = no respawn pending (defender alive, or never seeded).
+    npc_defender_died_at = Column(BigInteger, nullable=True)
     grass_names       = Column(JsonList,   default=list)
     plant_names       = Column(JsonList,   default=list)
     tree_names        = Column(JsonList,   default=list)
@@ -140,31 +139,18 @@ class Planet(Base):
 
 
 class GameState(Base):
+    """Id-only stub of the former global-state table. Its last_doronzo_* columns were dropped with the
+    Doronzo conquest leaderboard (migration 0056); the table is kept because earlier migrations (0017,
+    0025) alter it unconditionally and must still run on a fresh database. Nothing reads or writes it."""
     __tablename__ = "game_state"
 
     id = Column(Integer, primary_key=True)
-    last_doronzo_conqueror_id = Column(
-        BigInteger,
-        ForeignKey("players.id", name="fk_game_state_last_doronzo_conqueror", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    last_doronzo_conquered_planet_id = Column(
-        BigInteger,
-        ForeignKey("planets.id", name="fk_game_state_last_doronzo_planet", ondelete="SET NULL"),
-        nullable=True,
-    )
-    last_doronzo_conquest_at = Column(BigInteger, nullable=True)
-
-    last_doronzo_conqueror = relationship("Player", foreign_keys=[last_doronzo_conqueror_id])
-    last_doronzo_conquered_planet = relationship("Planet", foreign_keys=[last_doronzo_conquered_planet_id])
 
 
 class NPCPlayerState(Base):
     """Per-NPC operational state for the hostile NPC players (game/npc_players.py). One row per NPC,
     keyed by its stable `key`. Holds the offensive schedule so the tick can pace each NPC's raids
-    independently and the cadence survives restarts. (The Doronzo conquest leaderboard stays on
-    GameState — it is a Doronzo-only feature, not generalized to NPCs.)"""
+    independently and the cadence survives restarts."""
     __tablename__ = "npc_player_state"
 
     npc_player_key = Column(String(32), primary_key=True)

@@ -6,12 +6,8 @@ of truth: players see exactly the costs the server enforces.
 """
 import os
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from api.database import get_db
-from api.schemas.doronzo import DoronzoStatusResponse
-from api.services.npc_player_service import doronzo_status_payload
 from game import constants
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -64,12 +60,6 @@ def served_constants() -> dict:
 def get_game_constants():
     """Cost/balance constants the client mirrors in its UI labels."""
     return served_constants()
-
-
-@router.get("/doronzo-status", response_model=DoronzoStatusResponse)
-def get_doronzo_status(db: Session = Depends(get_db)):
-    """Global Doronzo campaign state."""
-    return DoronzoStatusResponse(**doronzo_status_payload(db))
 
 
 @router.get("/music-tracks")

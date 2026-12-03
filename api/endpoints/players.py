@@ -55,7 +55,6 @@ def get_leaderboard(limit: int = Query(10000, le=10000), db: Session = Depends(g
             player_id=p.id,
             username=p.username,
             ascension=p.ascension or 0,
-            doronzo_planets_conquered=p.doronzo_planets_conquered or 0,
         )
         for i, p in enumerate(players)
     ]

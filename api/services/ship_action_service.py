@@ -453,7 +453,7 @@ def _destroy_npc_defender(db, target: Ship) -> None:
     removed rather than left as a derelict."""
     planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
     if planet is not None:
-        planet.doronzo_defender_died_at = int(time.time())
+        planet.npc_defender_died_at = int(time.time())
     db.delete(target)
 
 

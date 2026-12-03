@@ -49,7 +49,6 @@ async def lifespan(app: FastAPI):
     from database import create_tables
     from migrations import run_migrations
     from api.scheduler import start_scheduler
-    from api.services.npc_player_service import ensure_global_game_state
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
     from api.services.telegram_conquister_service import start as start_conquister, stop as stop_conquister
@@ -61,7 +60,6 @@ async def lifespan(app: FastAPI):
     # existing tables (e.g. new columns) that it cannot make.
     run_migrations()
     logger.info("Database tables ready")
-    ensure_global_game_state()
     reset_timestamps()
     # Ensure each NPC's Player row exists and its surviving planets have defenders, then top up the
     # unclaimed pool to PLANETS_PER_PLAYER colonizable planets per player. NPC planets are no

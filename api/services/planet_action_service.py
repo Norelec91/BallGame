@@ -43,8 +43,6 @@ from api.services.concurrency import lock_for_action
 from api.services.npc_player_service import (
     enforce_npc_last_planet_capital,
     npc_player_of_owner,
-    is_doronzo_owner,
-    record_doronzo_conquest,
 )
 from api.services.relationship_service import apply_relationship_penalty
 from api.schemas.limits import ITEM_NAME_MAX_LENGTH, PLANET_NAME_MAX_LENGTH
@@ -437,13 +435,9 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
 
     old_owner_id = planet.owner_id
     conquered_npc = npc_player_of_owner(db, old_owner_id)
-    was_doronzo_planet = is_doronzo_owner(db, old_owner_id)
     now = int(time.time())
     planet.owner_id = ship.owner_id
     planet.last_mine_check = now
-    if was_doronzo_planet:
-        # Doronzo-only conquest leaderboard (a special event, not generalized to other NPCs).
-        record_doronzo_conquest(db, ship.owner_id, planet.id, now)
     if conquered_npc is not None:
         # The NPC just lost a world: if it is down to its last, make that one a capital so it
         # can never be wiped out entirely.

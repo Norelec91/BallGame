@@ -3022,51 +3022,27 @@ letter-spacing:.055em !important;
 letter-spacing:.01em;
 }
 
-/* Doronzo campaign stats in the rankings drawer. */
-.leaderboard-doronzo-status{
-margin:0 0 8px;padding:7px 8px;display:grid;grid-template-columns:minmax(0,1fr)auto;align-items:center;gap:8px;background:linear-gradient(180deg,rgba(68,208,191,.055),rgba(0,0,0,.16)),rgba(2,7,10,.30);border:1px solid rgba(68,208,191,.18);box-shadow:inset 1px 1px 0 rgba(255,255,255,.035),inset -1px -1px 0 rgba(0,0,0,.55);
-}
-.leaderboard-doronzo-label,.leaderboard-doronzo-empty{
-min-width:0;color:var(--text-muted);font-size:9px;letter-spacing:.055em;text-transform:uppercase;text-shadow:1px 1px 0 #000;
-}
-.leaderboard-doronzo-empty{
-grid-column:1 / -1;text-align:center;
-}
-.leaderboard-doronzo-last{
-appearance:none;-webkit-appearance:none;min-width:0;max-width:150px;padding:0;border:0;background:transparent;color:var(--text-accent);display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:700;line-height:1.2;text-shadow:1px 1px 0 #000;cursor:pointer;
-}
-.leaderboard-doronzo-last:hover,.leaderboard-doronzo-last:focus-visible{
-color:var(--text-bright);outline:none;
-}
-.leaderboard-doronzo-last .rts-icon{
-width:12px;height:12px;flex:0 0 12px;
-}
+/* Rankings drawer columns: rank, player, ascension. */
 .leaderboard-head,.leaderboard-row{
-grid-template-columns:42px minmax(0,1fr)50px 58px !important;
+grid-template-columns:42px minmax(0,1fr)58px !important;
 }
-.leaderboard-head span:nth-child(n+3),.leaderboard-ascension,.leaderboard-doronzo{
+.leaderboard-head span:nth-child(n+3),.leaderboard-ascension{
 text-align:right !important;justify-self:end !important;
 }
-.leaderboard-ascension,.leaderboard-doronzo{
+.leaderboard-ascension{
 color:rgba(208,234,248,.78);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;
 }
-.leaderboard-ascension .rts-icon,.leaderboard-doronzo .rts-icon,.leaderboard-rank .rts-icon{
+.leaderboard-ascension .rts-icon,.leaderboard-rank .rts-icon{
 width:12px;height:12px;margin-right:3px;vertical-align:-0.16em;
 }
 @media(max-width:390px){
 .leaderboard-head,.leaderboard-row{
-grid-template-columns:34px minmax(0,1fr)44px 50px !important;column-gap:5px !important;
-}
-.leaderboard-doronzo-last{
-max-width:118px;
+grid-template-columns:34px minmax(0,1fr)50px !important;column-gap:5px !important;
 }
 }
 @container app (max-width:390px){
 .leaderboard-head,.leaderboard-row{
-grid-template-columns:34px minmax(0,1fr)44px 50px !important;column-gap:5px !important;
-}
-.leaderboard-doronzo-last{
-max-width:118px;
+grid-template-columns:34px minmax(0,1fr)50px !important;column-gap:5px !important;
 }
 }
 

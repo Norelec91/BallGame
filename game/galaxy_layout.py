@@ -4,8 +4,8 @@ There are no clusters here. A node's position is a pure, deterministic function 
 logarithmic-spiral disk — id is assigned to one of GALAXY_ARMS arms, its radius grows as
 SPACING*sqrt(id) (uniform disk fill) and its angle is the arm base plus GALAXY_SWIRL*ln(id), a log
 spiral with constant pitch — long sweeping arms that look the same at ANY size (turns grow only as
-ln N, so it never degenerates into concentric rings the way angle∝sqrt(id) did). The lowest ids are in the center (the Doronzo
-core) and the galaxy grows outward by id. A jitter proportional to the (constant) disk spacing —
+ln N, so it never degenerates into concentric rings the way angle∝sqrt(id) did). The lowest ids are in the center (the oldest
+worlds) and the galaxy grows outward by id. A jitter proportional to the (constant) disk spacing —
 NOT the radius — gives the arms a constant thickness, so the spiral keeps its shape at any node
 count (radius-scaled jitter grew with r and collapsed the disk into noise past ~15k nodes). Edges
 connect each node to its nearest neighbors IN SPACE (game/galaxy_generation.py and the one-time

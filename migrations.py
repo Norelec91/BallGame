@@ -1094,6 +1094,71 @@ def _m_0054_cleanup_all_disabled_npc_ships(db) -> None:
     ))
 
 
+# The two NPCs retired by 0055 (game/npc_players.py now registers Kio only). Hard-coded here rather
+# than read from the registry, since they are no longer in it.
+_RETIRED_NPC_IDS = "(-1, -2)"                 # Doronzo Empire, TheConquister
+_RETIRED_NPC_KEYS = "('doronzo', 'theconquister')"
+
+
+def _m_0055_retire_doronzo_theconquister(db) -> None:
+    """Retire the Doronzo Empire (-1) and TheConquister (-2) NPCs, leaving Kio as the only NPC.
+
+    - Delete every ship they own, parked or in flight (their equipped/hold items cascade).
+    - Release their planets as unclaimed neutral worlds: no owner, not a capital, no pending defender
+      respawn, and the reserved NPC core name blanked like any freshly seeded neutral planet.
+    - Rename Kio worlds still carrying a retired 'DORONZO-<n>' core name (conquered from Doronzo) to
+      Kio's own node-based 'Kio-<node_id>' (unique by node, so no collision with the name index).
+    - Drop their offensive state and their Player rows (relationships, notifications and DMs cascade).
+
+    The Doronzo conquest leaderboard columns are dropped separately by 0056. Idempotent: a re-run
+    finds no rows to touch."""
+    db.execute(text(f"DELETE FROM ships WHERE owner_id IN {_RETIRED_NPC_IDS}"))
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = '' FROM planets p "
+        f"WHERE p.node_id = sn.id AND p.owner_id IN {_RETIRED_NPC_IDS}"
+    ))
+    db.execute(text(
+        "UPDATE planets SET owner_id = NULL, is_capital = FALSE, doronzo_defender_died_at = NULL "
+        f"WHERE owner_id IN {_RETIRED_NPC_IDS}"
+    ))
+    db.execute(text(
+        "UPDATE space_nodes AS sn SET name = 'Kio-' || sn.id::text FROM planets p "
+        "WHERE p.node_id = sn.id AND p.owner_id = -3 AND sn.name ~* '^DORONZO-[0-9]+$'"
+    ))
+    db.execute(text(f"DELETE FROM npc_player_state WHERE npc_player_key IN {_RETIRED_NPC_KEYS}"))
+    db.execute(text(f"DELETE FROM players WHERE id IN {_RETIRED_NPC_IDS}"))
+
+
+def _m_0056_drop_doronzo_leftovers(db) -> None:
+    """Clean up the schema left behind by the Doronzo Empire NPC (retired by 0055):
+
+    - Rename planets.doronzo_defender_died_at to npc_defender_died_at: it is the respawn marker for
+      every NPC's defenders (Kio's included), not a Doronzo-specific field. On a fresh database
+      create_all() already made npc_defender_died_at and 0011 re-added the old (empty) column, so when
+      both exist the old one is simply dropped.
+    - Drop the Doronzo conquest leaderboard columns (players.doronzo_planets_conquered and
+      game_state.last_doronzo_*): the leaderboard is gone and nothing reads them. The game_state table
+      itself stays as an id-only stub, because earlier migrations (0017, 0025) alter it unconditionally
+      and must still run on a fresh database.
+
+    Idempotent: the rename is guarded and the drops use IF EXISTS."""
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF EXISTS (SELECT 1 FROM information_schema.columns "
+        "  WHERE table_name = 'planets' AND column_name = 'doronzo_defender_died_at') THEN "
+        "  IF EXISTS (SELECT 1 FROM information_schema.columns "
+        "    WHERE table_name = 'planets' AND column_name = 'npc_defender_died_at') THEN "
+        "    ALTER TABLE planets DROP COLUMN doronzo_defender_died_at; "
+        "  ELSE "
+        "    ALTER TABLE planets RENAME COLUMN doronzo_defender_died_at TO npc_defender_died_at; "
+        "  END IF; "
+        "END IF; END $$"
+    ))
+    db.execute(text("ALTER TABLE players DROP COLUMN IF EXISTS doronzo_planets_conquered"))
+    for col in ("last_doronzo_conqueror_id", "last_doronzo_conquered_planet_id", "last_doronzo_conquest_at"):
+        db.execute(text(f"ALTER TABLE game_state DROP COLUMN IF EXISTS {col}"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1361,6 +1426,16 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0054_cleanup_all_disabled_npc_ships",
         "Delete ALL parked disabled (hp<=1) NPC ships anywhere (widens 0053 to NPC-world doubles)",
         _m_0054_cleanup_all_disabled_npc_ships,
+    ),
+    (
+        "0055_retire_doronzo_theconquister",
+        "Retire the Doronzo Empire and TheConquister NPCs: delete their ships, release their planets as neutral, drop their players (Kio stays)",
+        _m_0055_retire_doronzo_theconquister,
+    ),
+    (
+        "0056_drop_doronzo_leftovers",
+        "Rename planets.doronzo_defender_died_at to npc_defender_died_at; drop the Doronzo leaderboard columns (players.doronzo_planets_conquered, game_state.last_doronzo_*)",
+        _m_0056_drop_doronzo_leftovers,
     ),
 ]
 

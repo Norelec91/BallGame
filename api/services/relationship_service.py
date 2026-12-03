@@ -38,8 +38,7 @@ def relationships_payload(db, player: Player) -> list[dict]:
 def apply_relationship_penalty(db, attacker_id: int, npc_player: NPCPlayer, now: int | None = None) -> None:
     """Lower the attacker's standing with this NPC by one hostile act (a ship attack or a conquest
     attempt). Notifies the player and pushes the refreshed standings only when the visible
-    (effective) value actually changes — a no-op for NPC attackers or once already at the floor
-    (e.g. TheConquister)."""
+    (effective) value actually changes — a no-op for NPC attackers or once already at the floor."""
     if attacker_id is None or attacker_id < 0:
         return  # only real players accrue NPC hostility
     attacker = db.get(Player, attacker_id)

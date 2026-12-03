@@ -8,7 +8,6 @@ from game.economy import (
     ball_capacity as _ball_capacity,
     ball_production_rate as _ball_production_rate,
 )
-from game.npc_players import DORONZO
 from .player import PlayerPublicResponse
 
 
@@ -80,13 +79,6 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
 
     @computed_field
     @property
-    def is_doronzo(self) -> bool:
-        """True when this planet is currently owned by the Doronzo Empire NPC. The map uses this
-        to leave the NPC core planets unlabeled."""
-        return self.owner is not None and self.owner.username == DORONZO.username
-
-    @computed_field
-    @property
     def is_free(self) -> bool:
         """A public, unclaimed planet with no tutorial reservation. The map draws these
         only as edge endpoints (graph junctions), not as selectable planet markers."""
@@ -139,12 +131,6 @@ class MapPlanetResponse(OrmBaseModel):
     @property
     def name(self) -> str:
         return self.node.name
-
-    @computed_field
-    @property
-    def is_doronzo(self) -> bool:
-        """True when this planet is currently owned by the Doronzo Empire NPC (left unlabeled)."""
-        return self.owner is not None and self.owner.username == DORONZO.username
 
 
 class MapPlanetListResponse(BaseModel):

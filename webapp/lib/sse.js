@@ -158,11 +158,6 @@ function startSSE() {
   src.addEventListener('galaxy_updated', () => {
     (_sseHandlers['galaxy_updated'] || []).forEach(fn => fn());
   });
-  // Named event: global Doronzo campaign state changed.
-  _on(src, 'doronzo_status', (data) => {
-    S.doronzoStatus = data;
-    (_sseHandlers['doronzo_status'] || []).forEach(fn => fn(data));
-  });
   // Named event: incoming direct message
   _on(src, 'chat', (data) => {
     (_sseHandlers['chat'] || []).forEach(fn => fn(data));

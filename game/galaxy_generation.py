@@ -6,9 +6,8 @@ spiral-arm disk (always including the single nearest, so it joins the connected 
 edge weights scale with the drawn distance (game/galaxy_layout.py), so the map a player sees
 matches the travel graph. New neutral planets are minted on demand; ids grow outward.
 
-The Doronzo Empire is a hostile NPC. Its planets are identified by their owner (the NPC), not by
-any grouping. They are not auto-seeded or replenished: a planet lost to a player is never replaced,
-so the empire can only shrink over time.
+NPC planets (game/npc_players.py) are identified by their owner (the NPC), not by any grouping.
+They are not auto-seeded or replenished: a planet lost to a player is never replaced.
 """
 
 import heapq
@@ -479,7 +478,7 @@ def _seed_npc_defenders(db, npc_player: NPCPlayer, npc: Player, now: int) -> int
     its orbit, subject to the respawn cooldown. A planet whose node already hosts one of the NPC's
     ships is skipped; a planet whose defender was destroyed less than the NPC's respawn window ago
     is left for a later tick. Seeding a defender clears the planet's death marker. Defender names
-    are the reserved defender_name(npc_player, node_id) (e.g. 'Doronzo Sentinel #42'), a namespace
+    are the reserved defender_name(npc_player, node_id) (e.g. 'MFNB #42'), a namespace
     players cannot take, so they never collide. Idempotent. Returns the number of defenders added."""
     modules = _npc_defender_modules(db, npc_player)
     defended_node_ids = {
@@ -493,12 +492,12 @@ def _seed_npc_defenders(db, npc_player: NPCPlayer, npc: Player, now: int) -> int
     for planet in planets:
         if planet.node_id in defended_node_ids:
             continue
-        died = planet.doronzo_defender_died_at
+        died = planet.npc_defender_died_at
         if died is not None and now - died < npc_player.respawn_seconds:
             continue  # still cooling down from its last death
         db.add(_make_maxed_ship(npc_player, npc.id, planet.node_id,
                                 defender_name(npc_player, planet.node_id), modules, now))
-        planet.doronzo_defender_died_at = None
+        planet.npc_defender_died_at = None
         added += 1
     db.flush()
     return added

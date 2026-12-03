@@ -250,7 +250,7 @@ def run_npc_offensive(db, npc_player: NPCPlayer, now: int) -> int:
         # uncovered until the respawn cooldown rather than being re-seeded on the next tick.
         home = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
         if home is not None and home.owner_id == npc.id:
-            home.doronzo_defender_died_at = now
+            home.npc_defender_died_at = now
         start_travel(db, ship, path, now)
         # The raider's name follows it to the world it is now bound for, freeing its old "#home"
         # name so the seeder can re-garrison home without a uq_ships_name clash. target_node is
@@ -297,7 +297,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> NpcArrivalOutcome:
         planet.owner_id = npc.id
         planet.is_capital = False
         init_planet_timestamps(planet, now)
-        planet.doronzo_defender_died_at = None
+        planet.npc_defender_died_at = None
         # A claimed neutral world takes the NPC's reserved core name (<prefix>-<node_id>) — a pure
         # function of the node id, so it is unique and matches the seeded-core convention instead of
         # staying blank. Worlds taken from a player/rival NPC keep their existing name.
@@ -334,7 +334,7 @@ def resolve_npc_arrival(db, ship: Ship, now: int) -> NpcArrivalOutcome:
     planet.owner_id = npc.id
     planet.is_capital = False
     planet.last_mine_check = now
-    planet.doronzo_defender_died_at = None  # this raider now garrisons it; no respawn needed
+    planet.npc_defender_died_at = None  # this raider now garrisons it; no respawn needed
     # An unnamed conquered world (e.g. a blank world taken from a rival NPC) takes this NPC's reserved
     # core name so it never reads as a bare "node #<id>"; a named player world keeps its name as a
     # trophy. Done before the notification/announcement so they carry the new name.
