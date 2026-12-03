@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from game.constants import (
     MAX_MODULE_BONUS, MAX_MODULE_TOTAL_BALLS, MAX_MODULE_EXCEPTIONAL_BALLS,
     EXCEPTIONAL_CHANCE, CREATE_USABLE_ITEM_COST, CREATE_USABLE_ITEM_BALL_COLOR,
+    MODULE_CRAFTING_ENABLED,
 )
 from game.economy import (
     craft_color_bonus, craft_color_cost, craft_red_bonus, craft_red_cost,
@@ -211,7 +212,10 @@ def upgrade_module(
     red: int = 0, yellow: int = 0, orange: int = 0, blue: int = 0, green: int = 0,
     debug: bool = False,
 ) -> UpgradeModuleResult:
-    """Craft a new module in the given slot using balls. A name is required."""
+    """Craft a new module in the given slot using balls. A name is required. Refused outright (debug
+    mode included) while MODULE_CRAFTING_ENABLED is off."""
+    if not MODULE_CRAFTING_ENABLED:
+        raise HTTPException(status_code=403, detail="Module crafting is disabled")
     ship = lock_ship(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")

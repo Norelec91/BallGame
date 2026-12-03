@@ -92,6 +92,10 @@ DEFAULT_NPC_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
 
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step
+# Module crafting in the Forge (POST /ships/{id}/upgrade-module). Off: the endpoint refuses every
+# craft (debug mode included) and the webapp hides the module section of the Forge. Terminal items
+# (CREATE_USABLE_ITEM_*) are unaffected. Served to the client; flip to True to re-enable.
+MODULE_CRAFTING_ENABLED = False
 CRAFT_COST_PER_BONUS   = 4_000
 CRAFT_RED_PER_BONUS    = 3_600   # red balls for a level-1 module; geometric ×CRAFT_RED_FACTOR per level
 CRAFT_RED_FACTOR       = 1.5     # forge costs grow ×1.5 per module/colored-bonus level

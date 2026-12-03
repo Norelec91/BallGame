@@ -83,6 +83,7 @@ const GAME = {
   TERRAFORM_ENERGY_COST: 10,
   BIO_ENERGY_COST: 100,
   CLAIM_RED_BALL_COST: 3_600,
+  MODULE_CRAFTING_ENABLED: 0,   // boolean on the server (0 == False); numeric so the startup check parses it
   CRAFT_RED_PER_BONUS: 3_600,
   CRAFT_RED_FACTOR: 1.5,
   CRAFT_YELLOW_PER_BONUS: 5_400,

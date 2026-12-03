@@ -138,6 +138,10 @@
     return { cls: 'forge-bonus-ok', lines: texts.map((text, i) => ({ text, kind: i === 0 ? 'strong' : 'muted' })) };
   })();
 
+  // Module crafting can be switched off server-side (MODULE_CRAFTING_ENABLED, served via GAME at boot):
+  // the module section is hidden and only the terminal sections below remain.
+  const craftingEnabled = !!GAME.MODULE_CRAFTING_ENABLED;
+
   let crafting = false;
   async function craft(e) {
     if (!name.trim()) { showTopAlert('err', 'Enter a module name'); return; }
@@ -168,6 +172,7 @@
 {:else if noShip}
   <div class="section text-muted">NO SHIP FOUND</div>
 {:else}
+  {#if craftingEnabled}
   <div class="section forge-section">
     <div class="card-title">FORGE</div>
     <div class="forge-card">
@@ -253,6 +258,7 @@
       <button class="btn btn-primary btn-full forge-primary-action" on:click={craft} disabled={crafting}>FORGE MODULE</button>
     </div>
   </div>
+  {/if}
 
   <div class="section forge-section">
     <div class="card-title">CREATE USABLE ITEM</div>
