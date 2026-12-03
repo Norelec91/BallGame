@@ -9,7 +9,7 @@
 #
 # Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
 # human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
-PLANETS_PER_PLAYER = 10
+PLANETS_PER_PLAYER = 1
 # A destroyed NPC defender is re-seeded by the background tick this long after it dies. The
 # planet remembers the death time (planets.npc_defender_died_at), so the cooldown survives
 # restarts instead of the defender popping back on startup.
