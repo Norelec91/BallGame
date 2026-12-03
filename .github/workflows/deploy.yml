@@ -17,19 +17,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run deploy over SSH
+      - name: Set up SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -p "${PORT:-22}" -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # The server never pulls from GitHub (the repo is private and the box holds no GitHub
+      # credentials): the runner pushes the checked-out tree. --delete mirrors it exactly, except
+      # for the server-only state listed in deploy/rsync-exclude.txt (.env, .venv, backups, ...).
+      - name: Upload the code
+        env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER: ${{ secrets.DEPLOY_USER }}
           PORT: ${{ secrets.DEPLOY_PORT }}
         run: |
           set -euo pipefail
-          PORT="${PORT:-22}"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -p "$PORT" -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          # Pipe the just-checked-out deploy script to the server's shell, so the
-          # deploy logic is always the version being deployed (no self-rewrite race).
-          ssh -i ~/.ssh/id_ed25519 -p "$PORT" "$USER@$HOST" 'bash -s' < deploy/deploy.sh
+          rsync -az --delete --exclude-from=deploy/rsync-exclude.txt \
+            -e "ssh -i ~/.ssh/id_ed25519 -p ${PORT:-22}" \
+            ./ "$USER@$HOST:/opt/ballgame/"
+
+      - name: Install and restart
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -p "${PORT:-22}" "$USER@$HOST" \
+            "DEPLOY_REV=$(git rev-parse --short HEAD) bash /opt/ballgame/deploy/deploy.sh"

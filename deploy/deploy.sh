@@ -1,29 +1,17 @@
 #!/usr/bin/env bash
-# Deploy the latest origin/main onto this VPS.
+# Install dependencies and restart the game on this VPS, after CI has rsynced the code into
+# $APP_DIR (see .github/workflows/deploy.yml). Also runnable by hand on the box:
+#   bash /opt/ballgame/deploy/deploy.sh
 #
-# Run by CI over SSH (the workflow pipes this file to `bash -s` on the server),
-# or manually on the box:  bash /opt/ballgame/deploy/deploy.sh
-#
-# Assumes:
-#   - repo cloned at $APP_DIR, owned by the SSH/deploy user
-#   - a virtualenv at $APP_DIR/.venv
-#   - a systemd service named $SERVICE
-#   - the deploy user may restart the service via passwordless sudo, e.g. in sudoers
-#     (use the path from `command -v systemctl`, usually /usr/bin/systemctl):
-#       ballgame ALL=(root) NOPASSWD: /usr/bin/systemctl restart ballgame
-#     (is-active below is read-only and needs no sudo)
+# One-time server setup (user, venv, systemd unit, sudoers): deploy/setup-vps.sh.
+# Schema migrations run on service start (api/main.py), after a pg_dump backup into backups/.
 set -euo pipefail
 
 APP_DIR="/opt/ballgame"
 SERVICE="ballgame"
+REV="${DEPLOY_REV:-unknown}"
 
 cd "$APP_DIR"
-
-echo "==> Fetching latest main"
-git fetch --prune origin main
-# Deploy mirror: match origin/main exactly. This resets tracked files only;
-# untracked files such as .env are left untouched.
-git reset --hard origin/main
 
 echo "==> Installing dependencies"
 .venv/bin/pip install --quiet --upgrade pip
@@ -32,11 +20,19 @@ echo "==> Installing dependencies"
 echo "==> Restarting $SERVICE"
 sudo systemctl restart "$SERVICE"
 
-echo "==> Verifying service is active"
-sleep 2
-if systemctl is-active --quiet "$SERVICE"; then
-  echo "Deploy OK ($(git rev-parse --short HEAD))"
-else
-  echo "ERROR: $SERVICE is not active after restart" >&2
-  exit 1
-fi
+echo "==> Waiting for the API to answer"
+port="$(grep -E '^API_PORT=' .env | cut -d= -f2 || true)"
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${port:-8000}/health" >/dev/null 2>&1; then
+    echo "Deploy OK ($REV)"
+    exit 0
+  fi
+  if ! systemctl is-active --quiet "$SERVICE"; then
+    break
+  fi
+  sleep 2
+done
+
+echo "ERROR: $SERVICE did not come up after restart" >&2
+journalctl -u "$SERVICE" -n 40 --no-pager >&2 || true
+exit 1

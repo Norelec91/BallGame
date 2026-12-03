@@ -1,0 +1,18 @@
+# Server-only state that a deploy must never overwrite or delete (rsync --delete --exclude-from).
+# /opt/ballgame is also the deploy user's home, so its dotfiles (above all .ssh) must survive.
+/.git/
+/.github/
+/.env
+/.venv/
+/.ssh/
+/.cache/
+/.local/
+/.config/
+/.bashrc
+/.profile
+/.bash_logout
+/.bash_history
+/backups/
+/node_modules/
+/conquister.json
+__pycache__/
