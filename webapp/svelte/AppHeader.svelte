@@ -5,8 +5,9 @@
   // account menu (profile / sound / music / logout). Reads state reactively from the shared stores.
   // (Named AppHeader to avoid a case-only filename clash with Topbar.svelte on case-insensitive FS.)
   import {
-    S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, nextMusic, fmtNumber,
+    S, navigate, openNotifDrawer, logout, toggleSound, toggleMusic, nextMusic, fmtNumber, showTopAlert,
   } from '../lib/app-core.js';
+  import { BETA_NOTICE } from '../lib/beta.js';
   import { sStore } from './store.js';
   import { route } from './stores/route.js';
   import { clickOutside } from './actions/clickOutside.js';
@@ -34,6 +35,7 @@
 <div class="topbar-brand" id="topbar-ship-status" aria-label="Ship status"><Topbar /></div>
 
 {#if rankingsShown}
+  <button class="beta-chip" type="button" title="Beta: the game will be wiped soon" on:click={() => showTopAlert('warn', BETA_NOTICE)}>BETA</button>
   <button id="rankings-btn" title="Rankings" aria-label="Rankings" on:click={openRankings}>
     <Icon name="trophy" cls="icon-warn" />
   </button>

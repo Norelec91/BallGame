@@ -6,6 +6,7 @@
   import { ensureEngine } from '../lib/game-engine.js';
   import Alert from './ui/Alert.svelte';
   import BallSwatch from './ui/BallSwatch.svelte';
+  import BetaNotice from './ui/BetaNotice.svelte';
 
   let tab = 'login';
   let alertMsg = '';
@@ -56,6 +57,7 @@
 
 <div id="screen-login">
   <h2><BallSwatch color="red" cls="login-title-ball" /> Ball Game</h2>
+  <BetaNotice />
   <div id="login-alert">{#if alertMsg}<Alert type="err" msg={alertMsg} />{/if}</div>
   <div id="login-tabs" style="display:flex;gap:8px;margin-bottom:20px">
     <button class="btn {tab === 'login' ? 'btn-primary' : 'btn-ghost'}" style="flex:1" on:click={() => (tab = 'login')}>Login</button>
