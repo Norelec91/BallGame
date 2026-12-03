@@ -53,9 +53,7 @@ def main() -> None:
     with get_db() as db:
         npc = npc_player_row(db, npc_player)
         owned = db.query(Planet).filter(Planet.owner_id == npc.id).count() if npc else 0
-        free = db.query(Planet).filter(
-            Planet.owner_id.is_(None), Planet.tutorial_owner_id.is_(None)
-        ).count()
+        free = db.query(Planet).filter(Planet.owner_id.is_(None)).count()
         print(f"NPC {npc_player.key!r} ({npc_player.username}): Player row "
               f"{'exists' if npc else 'will be created'}, currently owns {owned} planet(s).")
         print(f"Would claim {args.count} unclaimed planet(s) (currently {free} free; "

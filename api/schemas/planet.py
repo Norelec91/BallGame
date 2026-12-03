@@ -65,9 +65,6 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     node: SpaceNodeInfo
     owner_id: Optional[int] = None
     owner: Optional[PlayerPublicResponse] = None
-    # Read from the ORM to derive `is_free` below, but not serialized (a planet's tutorial
-    # reservation is internal); the map list already only ever carries the caller's own.
-    tutorial_owner_id: Optional[int] = Field(default=None, exclude=True)
 
     @computed_field
     @property
@@ -77,9 +74,9 @@ class PlanetResponse(PlanetBase, OrmBaseModel):
     @computed_field
     @property
     def is_free(self) -> bool:
-        """A public, unclaimed planet with no tutorial reservation. The map draws these
-        only as edge endpoints (graph junctions), not as selectable planet markers."""
-        return self.owner_id is None and self.tutorial_owner_id is None
+        """An unclaimed planet. The map draws these only as edge endpoints (graph junctions),
+        not as selectable planet markers."""
+        return self.owner_id is None
 
     @computed_field
     @property

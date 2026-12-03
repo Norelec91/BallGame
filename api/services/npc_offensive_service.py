@@ -7,7 +7,7 @@ teleporting, each ship travels to its target like any player ship (start_travel)
 resolved when it arrives (resolve_npc_arrival, from finalize_ship_arrival): an owned world is taken
 by beating its garrison (a loss destroys the raider — NPC ships die, they are not left as 1-HP loot
 wrecks); an unclaimed world is taken uncontested. A win leaves the raider in orbit as the new garrison.
-Capitals, tutorial colonies, and novice-protected players are off limits, and two raiders never
+Capitals, sanctuaries, and novice-protected players are off limits, and two raiders never
 target the same planet (each claims a distinct one).
 
 All NPCs share this logic; they differ only by the NPCPlayer config (game/npc_players.py) — including
@@ -54,7 +54,7 @@ from api.services.telegram_announce_service import announce
 def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
     """Planets the offensive may go for, depending on the NPC's flags: an unclaimed neutral world to
     claim (can_claim), a real player's world (can_attack_players), and/or a rival NPC's world
-    (can_attack_npcs). Tutorial colonies, capitals, the NPC's own worlds, novice-protected players,
+    (can_attack_npcs). Capitals, sanctuaries, the NPC's own worlds, novice-protected players,
     and players this NPC is not hostile to (effective standing > 0) are excluded."""
     attack_npcs = npc_player.can_attack_npcs
     attack_players = npc_player.can_attack_players
@@ -72,7 +72,6 @@ def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
         db.query(Planet)
         .options(joinedload(Planet.owner))
         .filter(
-            Planet.tutorial_owner_id.is_(None),
             Planet.is_capital.is_(False),
             Planet.is_sanctuary.is_(False),   # sanctuaries are safe zones — NPCs never target them
             or_(*clauses),
@@ -99,11 +98,11 @@ def _eligible_targets(db, npc_player: NPCPlayer, npc_id: int) -> list[Planet]:
 
 def _is_valid_target(db, planet: Planet, npc_player: NPCPlayer, npc_id: int) -> bool:
     """Re-validate a target under the lock (ownership/flags may have changed since selection). An
-    unclaimed, non-tutorial world is a valid claim target only when can_claim is True; an owned one is
-    valid only if not the NPC's own, not a capital/sanctuary/tutorial colony, and not under novice
+    unclaimed world is a valid claim target only when can_claim is True; an owned one is
+    valid only if not the NPC's own, not a capital/sanctuary, and not under novice
     protection. A real player's world is valid only when can_attack_players is True and this NPC is hostile
     to them (effective standing <= 0); a rival NPC's world only when can_attack_npcs is True."""
-    if planet.is_capital or planet.is_sanctuary or planet.tutorial_owner_id is not None:
+    if planet.is_capital or planet.is_sanctuary:
         return False
     if planet.owner_id is None:
         return npc_player.can_claim  # unclaimed neutral world: claimed uncontested only when allowed

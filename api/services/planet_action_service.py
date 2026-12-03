@@ -557,8 +557,6 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
         raise HTTPException(status_code=400, detail="Planet is already owned")
     if planet.is_sanctuary:
         raise HTTPException(status_code=400, detail="Cannot claim a sanctuary")
-    if planet.tutorial_owner_id is not None and planet.tutorial_owner_id != ship.owner_id:
-        raise HTTPException(status_code=404, detail="Planet not found")
 
     name = validate_planet_name(db, name, planet.node_id)
 
@@ -569,7 +567,6 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
         )
 
     initialize_claimed_planet(planet, ship.owner_id, name, int(time.time()))
-    planet.tutorial_owner_id = None
     node = planet.node
 
     try:

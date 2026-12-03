@@ -195,10 +195,10 @@ These modules live in **`webapp/lib/`** — the non-UI layer, kept separate from
 Much of the former `app-core.js` god module has been split into **DOM-free leaf modules** (no app
 imports): `app-state` (the reactive `S`/`RT` + `subscribe` shim — the single state swap point),
 `projection`, `format`, `game-time`, `api`, `sse`, `palette`, `audio`, `game-enums`, `ball-utils`,
-`inventory-format`, `stance`, `onboarding-objectives`. `app-core.js` **imports and re-exports** them
+`inventory-format`, `stance`. `app-core.js` **imports and re-exports** them
 so existing consumers import the same names unchanged, and the modules import straight into Svelte.
 Where a leaf needs app/DOM glue (logout, token persistence, SSE reactions, GAME config) it's
-**injected via a hooks setter** (`setApiHooks`/`setSseHooks`/`setAudioHooks`/`setObjectiveHooks`)
+**injected via a hooks setter** (`setApiHooks`/`setSseHooks`/`setAudioHooks`)
 wired by `app-core.js` at init — keeping the module a leaf and the import graph acyclic.
 
 ## Telegram Announcer (Public Feed)
@@ -251,8 +251,7 @@ file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
   removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`; unset = nobody);
   `/mappa` posts a PNG snapshot of the galaxy (60s per-chat cooldown).
 - `/mappa` is rendered by `api/services/telegram_map_service.py`: galaxy state from
-  a short-lived DB session (public visibility rules — hidden tutorial colonies and
-  onboarding capitals excluded), geometry from `game/galaxy_layout.node_positions`,
+  a short-lived DB session, geometry from `game/galaxy_layout.node_positions`,
   drawn with Pillow in the webapp map's overview style (same palette as
   `webapp/lib/app-core.js`/`style.css`) plus a legend, and posted via `sendPhoto`. The
   poller itself stays DB-free; the map service owns the DB access.

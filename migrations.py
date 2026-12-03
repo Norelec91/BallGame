@@ -698,9 +698,16 @@ def _m_0033_space_node_positions(db) -> None:
 def _m_0032_release_tutorial_colonies(db) -> None:
     """Release every reserved onboarding/tutorial colony back to a plain neutral planet now that the
     onboarding system is gone: clear planets.tutorial_owner_id so the colonies become publicly
-    visible like any other unclaimed planet. The column is kept (dead but harmless); this only
-    blanks the reservation. Idempotent: the WHERE filter makes a re-run a no-op."""
-    db.execute(text("UPDATE planets SET tutorial_owner_id = NULL WHERE tutorial_owner_id IS NOT NULL"))
+    visible like any other unclaimed planet. This only blanks the reservation; 0059 later drops the
+    column, so the UPDATE runs only while it still exists (a no-op on a fresh database). Idempotent:
+    the WHERE filter makes a re-run a no-op."""
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF EXISTS (SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = 'planets' AND column_name = 'tutorial_owner_id') THEN "
+        "UPDATE planets SET tutorial_owner_id = NULL WHERE tutorial_owner_id IS NOT NULL; "
+        "END IF; END $$"
+    ))
 
 
 def _m_0035_reposition_galaxy(db) -> None:
@@ -1166,6 +1173,18 @@ def _m_0058_drop_unused_columns(db) -> None:
         db.execute(text(f"ALTER TABLE item_catalog DROP COLUMN IF EXISTS {col}"))
 
 
+def _m_0059_drop_tutorial_owner(db) -> None:
+    """Drop planets.tutorial_owner_id: the tutorial is gone, registration hands out a single capital and
+    no planet is reserved any more (0032 already blanked every reservation). Rebuild the free-planet
+    partial index ix_planets_unassigned on owner_id alone first, since its predicate names the column.
+    IF EXISTS / IF NOT EXISTS, so safe on any database (a fresh one gets the new index from create_all)."""
+    db.execute(text("DROP INDEX IF EXISTS ix_planets_unassigned"))
+    db.execute(text("ALTER TABLE planets DROP COLUMN IF EXISTS tutorial_owner_id"))
+    db.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_planets_unassigned ON planets (node_id) WHERE owner_id IS NULL"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1453,6 +1472,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0058_drop_unused_columns",
         "Drop planets.stability/last_decay_check and item_catalog.bonus_{yellow,orange,blue,green}/exceptional: no longer used",
         _m_0058_drop_unused_columns,
+    ),
+    (
+        "0059_drop_tutorial_owner",
+        "Drop planets.tutorial_owner_id (tutorial removed) and rebuild ix_planets_unassigned on owner_id",
+        _m_0059_drop_tutorial_owner,
     ),
 ]
 

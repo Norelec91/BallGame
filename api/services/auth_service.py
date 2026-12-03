@@ -17,9 +17,8 @@ from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, PLAYER_COLORS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
     ensure_free_planet_buffer,
-    ensure_starter_planet_pair_available,
-    grow_and_pick_starter_pair,
-    pick_starter_planet_pair,
+    generate_planet,
+    pick_unassigned_planet,
 )
 from game.npc_players import is_reserved_planet_name
 from game.planets import calculate_level, init_planet_timestamps
@@ -211,22 +210,19 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
 
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:
     """Assign a capital planet and a starter ship with base modules to a new player."""
-    # The galaxy is unbounded: these always succeed (they mint fresh planets if needed),
-    # so there is no "galaxy full" case — they run only to keep a free starter pair ready.
-    grew = ensure_free_planet_buffer(db)
-    grew = ensure_starter_planet_pair_available(db) or grew
-    if grew:
+    # The galaxy is unbounded: the buffer top-up always succeeds (it mints fresh planets if needed),
+    # so there is no "galaxy full" case.
+    if ensure_free_planet_buffer(db):
         _broadcast_galaxy_updated(db)
     now = int(time.time())
     modules = _load_base_modules(db)
 
-    # Claim a free planet as the capital. pick_* locks only those rows; if a concurrent
-    # registration grabbed every free pair, grow a fresh one (created in this session, no contention).
-    pair = pick_starter_planet_pair(db)
-    if pair is None:
-        pair = grow_and_pick_starter_pair(db)
+    # Claim a free planet as the capital. pick_unassigned_planet locks only unlocked free rows; if a
+    # concurrent registration holds every one, mint a fresh planet (created in this session, no contention).
+    capital = pick_unassigned_planet(db)
+    if capital is None:
+        capital = generate_planet(db)
         _broadcast_galaxy_updated(db)
-    capital, _colony = pair
 
     _prepare_starter_capital(db, player, capital, planet_name, now)
 

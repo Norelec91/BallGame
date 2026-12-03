@@ -1,11 +1,8 @@
 """Remove the simulated players seeded by tools/simulate_players.py (usernames sim0000, sim0001, …).
 
 What it does (in one transaction):
-  1. Reverts every planet owned by — or tutorial-reserved for — a sim back to a plain neutral planet
-     (owner_id=NULL, tutorial_owner_id=NULL, is_capital=False) and blanks its node name. This is done
-     BEFORE deleting the players on purpose: planets.owner_id is ON DELETE SET NULL (fine), but
-     planets.tutorial_owner_id is ON DELETE CASCADE — deleting a sim that still reserves an unclaimed
-     colony would otherwise delete it and leave an orphan node (a hidden, planet-less node) in the galaxy.
+  1. Reverts every planet owned by a sim back to a plain neutral planet (owner_id=NULL,
+     is_capital=False) and blanks its node name.
   2. Deletes the sim players. Their ships, hold/equipped items, notifications, events, DMs, NPC
      relationships and FCM tokens are removed by the existing ON DELETE CASCADE foreign keys.
 
@@ -33,7 +30,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dotenv import load_dotenv
 load_dotenv()
 
-from sqlalchemy import or_
 
 from database import get_db
 from models import Planet, Player, SpaceNode
@@ -58,7 +54,7 @@ def main():
 
         planets = (
             db.query(Planet)
-            .filter(or_(Planet.owner_id.in_(sim_ids), Planet.tutorial_owner_id.in_(sim_ids)))
+            .filter(Planet.owner_id.in_(sim_ids))
             .all()
         )
         planet_ids = [p.id for p in planets]
@@ -73,15 +69,14 @@ def main():
             print("\nDRY RUN — no changes written. Set ALLOW_DESTRUCTIVE_SCHEMA_REPAIR=1 to apply.")
             return
 
-        # 1) Revert sim planets to neutral + blank their node names — BEFORE deleting the players,
-        #    so the tutorial_owner_id CASCADE can't delete an unclaimed colony and orphan its node.
+        # 1) Revert sim planets to neutral + blank their node names.
         if node_ids:
             db.query(SpaceNode).filter(SpaceNode.id.in_(node_ids)).update(
                 {SpaceNode.name: ""}, synchronize_session=False
             )
         if planet_ids:
             db.query(Planet).filter(Planet.id.in_(planet_ids)).update(
-                {Planet.owner_id: None, Planet.tutorial_owner_id: None, Planet.is_capital: False},
+                {Planet.owner_id: None, Planet.is_capital: False},
                 synchronize_session=False,
             )
 

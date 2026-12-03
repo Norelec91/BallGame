@@ -287,7 +287,7 @@
     await tick();
     if (viewerSlot && p) dive(viewerSlot, viewerParams(p));
     if (isOwner) seedBallTimer(p, planetItems);
-    // After an inline deposit/ship transfer, refresh the deposit + ship + mission objective.
+    // After an inline deposit/ship transfer, refresh the deposit + ship.
     S.onTransferComplete = async () => {
       if (!S.currentPlanet) return;
       const items = await refreshDeposit();

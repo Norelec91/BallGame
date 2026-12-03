@@ -18,7 +18,6 @@ import time
 from collections import defaultdict, deque
 
 from sqlalchemy import text
-from sqlalchemy.orm import aliased
 
 from models import ItemCatalog, NodeConnection, Planet, Player, Ship, SpaceNode
 
@@ -39,7 +38,7 @@ from .npc_players import (
     planet_name,
 )
 from .economy import apply_ship_upgrade, battery_capacity
-from .galaxy_layout import _hash01, distance, edge_weight, node_positions
+from .galaxy_layout import _hash01, edge_weight, node_positions
 from .planets import calculate_level, init_planet_timestamps
 from repositories.space_nodes import load_node_positions
 
@@ -352,7 +351,6 @@ def ensure_planets_available(db=None, min_unassigned: int = 5) -> bool:
             return ensure_planets_available(owned_db, min_unassigned)
     count = db.query(Planet).filter(
         Planet.owner_id.is_(None),
-        Planet.tutorial_owner_id.is_(None),
     ).count()
     created = False
     while count < min_unassigned:
@@ -379,31 +377,6 @@ def ensure_free_planet_buffer(db=None) -> bool:
         with get_db() as owned_db:
             return ensure_free_planet_buffer(owned_db)
     return ensure_planets_available(db, free_planet_target(db))
-
-
-def _public_unassigned_count(db) -> int:
-    """Number of public unclaimed planets available to hand out at registration."""
-    return db.query(Planet).filter(
-        Planet.owner_id.is_(None),
-        Planet.tutorial_owner_id.is_(None),
-    ).count()
-
-
-def ensure_starter_planet_pair_available(db=None) -> bool:
-    """Ensure at least two public unclaimed planets exist for registration (capital + tutorial
-    colony). Returns True if it generated at least one planet."""
-    if db is None:
-        from database import get_db
-        with get_db() as owned_db:
-            return ensure_starter_planet_pair_available(owned_db)
-
-    free = _public_unassigned_count(db)
-    created = False
-    while free < 2:
-        generate_planet(db)
-        free += 1
-        created = True
-    return created
 
 
 # Each NPC planet is guarded by a defender ship parked in its orbit; a defender ship in orbit
@@ -579,112 +552,10 @@ def pick_unassigned_planet(db) -> "Planet | None":
     """Return a random unclaimed planet with a row-level lock, or None if none exist."""
     candidates = (
         db.query(Planet)
-        .filter(
-            Planet.owner_id.is_(None),
-            Planet.tutorial_owner_id.is_(None),
-        )
+        .filter(Planet.owner_id.is_(None))
         .with_for_update(skip_locked=True)
         .all()
     )
     return random.choice(candidates) if candidates else None
-
-
-# How many of the lightest free-free edges to consider as starter pairs before falling back to
-# growing a fresh pair. The cheapest is normally lockable; this caps work under heavy contention.
-_STARTER_PAIR_EDGE_CANDIDATES = 16
-
-# When no adjacent free pair exists we grow the colony by minting fresh nodes. The per-id jitter is
-# proportional to the radius, so an id-neighbor is not reliably the spatial nearest at the outer rim
-# (where fresh ids land); we mint this many candidates and use the one closest to the anchor, which
-# keeps the capital->colony hop as short as the layout allows. Unused candidates become ordinary
-# public planets that refill the free pool (so later registrations can reuse an adjacent pair).
-_COLONY_MINT_CANDIDATES = 12
-
-
-def pick_starter_planet_pair(db) -> "tuple[Planet, Planet] | None":
-    """Lock and return two public unclaimed planets for registration.
-
-    Registration consumes a double slot: one planet becomes the capital, the other is reserved
-    as that player's private tutorial colony. The pair must be joined by a real edge so the
-    tutorial's first voyage is a single short hop; if the free pool has no adjacent pair this
-    returns None and the caller mints a guaranteed-adjacent fresh pair (grow_and_pick_starter_pair)
-    rather than handing out two far-apart planets. Only the two returned planets are locked
-    (FOR UPDATE SKIP LOCKED), so concurrent registrations don't serialize on the whole free set.
-    """
-    # Lightest (shortest-hop) edges joining two public unclaimed planets, found entirely DB-side by
-    # joining a free Planet onto each endpoint — instead of pulling EVERY free node id into Python and
-    # passing them as a giant IN(...) list, which grew with the free pool (PLANETS_PER_PLAYER per
-    # player) and dominated registration time. Capped by LIMIT, so the capital + tutorial colony land
-    # a single nearest-neighbor hop apart and the query stays bounded no matter how big the galaxy is.
-    free_a = aliased(Planet)
-    free_b = aliased(Planet)
-    candidate_pairs = [
-        (a, b)
-        for (a, b) in db.query(NodeConnection.node_a_id, NodeConnection.node_b_id)
-        .join(free_a, free_a.node_id == NodeConnection.node_a_id)
-        .join(free_b, free_b.node_id == NodeConnection.node_b_id)
-        .filter(
-            free_a.owner_id.is_(None), free_a.tutorial_owner_id.is_(None),
-            free_b.owner_id.is_(None), free_b.tutorial_owner_id.is_(None),
-        )
-        .order_by(NodeConnection.weight.asc())
-        .limit(_STARTER_PAIR_EDGE_CANDIDATES)
-        .all()
-    ]
-    # No adjacent free pair: let the caller mint a guaranteed-adjacent fresh pair instead of
-    # handing out two far-apart planets (which would put the colony across the galaxy).
-    if not candidate_pairs:
-        return None
-
-    # Lock only the two planets of a candidate pair; if a concurrent registration grabbed one,
-    # try the next-lightest pair rather than serializing on the whole free set.
-    for a_node, b_node in candidate_pairs:
-        locked = (
-            db.query(Planet)
-            .filter(
-                Planet.node_id.in_((a_node, b_node)),
-                Planet.owner_id.is_(None),
-                Planet.tutorial_owner_id.is_(None),
-            )
-            .with_for_update(skip_locked=True)
-            .all()
-        )
-        if len(locked) == 2:
-            random.shuffle(locked)
-            return locked[0], locked[1]
-    return None
-
-
-def _connect_nodes(db, a_id: int, b_id: int, weight: int) -> None:
-    """Add an undirected edge unless the two nodes are already connected."""
-    if a_id == b_id:
-        return
-    lo, hi = (a_id, b_id) if a_id < b_id else (b_id, a_id)
-    if db.get(NodeConnection, (lo, hi)) is None:
-        db.add(NodeConnection(node_a_id=lo, node_b_id=hi, weight=max(1, weight)))
-
-
-def grow_and_pick_starter_pair(db) -> "tuple[Planet, Planet]":
-    """Mint a fresh capital + colony one short hop apart, used when the free pool has no adjacent
-    pair (so the starter colony is never placed across the galaxy regardless of how many neutral
-    planets players have claimed).
-
-    A node's position is a pure function of its id, but the per-id jitter is proportional to the
-    radius, so an id-neighbor is NOT reliably the spatial nearest at the galaxy's outer rim (where
-    fresh ids are minted). We therefore mint a small batch of candidates and use the one spatially
-    closest to the anchor as the mate, keeping the capital->colony hop as short as the layout
-    allows. The unused candidates become ordinary public planets that top up the free pool, and a
-    direct edge to the mate is guaranteed below. Both planets are created in this session, so they
-    are immediately usable without contending for row locks.
-    """
-    anchor = generate_planet(db)
-    minted = [generate_planet(db) for _ in range(_COLONY_MINT_CANDIDATES)]
-    pos = load_node_positions(db, [anchor.node_id, *(p.node_id for p in minted)])
-    mate = min(minted, key=lambda p: distance(pos[anchor.node_id], pos[p.node_id]))
-    _connect_nodes(
-        db, anchor.node_id, mate.node_id,
-        edge_weight(pos[anchor.node_id], pos[mate.node_id], anchor.node_id, mate.node_id),
-    )
-    return anchor, mate
 
 

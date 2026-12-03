@@ -194,7 +194,7 @@ def get_path(ship_id: int, to_node_id: int, db=Depends(get_db), current_player=D
     if not ship.current_node_id:
         return {"path": []}
     # Destination must be targetable (visible), but the route may legitimately pass through
-    # nodes shown on the map yet not interactable (e.g. other players' tutorial colonies), so
+    # nodes shown on the map yet not interactable (today every node is routable), so
     # validate the path against the map's node set, not the narrower visibility set — matching
     # move_ship. Otherwise a path through a hidden colony is dropped and the route line vanishes.
     if to_node_id not in visible_node_ids(db, current_player):

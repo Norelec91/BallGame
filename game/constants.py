@@ -16,7 +16,7 @@ PLANETS_PER_PLAYER = 1
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
 # Default NPC offensive cadence: every interval the NPC sends up to one idle defender per real player
 # toward the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed
-# neutral one (capitals, tutorial colonies, and novice-protected players are off limits; two attackers
+# neutral one (capitals, sanctuaries, and novice-protected players are off limits; two attackers
 # never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so
 # the schedule survives restarts. An NPC may override offensive_interval_seconds for a faster/slower
 # cadence.

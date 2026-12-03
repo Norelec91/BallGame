@@ -93,19 +93,18 @@ class Planet(Base):
     __tablename__ = "planets"
     __table_args__ = (
         # Registration repeatedly looks up the unclaimed neutral planets it can hand out
-        # (owner_id IS NULL AND tutorial_owner_id IS NULL); a partial index keeps that
-        # lookup cheap as the claimed-planet count grows.
+        # (owner_id IS NULL); a partial index keeps that lookup cheap as the claimed-planet
+        # count grows.
         Index(
             "ix_planets_unassigned",
             "node_id",
-            postgresql_where=text("owner_id IS NULL AND tutorial_owner_id IS NULL"),
+            postgresql_where=text("owner_id IS NULL"),
         ),
     )
 
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
     node_id           = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_planet_node", ondelete="CASCADE"), unique=True, nullable=False)
     owner_id          = Column(BigInteger, ForeignKey("players.id", name="fk_planets_owner", ondelete="SET NULL"), nullable=True, index=True)
-    tutorial_owner_id = Column(BigInteger, ForeignKey("players.id", name="fk_planets_tutorial_owner", ondelete="CASCADE"), nullable=True, index=True)
     start_atmosphere  = Column(Integer,    default=0)
     start_temperature = Column(Integer,    default=0)
     atmosphere        = Column(Integer,    default=0)
@@ -132,7 +131,6 @@ class Planet(Base):
     hue               = Column(Integer,    nullable=True)
     ball_color        = Column(String(16), nullable=False, server_default="red")
     owner             = relationship("Player", foreign_keys=[owner_id])
-    tutorial_owner    = relationship("Player", foreign_keys=[tutorial_owner_id])
     node              = relationship("SpaceNode", back_populates="planet")
 
 
