@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from dotenv import load_dotenv
 
 from game.biology import clamp_bio_to_level
-from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, PLAYER_COLORS, STARTER_RED_BALL_BONUS
+from game.constants import BASIC_ENGINE_BONUS, CAPITAL_BALL_COLOR, PLAYER_COLORS, STARTER_BALL_BONUS
 from game.economy import ball_capacity, battery_capacity
 from game.galaxy_generation import (
     ensure_free_planet_buffer,
@@ -204,9 +204,9 @@ def _prepare_starter_capital(db, player: Player, planet: Planet, planet_name: st
     planet.carnivore_names = []
     clamp_bio_to_level(planet, planet.level)
 
-    # Starter red-ball head start (a full 60 minutes of base production) so the
-    # planet already holds CLAIM_RED_BALL_COST and the first claim needs no waiting.
-    store_balls_to_planet(db, planet, STARTER_RED_BALL_BONUS, ball_capacity(planet.level or 0))
+    # Starter head start of the capital's own (gray) balls — a full 60 minutes of base production — so
+    # the planet already holds CLAIM_BALL_COST and the first claim needs no waiting.
+    store_balls_to_planet(db, planet, STARTER_BALL_BONUS, ball_capacity(planet.level or 0))
 
 
 def _provision_starter_assets(db, player: Player, planet_name: str) -> None:

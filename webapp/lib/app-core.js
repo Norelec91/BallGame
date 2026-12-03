@@ -84,7 +84,7 @@ const GAME = {
   TERRAFORM_ENERGY_DISCOUNT_PER_LEVEL: 2,
   TERRAFORM_ENERGY_MIN: 1,
   BIO_ENERGY_COST: 100,
-  CLAIM_RED_BALL_COST: 3_600,
+  CLAIM_BALL_COST: 3_600,
   MODULE_UPGRADE_BASE_COST: 3_600,
   MODULE_UPGRADE_FACTOR: 1.5,
   FORGE_ENABLED: 0,   // boolean on the server (0 == False); numeric so the startup check parses it
@@ -97,6 +97,7 @@ const GAME = {
 };
 // Ball colour each ship module upgrades with — mirrors game/constants.MODULE_UPGRADE_BALL (kept out of
 // the GAME literal: the server's startup drift check parses only its numeric entries).
+GAME.CLAIM_BALL_COLOR = 'gray';  // pays planet claims (game/constants.CLAIM_BALL_COLOR)
 GAME.SHIP_BALL_COLOR = 'gray';   // pays ship level upgrades and repairs (game/constants.SHIP_BALL_COLOR)
 GAME.MODULE_UPGRADE_BALL = {
   weapon: 'red', shields: 'blue', engine: 'orange', generator: 'yellow',

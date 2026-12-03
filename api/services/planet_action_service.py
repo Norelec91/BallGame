@@ -16,7 +16,8 @@ from game.biology import (
 from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
-    CLAIM_RED_BALL_COST,
+    CLAIM_BALL_COLOR,
+    CLAIM_BALL_COST,
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
@@ -561,10 +562,10 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
 
     name = validate_planet_name(db, name, planet.node_id)
 
-    if not debug and not pay_ship_balls(db, ship, CLAIM_RED_BALL_COST, color="red"):
+    if not debug and not pay_ship_balls(db, ship, CLAIM_BALL_COST, color=CLAIM_BALL_COLOR):
         raise HTTPException(
             status_code=400,
-            detail=f"Not enough red balls in hold (need {CLAIM_RED_BALL_COST})",
+            detail=f"Not enough {CLAIM_BALL_COLOR} balls in hold (need {CLAIM_BALL_COST:,})",
         )
 
     initialize_claimed_planet(planet, ship.owner_id, name, int(time.time()))

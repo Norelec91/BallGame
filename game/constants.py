@@ -130,15 +130,18 @@ SHIP_UPGRADE_BASE_COST = 3_600   # gray balls for the first ship upgrade (1 -> 2
 SHIP_UPGRADE_FACTOR = 1.5
 SHIP_REPAIR_COST_PER_HP = 1
 SHIP_REPAIR_AWAY_MULTIPLIER = 2   # repairs away from one of your own colonies cost double
-CLAIM_RED_BALL_COST = 3_600   # red balls to claim a planet = one hour of base production (1/s)
+# Claiming a planet: CLAIM_BALL_COST balls of CLAIM_BALL_COLOR (gray, the common ball that also pays for
+# the ship) = one hour of base production (1/s).
+CLAIM_BALL_COLOR = "gray"
+CLAIM_BALL_COST = 3_600
 # --- Ball production/storage (base rate + planet level) ---
 BALL_PRODUCTION_PER_LEVEL = 1    # balls/second for the base step and each planet level
 BALL_CAPACITY_PER_LEVEL = 100_000
 
-# New players start with a red-ball head start equal to a full 60 minutes of base
-# production (1/s), so they already hold CLAIM_RED_BALL_COST and can make their first
-# claim without waiting.
-STARTER_RED_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_LEVEL  # = 3_600 (= CLAIM_RED_BALL_COST)
+# New players' capital starts with a head start of its own (gray) balls equal to a full 60 minutes of
+# base production (1/s), so they already hold CLAIM_BALL_COST and can make their first claim
+# without waiting.
+STARTER_BALL_BONUS = 60 * 60 * BALL_PRODUCTION_PER_LEVEL  # = 3_600 (= CLAIM_BALL_COST)
 
 # --- Ship energy ---
 SHIP_GENERATOR_ENERGY_PER_BONUS = 10  # energy/second per generator module bonus
@@ -225,7 +228,8 @@ BALL_COLOR_WEIGHTS = [0.24, 0.20, 0.11, 0.10, 0.09, 0.08, 0.06, 0.05, 0.05, 0.02
 # BALL_COLORS order (gray 1 ... purple 10). Counts balls in the player's ship holds and on the planets
 # they own.
 BALL_LEADERBOARD_POINTS = {color: rank for rank, color in enumerate(BALL_COLORS, start=1)}
-CAPITAL_BALL_COLOR = "red"
+# Ball colour a new player's capital produces: gray, so the starter world pays for claims and the ship.
+CAPITAL_BALL_COLOR = "gray"
 
 # --- Random in-travel events (rolled at most once per ship per tick, on a completed hop) ---
 # Player ships only; NPCs never roll. Hazards are skipped for novice-protected players (only the

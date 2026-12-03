@@ -197,8 +197,9 @@
   $: depositCapacity = p?.ball_capacity ?? 0;
   $: depositPct = depositCapacity > 0 ? Math.min(100, Math.round((depositSummary.total / depositCapacity) * 100)) : 0;
   $: depositTone = depositPct > 90 ? 'blocking' : depositPct > 70 ? 'limiting' : 'ready';
-  $: claimCost = GAME.CLAIM_RED_BALL_COST;
-  $: claimHaveRed = ballQty(claimShipItems, 'red');
+  $: claimCost = GAME.CLAIM_BALL_COST;
+  $: claimColor = GAME.CLAIM_BALL_COLOR || 'gray';
+  $: claimHave = ballQty(claimShipItems, claimColor);
   // gate-dependent derivations reference gateTick + p + S.ship so they recompute on the 1s tick.
   // Never null (same reason as diag): the template iterates terraformRows[attr]; transient null would throw.
   // $shipStore is a dependency because the gate functions (terraformBlockReason/bioActionState) read the
@@ -555,10 +556,10 @@
       </div>
       <button class="btn btn-primary btn-full" id="claim-btn" on:click={doClaim}>
         Claim
-        {#if claimHaveRed >= claimCost}
-          <span class="action-cost">({f(claimCost)} <BallSwatch color="red" cls="cost-ball" />)</span>
+        {#if claimHave >= claimCost}
+          <span class="action-cost">({f(claimCost)} <BallSwatch color={claimColor} cls="cost-ball" />)</span>
         {:else}
-          <span class="action-cost cost-load">(LOAD {f(claimCost - claimHaveRed)} <BallSwatch color="red" cls="cost-ball" />)</span>
+          <span class="action-cost cost-load">(LOAD {f(claimCost - claimHave)} <BallSwatch color={claimColor} cls="cost-ball" />)</span>
         {/if}
       </button>
     </div>
