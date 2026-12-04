@@ -58,3 +58,7 @@ conquister.json.tmp
 
 # Legacy NorelecBot titles report (holds players' Telegram ids; local only)
 tools/norelecbot_titles_report.txt
+
+# Server-side deploy state (change log staging, last deployed commit)
+.deploy_news
+.deployed_rev

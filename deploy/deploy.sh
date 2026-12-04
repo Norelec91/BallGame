@@ -25,6 +25,11 @@ port="$(grep -E '^API_PORT=' .env | cut -d= -f2 || true)"
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${port:-8000}/health" >/dev/null 2>&1; then
     echo "Deploy OK ($REV)"
+    # Remember what is live, so the next deploy can announce the commits since this one
+    # (DEPLOY_SHA: full commit id from the workflow; kept out of rsync --delete by rsync-exclude.txt).
+    if [ -n "${DEPLOY_SHA:-}" ]; then
+      printf '%s\n' "$DEPLOY_SHA" > "$APP_DIR/.deployed_rev"
+    fi
     exit 0
   fi
   if ! systemctl is-active --quiet "$SERVICE"; then

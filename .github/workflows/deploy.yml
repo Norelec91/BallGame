@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the Telegram change log lists the commits since the last deploy
 
       - name: Set up SSH
         env:
@@ -29,6 +31,20 @@ jobs:
           # Pinned host keys (not ssh-keyscan, which would trust whatever answers on deploy day).
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+      # The commit live before this deploy (written by deploy.sh on success), for the change log.
+      # Empty on the very first deploy or if the file is missing.
+      - name: Read the live version
+        id: prev
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          rev="$(ssh -i ~/.ssh/id_ed25519 -p "${PORT:-22}" "$USER@$HOST" \
+            'cat /opt/ballgame/.deployed_rev 2>/dev/null || true' | tr -dc '0-9a-f')"
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
 
       # The server never pulls from GitHub (the repo is private and the box holds no GitHub
       # credentials): the runner pushes the checked-out tree. --delete mirrors it exactly, except
@@ -44,6 +60,27 @@ jobs:
             -e "ssh -i ~/.ssh/id_ed25519 -p ${PORT:-22}" \
             ./ "$USER@$HOST:/opt/ballgame/"
 
+      # Stage the change log for the new version: the commits since the previously live one (only
+      # the latest when that is unknown or not in this history; nothing on a redeploy of the same
+      # commit). The API posts it to Telegram and IRC when it starts (api/services/deploy_news_service.py)
+      # and deletes the file. Never fails the deploy.
+      - name: Stage the change log
+        continue-on-error: true
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          PREV: ${{ steps.prev.outputs.rev }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREV" ] && git cat-file -e "$PREV^{commit}" 2>/dev/null; then
+            range="$PREV..HEAD"
+          else
+            range="-1 HEAD"
+          fi
+          { git rev-parse --short HEAD; git log --no-merges --format=%s $range; } \
+            | ssh -i ~/.ssh/id_ed25519 -p "${PORT:-22}" "$USER@$HOST" 'cat > /opt/ballgame/.deploy_news'
+
       - name: Install and restart
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -52,4 +89,4 @@ jobs:
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/id_ed25519 -p "${PORT:-22}" "$USER@$HOST" \
-            "DEPLOY_REV=$(git rev-parse --short HEAD) bash /opt/ballgame/deploy/deploy.sh"
+            "DEPLOY_REV=$(git rev-parse --short HEAD) DEPLOY_SHA=$(git rev-parse HEAD) bash /opt/ballgame/deploy/deploy.sh"

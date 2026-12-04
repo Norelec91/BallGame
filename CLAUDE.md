@@ -228,6 +228,18 @@ a no-op when unconfigured, and it never raises into the caller.
   (the target channel/group, e.g. `@myballgame` or a numeric `-100…` id). Both empty
   in `.env.example`; the feed stays off until both are set. High-frequency tick events
   (ship arrivals, deposit-full) are intentionally not announced.
+- **Deploy change log:** every deploy stages the commit subjects since the previously live version
+  (`/opt/ballgame/.deployed_rev`, written by `deploy/deploy.sh` on success) into `/opt/ballgame/.deploy_news`
+  before the restart; at startup `api/services/deploy_news_service.py` posts it once through the
+  announcer (template `deploy_changelog`, so Telegram and IRC) and deletes the file. Both files are
+  kept out of rsync `--delete`. No Telegram secret lives on GitHub; staging never fails the deploy.
+- **IRC mirror:** `dispatch_announcement` also says every announcement in an IRC channel via
+  `api/services/irc_announce_service.py` (ported from the former bot, announce-only): one daemon
+  thread, TLS, NickServ identify, auto-rejoin and reconnect with back-off, flood-limited, lines split
+  at 400 bytes. Configured by `IRC_ANNOUNCE_ENABLED`, `IRC_SERVER`, `IRC_PORT`, `IRC_NICK`,
+  `IRC_NICKSERV_PASSWORD`, `IRC_CHANNEL`; off unless enabled. The channel is bridged to the Telegram
+  group by TeleIRC, so every IRC line starts with `IRC_NO_FORWARD_PREFIX` (default U+200B, which must
+  equal TeleIRC's own) — otherwise the bridge would echo each announcement back to Telegram.
 - **Language exception:** the announcement strings in `api/announcement_messages.py`
   are written in **Italian** — the project's only intentionally non-English
   user-facing text. Everything else (code, comments, docs, and the per-player

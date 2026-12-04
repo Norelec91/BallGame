@@ -32,3 +32,18 @@ def ship_defeated(winner: str, winner_ship: str, loser: str, loser_ship: str) ->
 
 def novice_protection_ended(username: str) -> str:
     return f"⚠️ {username} ha rinunciato alla protezione novizio ed è entrato in guerra aperta."
+
+
+# Telegram caps a message at 4096 characters; keep the change list well under it (the quote is
+# appended after).
+_DEPLOY_MAX_CHANGES = 25
+
+
+def deploy_changelog(rev: str, changes: list[str]) -> str:
+    """A new version went live: its commit subjects, newest first (deploy/announce_deploy.py)."""
+    shown = changes[:_DEPLOY_MAX_CHANGES]
+    lines = [f"🛠️ Ball Game è stato aggiornato (versione {rev}). Novità:", ""]
+    lines += [f"• {c[:200]}" for c in shown]
+    if len(changes) > len(shown):
+        lines.append(f"…e altre {len(changes) - len(shown)} modifiche.")
+    return "\n".join(lines)

@@ -53,6 +53,7 @@ async def lifespan(app: FastAPI):
     from api.services.tick_service import reset_timestamps
     from api.sse_bus import set_loop
     from api.services.telegram_conquister_service import start as start_conquister, stop as stop_conquister
+    from api.services import deploy_news_service, irc_announce_service
     from game.galaxy_generation import ensure_npc_players, ensure_free_planet_buffer
 
     set_loop(asyncio.get_running_loop())
@@ -79,10 +80,13 @@ async def lifespan(app: FastAPI):
     tick_task = start_scheduler()
     logger.info("Background tick scheduler started")
     start_conquister()
+    irc_announce_service.start()
+    deploy_news_service.announce_pending()   # the change log staged by the deploy, once
     yield
     # Shutdown
     tick_task.cancel()
     stop_conquister()
+    irc_announce_service.stop()
     logger.info("Shutting down API")
 
 

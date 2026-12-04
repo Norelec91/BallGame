@@ -16,3 +16,5 @@
 /node_modules/
 /conquister.json
 __pycache__/
+/.deployed_rev
+/.deploy_news

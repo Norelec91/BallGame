@@ -154,11 +154,17 @@ def _do_send(text: str) -> None:
 
 
 def dispatch_announcement(text: str) -> None:
-    """Fire-and-forget: post a public announcement (with a random quote appended)."""
-    if not is_configured():
+    """Fire-and-forget: post a public announcement (with a random quote appended) to Telegram and
+    mirror the very same text to the IRC channel (api/services/irc_announce_service.py). Each side
+    is a no-op when unconfigured."""
+    from api.services import irc_announce_service
+
+    if not is_configured() and not irc_announce_service.is_configured():
         return
-    t = threading.Thread(target=_do_send, args=(_with_quote(text),), daemon=True)
-    t.start()
+    text = _with_quote(text)
+    if is_configured():
+        threading.Thread(target=_do_send, args=(text,), daemon=True).start()
+    irc_announce_service.say(text)
 
 
 def announce(db, text: str) -> None:
