@@ -3,6 +3,7 @@ import threading
 from collections import OrderedDict
 from typing import Optional, List
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session, selectinload
 
 from models import NodeConnection, Planet, Ship, SpaceNode
@@ -95,13 +96,17 @@ _GRAPH_SCHEMA = "g4"  # bumped: graph now carries the sanctuary flag (`s`) — c
 
 
 def galaxy_version(db: Session, player) -> str:
-    """Cheap signature of the galaxy TOPOLOGY (+ graph schema) the client polls to know whether its cached
-    graph is stale. Changes when nodes/edges are added/removed (registration grows the galaxy) or the graph
-    schema bumps."""
+    """Cheap signature of the galaxy TOPOLOGY (+ graph schema + node names) the client polls to know whether
+    its cached graph is stale. Changes when nodes/edges are added/removed (registration grows the galaxy),
+    when a node is renamed (claim or planet rename: names are baked into the cached graph, so without this
+    the map kept showing the old name) or the graph schema bumps."""
     n = db.query(func.count(SpaceNode.id)).scalar() or 0
     mx = db.query(func.max(SpaceNode.id)).scalar() or 0
     e = db.query(func.count(NodeConnection.node_a_id)).scalar() or 0
-    return f"{_GRAPH_SCHEMA}:{n}-{mx}-{e}"
+    names = db.query(
+        func.md5(func.string_agg(func.concat(SpaceNode.id, ":", SpaceNode.name), aggregate_order_by(",", SpaceNode.id)))
+    ).scalar() or ""
+    return f"{_GRAPH_SCHEMA}:{n}-{mx}-{e}-{names[:12]}"
 
 
 def galaxy_graph(db: Session, player) -> dict:
