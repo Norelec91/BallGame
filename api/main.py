@@ -24,6 +24,7 @@ from api.endpoints import players, planets, ships, items, nodes, galaxy, titles,
 from api.endpoints import auth, notifications, ship_actions, planet_actions, module_actions, events
 from api.endpoints import chat as chat_ep
 from api.endpoints import config as config_ep
+from api.endpoints import quotes as quotes_ep
 from api.endpoints import factions as factions_ep
 from api.endpoints import terminal as terminal_ep
 from api.services.rate_limit import action_rate_limit, auth_rate_limit
@@ -138,6 +139,7 @@ api_router.include_router(factions_ep.router, dependencies=[Depends(action_rate_
 # the external routes have no player context, so the per-player action rate limit can't apply here.
 api_router.include_router(terminal_ep.router)
 api_router.include_router(config_ep.router)
+api_router.include_router(quotes_ep.router)
 app.include_router(api_router)
 
 _webapp_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webapp")

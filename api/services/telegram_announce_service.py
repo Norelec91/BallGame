@@ -112,12 +112,17 @@ def list_quotes() -> list:
         return list(_load_quotes_locked())
 
 
+def random_quote() -> str | None:
+    """One random flavor quote from the pool, or None if none are loaded. Also served
+    publicly by GET /api/quote (api/endpoints/quotes.py)."""
+    quotes = _load_quotes()
+    return random.choice(quotes) if quotes else None
+
+
 def _with_quote(text: str) -> str:
     """Append a random flavor quote, separated by a blank line. No-op if none are loaded."""
-    quotes = _load_quotes()
-    if not quotes:
-        return text
-    return f"{text}\n\n{random.choice(quotes)}"
+    quote = random_quote()
+    return f"{text}\n\n{quote}" if quote else text
 
 
 def is_configured() -> bool:
