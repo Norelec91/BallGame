@@ -132,6 +132,36 @@
     }
     return '';
   }
+  // Where an owned planet is on the NEXT STEP path, for the single progress bar. The path climbs 5
+  // levels; at each level k it first brings the climate into level k's band, then raises every chain
+  // link to k. So the phase is "Species" while a link is below the current level, else "Climate" toward
+  // the next level. `toNext` = the exact NEXT STEPs before the level goes up (missing species + climate
+  // distance to the next band), or the species left once at level 5. The bar's percentage is monotonic
+  // along the path: climate counts up to 100 points (per level band, 20 minus the distance to it, at
+  // least 0) and species up to 25 (one per species), so it reaches 100% only on a complete planet.
+  const _BAND_POINTS = 20;
+  function terraformProgress(p) {
+    const a = Number(p.atmosphere || 0), t = Number(p.temperature || 0);
+    const level = calcLevel(a, t);
+    const speciesLeft = (k) => _BIO_CHAIN.reduce((n, s) => n + Math.max(0, k - bioCount(p, s.attr)), 0);
+    const climateLeft = (k) => climateDistance(a, t, rangeForLevel(k));
+    let climatePts = 0;
+    for (let k = 1; k <= 5; k++) climatePts += Math.max(0, _BAND_POINTS - climateLeft(k));
+    const species = _BIO_CHAIN.reduce((n, s) => n + bioCount(p, s.attr), 0);
+    const pct = Math.floor(((climatePts + species) / (5 * _BAND_POINTS + _BIO_CHAIN.length * _BIO_SPECIES_MAX)) * 100);
+    if (level >= 5 && speciesLeft(5) === 0) {
+      return { level, phase: 5, part: 'Complete', pct: 100, toNext: 0, note: 'Fully terraformed' };
+    }
+    const inSpecies = level >= 1 && speciesLeft(level) > 0;
+    const phase = inSpecies ? level : level + 1;
+    const part = inSpecies ? 'Species' : 'Climate';
+    const toNext = (level >= 1 ? speciesLeft(level) : 0) + (level < 5 ? climateLeft(level + 1) : 0);
+    const note = level >= 5
+      ? `${toNext} species to complete the planet`
+      : `${toNext} step${toNext === 1 ? '' : 's'} to level ${level + 1}`;
+    return { level, phase, part, pct, toNext, note };
+  }
+
   // The single NEXT STEP of an owned planet's terraforming. Species first: among the chain links still
   // below the planet level whose prerequisites hold, add to the least populated one (chain order breaks
   // ties). When none can grow, move the climate value farthest from 50 one step toward it, which raises
@@ -148,8 +178,14 @@
       }
     }
     if (!step && level < 5) {
+      // Move the value farther from the next level's band (ties: the one farther from 50), so every
+      // climate step closes one point of distance to the next level — never a wasted step on a value
+      // that is already inside the band.
       const a = Number(p.atmosphere || 0), t = Number(p.temperature || 0);
-      const attribute = Math.abs(a - 50) >= Math.abs(t - 50) ? 'atmosphere' : 'temperature';
+      const band = rangeForLevel(level + 1);
+      const da = distToRange(a, band), dt = distToRange(t, band);
+      const attribute = da !== dt ? (da > dt ? 'atmosphere' : 'temperature')
+        : (Math.abs(a - 50) >= Math.abs(t - 50) ? 'atmosphere' : 'temperature');
       const value = attribute === 'atmosphere' ? a : t;
       const increase = value < 50;
       const name = attribute === 'atmosphere' ? 'Atmosphere' : 'Temperature';
@@ -228,11 +264,11 @@
     else if (count <= 0) tone = step.type === diag.bioType ? 'blocking' : 'waiting';
     else if (count < target) tone = 'limiting';
     const fill = Math.max(0, Math.min(100, Math.round((Math.min(_BIO_SPECIES_MAX, count) / _BIO_SPECIES_MAX) * 100)));
-    // Highlight the link NEXT STEP will grow (owner view only).
-    const recommended = !!(nextStep && nextStep.kind === 'bio' && nextStep.bioType === step.type);
-    return { step, count: Math.max(0, Math.min(_BIO_SPECIES_MAX, count)), tone, recommended, fill };
+    return { step, count: Math.max(0, Math.min(_BIO_SPECIES_MAX, count)), tone, recommended: step.type === diag.bioType, fill };
   }) : [];
   $: nextStep = isOwner && p ? ($shipStore, gateTick, nextTerraformStep(p)) : null;
+  $: progress = isOwner && p ? terraformProgress(p) : null;
+  $: speciesTotal = p ? _BIO_CHAIN.reduce((n, s) => n + bioCount(p, s.attr), 0) : 0;
   let nextBusy = false;
   async function doNextStep() {
     if (!nextStep || nextStep.disabled || nextBusy) return;
@@ -605,6 +641,27 @@
       <div class="card-title secondary-title">BIOLOGY</div>
       <div id="biosphere-panel" class="planet-biosphere-block">
         <div id="biosphere-health" class="biosphere-health">
+          {#if progress}
+            <!-- owner: one bar along the whole NEXT STEP path (5 phases, one per level) -->
+            <div class="terraform-progress">
+              <div class="terraform-progress-head">
+                <span>Level {progress.level}/5</span>
+                <strong>{progress.part === 'Complete' ? 'Complete' : `Phase ${progress.phase}/5 · ${progress.part}`}</strong>
+                <span>{progress.pct}%</span>
+              </div>
+              <div class="terraform-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress.pct}>
+                <span class="terraform-progress-fill" style="width:{progress.pct}%"></span>
+                {#each [1, 2, 3, 4] as cut}<span class="terraform-progress-cut" style="left:{cut * 20}%"></span>{/each}
+              </div>
+              <div class="terraform-progress-note">{progress.note}</div>
+              <div class="terraform-progress-stats">
+                <span>Atmosphere {Number(p.atmosphere || 0)}</span>
+                <span>Temperature {Number(p.temperature || 0)}</span>
+                <span>Species {speciesTotal}/{_BIO_CHAIN.length * _BIO_SPECIES_MAX}</span>
+              </div>
+            </div>
+          {:else}
+          <!-- others' planets: per-value cards, with the manual climate +/- (sabotage) -->
           <div class="bio-health-steps biosphere-card-grid">
             <!-- climate: atmosphere + temperature -->
             {#each ['atmosphere', 'temperature'] as attr}
@@ -614,8 +671,6 @@
                 <div class="bio-climate-control">
                   <div class="bio-climate-control-head"><strong id={attr === 'atmosphere' ? 'planet-atmo-val' : 'planet-temp-val'}>{value}/100</strong></div>
                   <div class="bio-health-meter climate-value-meter"><span style="width:{value}%;background:{climateColor(value)}"></span></div>
-                  <!-- manual +/- only on others' planets (sabotage); the owner uses NEXT STEP below -->
-                  {#if !isOwner}
                   <div class="terraform-preview-row" data-terraform-row={attr}>
                     {#each terraformRows[attr] as tp}
                       <button class="btn btn-ghost btn-sm terraform-btn terraform-preview-btn terraform-preview-{tp.tone}"
@@ -626,7 +681,6 @@
                       </button>
                     {/each}
                   </div>
-                  {/if}
                 </div>
               </div>
             {/each}
@@ -641,6 +695,7 @@
               </div>
             {/each}
           </div>
+          {/if}
           {#if nextStep}
             <div class="terraform-next">
               <button type="button" class="btn btn-primary btn-full terraform-next-btn"
