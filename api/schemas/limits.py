@@ -2,9 +2,10 @@
 the underlying database column sizes."""
 
 USERNAME_MAX_LENGTH = 32
-# Characters a new username may not contain (checked at registration). "@" keeps email
-# addresses out of the public player names.
-USERNAME_FORBIDDEN_CHARS = "@"
+# Usernames use a plain ASCII alphabet: letters, digits, "_", "-" and ".". This keeps email
+# addresses ("@"), spaces, emoji, invisible/control characters and look-alike letters from other
+# scripts out of the public player names. Uniqueness is case-insensitive (uq_players_username_lower).
+USERNAME_ALLOWED_PATTERN = r"[A-Za-z0-9_.-]+"
 PASSWORD_MAX_LENGTH = 1024
 
 PLANET_NAME_MAX_LENGTH = 32

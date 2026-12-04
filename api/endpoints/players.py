@@ -13,7 +13,8 @@ from api.schemas.titles import AssignTitleRequest, PlayerTitleResponse
 from api.services import title_service
 from api.services.player_service import (
     get_player_by_id,
-    get_player_by_username,
+    get_player_by_username_ci,
+    normalize_username,
     get_all_players,
     create_player,
     update_player,
@@ -95,8 +96,10 @@ def read_player(player_id: int, db: Session = Depends(get_db), _current_player=D
 
 @router.post("/", response_model=PlayerResponse, status_code=201)
 def create_new_player(player: PlayerCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
-    ensure_unique(get_player_by_username(db, player.username), "Username already taken")
-    return create_player(db, player.model_dump())
+    data = player.model_dump()
+    data["username"] = normalize_username(data["username"])
+    ensure_unique(get_player_by_username_ci(db, data["username"]), "Username already taken")
+    return create_player(db, data)
 
 
 @router.put("/{player_id}", response_model=PlayerResponse)
@@ -112,13 +115,9 @@ def update_existing_player(
     if "is_admin" in update_data and not (current_player.is_admin or current_player.is_owner):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can change player privileges")
     if "username" in update_data:
-        username = (update_data["username"] or "").strip()
-        if not username:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
-        if len(username) > USERNAME_MAX_LENGTH:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Username must be {USERNAME_MAX_LENGTH} characters or fewer")
+        username = normalize_username(update_data["username"])
         update_data["username"] = username
-        existing = get_player_by_username(db, username)
+        existing = get_player_by_username_ci(db, username)
         if existing and existing.id != player_id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     if "telegram_username" in update_data and update_data["telegram_username"] is not None:

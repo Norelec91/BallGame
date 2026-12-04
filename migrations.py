@@ -1185,6 +1185,16 @@ def _m_0059_drop_tutorial_owner(db) -> None:
     ))
 
 
+def _m_0060_players_username_lower_unique(db) -> None:
+    """Make usernames unique regardless of case: a unique index on lower(username), mirroring
+    models.Player's uq_players_username_lower. IF NOT EXISTS, so a no-op on a fresh database whose
+    create_all() already made it. Fails (and rolls back) if two players already differ only by case;
+    rename one of them first."""
+    db.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_players_username_lower ON players (lower(username))"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1477,6 +1487,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0059_drop_tutorial_owner",
         "Drop planets.tutorial_owner_id (tutorial removed) and rebuild ix_planets_unassigned on owner_id",
         _m_0059_drop_tutorial_owner,
+    ),
+    (
+        "0060_players_username_lower_unique",
+        "Unique index on lower(players.username): usernames are unique regardless of case",
+        _m_0060_players_username_lower_unique,
     ),
 ]
 

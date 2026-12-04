@@ -26,6 +26,8 @@ class Player(Base):
     __table_args__ = (
         UniqueConstraint("telegram_user_id", name="uq_players_telegram_user_id"),
         UniqueConstraint("username", name="uq_players_username"),
+        # Usernames are unique regardless of case ("giangiui" is taken once "Giangiui" exists).
+        Index("uq_players_username_lower", text("lower(username)"), unique=True),
     )
 
     id                = Column(BigInteger, primary_key=True, autoincrement=True)

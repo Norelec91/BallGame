@@ -32,10 +32,9 @@ from api.announcement_messages import player_joined
 from api.schemas.limits import (
     PASSWORD_MAX_LENGTH,
     PLANET_NAME_MAX_LENGTH,
-    USERNAME_FORBIDDEN_CHARS,
     USERNAME_MAX_LENGTH,
 )
-from api.services.player_service import get_player_by_username
+from api.services.player_service import get_player_by_username, get_player_by_username_ci, normalize_username
 
 load_dotenv()
 
@@ -62,21 +61,6 @@ EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_HOURS", "720")) * 3600
 REFRESH_THRESHOLD_SECONDS = EXPIRE_SECONDS // 2
 PASSWORD_SCHEME = "pbkdf2_sha256"
 PASSWORD_ITERATIONS = 260_000
-
-
-def _normalize_username(username: Optional[str]) -> str:
-    username = (username or "").strip()
-    if not username:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
-    if len(username) > USERNAME_MAX_LENGTH:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Username must be {USERNAME_MAX_LENGTH} characters or fewer")
-    bad = sorted({c for c in username if c in USERNAME_FORBIDDEN_CHARS})
-    if bad:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Username cannot contain {' '.join(repr(c) for c in bad)}",
-        )
-    return username
 
 
 def _validate_password(password: str) -> str:
@@ -285,7 +269,7 @@ def register_player(
     password: str,
     planet_name: Optional[str] = None,
 ) -> tuple[Player, str]:
-    username = _normalize_username(username)
+    username = normalize_username(username)
     password = _validate_password(password)
     planet_name = (planet_name or "").strip()
     if not planet_name:
@@ -295,7 +279,7 @@ def register_player(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Initial planet name must be {PLANET_NAME_MAX_LENGTH} characters or fewer")
     if is_reserved_planet_name(planet_name):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Name '{planet_name}' is reserved")
-    if get_player_by_username(db, username) is not None:
+    if get_player_by_username_ci(db, username) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     if _planet_name_in_use(db, planet_name):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Planet name already taken")
