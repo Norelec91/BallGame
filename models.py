@@ -145,6 +145,20 @@ class GameState(Base):
     id = Column(Integer, primary_key=True)
 
 
+class ConquisterThrone(Base):
+    """The TheConquister37 throne (single row, id = 1): which node is the special planet and which ship
+    currently holds it, since when, earning which ball colour. holder_* are NULL while the throne is
+    empty. See api/services/conquister_planet_service.py."""
+    __tablename__ = "conquister_throne"
+
+    id               = Column(Integer, primary_key=True)
+    node_id          = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_conquister_node", ondelete="SET NULL"), nullable=True)
+    holder_ship_id   = Column(BigInteger, ForeignKey("ships.id", name="fk_conquister_ship", ondelete="SET NULL"), nullable=True)
+    holder_player_id = Column(BigInteger, ForeignKey("players.id", name="fk_conquister_player", ondelete="SET NULL"), nullable=True)
+    since            = Column(BigInteger, nullable=True)
+    ball_color       = Column(String(16), nullable=True)
+
+
 class NPCPlayerState(Base):
     """Per-NPC operational state for the hostile NPC players (game/npc_players.py). One row per NPC,
     keyed by its stable `key`. Holds the offensive schedule so the tick can pace each NPC's raids

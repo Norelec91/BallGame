@@ -163,3 +163,19 @@ def terraform_attacked_notice(
     if species_lost > 0:
         lines.append(f"{species_lost} species destroyed.\n")
     return "".join(lines)
+
+
+# --- TheConquister37 throne ---
+
+def conquister_entered(ship_name: str, place: str, color: str) -> str:
+    return f'Your ship "{ship_name}" took {place}: it earns 1 {color} ball per second, paid into the hold when it leaves.'
+
+
+def conquister_kicked(ship_name: str, place: str, by: str, credited: int, earned: int, color: str) -> str:
+    lost = f" ({earned - credited:,} lost: hold full)" if credited < earned else ""
+    return f'{by} drove your ship "{ship_name}" out of {place}. You earned {credited:,} {color} balls{lost}.'
+
+
+def conquister_left(ship_name: str, place: str, credited: int, earned: int, color: str) -> str:
+    lost = f" ({earned - credited:,} lost: hold full)" if credited < earned else ""
+    return f'Your ship "{ship_name}" left {place} with {credited:,} {color} balls{lost}.'

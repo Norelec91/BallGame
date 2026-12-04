@@ -40,6 +40,7 @@ from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.planet_events import publish_planet_ownership
 from api.services.concurrency import lock_for_action
+from api.services.conquister_planet_service import require_not_conquister
 from api.services.npc_player_service import (
     enforce_npc_last_planet_capital,
     npc_player_of_owner,
@@ -165,6 +166,7 @@ def terraform(
         steps = 1
 
     _get_ship_at_planet(db, ship, planet)
+    require_not_conquister(db, planet, "terraform")
 
     if ship.terraform_id is None:
         raise HTTPException(status_code=400, detail="Ship has no terraform module")
@@ -481,6 +483,7 @@ def set_sanctuary(db, planet: Planet, on: bool) -> bool:
     planet = lock_for_action(db, planet)
     if planet is None:
         raise HTTPException(status_code=404, detail="Planet not found")
+    require_not_conquister(db, planet, "change the sanctuary of")
     planet.is_sanctuary = bool(on)
     db.flush()
     try:
@@ -602,6 +605,7 @@ def buy_bio(db, ship: Ship, planet: Planet, bio_type: str, name: Optional[str] =
     if ship is None or planet is None:
         raise HTTPException(status_code=404, detail="Ship or planet not found")
     _get_ship_at_planet(db, ship, planet)
+    require_not_conquister(db, planet, "add species to")
     if ship.terraform_id is None:
         raise HTTPException(status_code=400, detail="Ship has no terraform module")
     if not ship_powered(db, ship):

@@ -245,6 +245,26 @@ a no-op when unconfigured, and it never raises into the caller.
   user-facing text. Everything else (code, comments, docs, and the per-player
   notifications in `api/notification_messages.py`) stays in English.
 
+## TheConquister37 (throne planet)
+
+`api/services/conquister_planet_service.py` ports the former Telegram "king of the hill" into the galaxy as a
+special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/constants.py`).
+
+- Created once at startup (`ensure_conquister_planet`, idempotent; its identity is re-pinned on every start):
+  a normal generated node renamed `TheConquister37`, a level-5 **sanctuary** (no combat at the node) owned
+  by the system player `CONQUISTER_PLAYER_ID` (-2, username `TheConquister37`), so it is never claimable,
+  conquerable or handed out at registration. Terraform, species and the sanctuary toggle refuse it
+  (`require_not_conquister`). The single-row `conquister_throne` table holds its node and current holder.
+- Every player gets it as a virtual default waypoint (id -2, chip "THRONE") in `jump_service.list_waypoints`.
+- One ship holds the throne. `on_ship_stopped` runs when a ship comes to rest (end of a voyage in
+  `finalize_ship_arrival`, end of a jump): on the throne node it draws a random ball colour
+  (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid, pushed to the nearest neighbour node,
+  notified) and announces it publicly with the old bot's wording (`conquister_entered` /
+  `conquister_kicked` in `api/announcement_messages.py`). `release_if_left` pays out a holder that sailed
+  or jumped away (called from `move_ship`, jump completion and every tick). Earnings are
+  `CONQUISTER_BALLS_PER_SECOND` per second, credited to the ship hold only on leaving, capped by free
+  hold space (the rest is lost); a destroyed holder forfeits.
+
 ## Telegram Conquister Minigame
 
 `api/services/telegram_conquister_service.py` is a self-contained, Telegram-only

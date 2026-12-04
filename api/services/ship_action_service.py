@@ -385,6 +385,9 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     ship.initial_departure_epoch_seconds = now
 
     record_event(db, ship.owner_id, "first_move")
+    # Sailing off TheConquister37 pays out its throne (no-op unless this ship held it).
+    from api.services.conquister_planet_service import release_if_left
+    release_if_left(db, now)
 
     return MoveResult(
         destination_node_id,

@@ -47,3 +47,18 @@ def deploy_changelog(rev: str, changes: list[str]) -> str:
     if len(changes) > len(shown):
         lines.append(f"…e altre {len(changes) - len(shown)} modifiche.")
     return "\n".join(lines)
+
+
+# TheConquister37 throne (api/services/conquister_planet_service.py) — the former Telegram game's
+# wording: "X hai cacciato Y da @TheConquister37. / Y hai guadagnato N palle! / X sei in @TheConquister37!"
+def conquister_entered(username: str, place: str) -> str:
+    return f"{username} sei in @{place}!"
+
+
+def conquister_kicked(username: str, kicked: str, place: str, earned: int, ball: str) -> str:
+    earned_it = f"{earned:,}".replace(",", ".")   # Italian thousands separator
+    return (
+        f"{username} hai cacciato {kicked} da @{place}.\n"
+        f"{kicked} hai guadagnato {earned_it} palle {ball}!\n"
+        f"{username} sei in @{place}!"
+    )

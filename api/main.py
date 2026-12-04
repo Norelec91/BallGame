@@ -68,6 +68,8 @@ async def lifespan(app: FastAPI):
     # longer seeded, so neither call mints a galactic core; node ids just grow outward on demand.
     ensure_npc_players()
     ensure_free_planet_buffer()
+    from api.services.conquister_planet_service import ensure_conquister_planet
+    ensure_conquister_planet()   # TheConquister37: the throne planet (created once, identity pinned)
     logger.info("Galaxy ready")
     if os.path.isdir(_webapp_dir):
         from api.services.client_constants_check import check_client_constants

@@ -5,8 +5,8 @@ costs energy proportional to the dijkstra path weight (so a far jump is expensiv
 battery), has a per-ship cooldown, and is NOT instant: it charges while the ship sits docked and
 attackable, so an attack during the charge interrupts it (see attack_ship in ship_action_service).
 
-Two virtual defaults are always offered and never stored: 'Home' (the player's capital) and the first
-game owner's capital (a shared hub). All ship-state mutations go through lock_for_action.
+Three virtual defaults are always offered and never stored: 'Home' (the player's capital), the first
+game owner's capital (a shared hub) and TheConquister37 (the throne planet). All ship-state mutations go through lock_for_action.
 """
 import time
 from dataclasses import dataclass
@@ -57,7 +57,15 @@ def _default_node_ids(db, player_id: int) -> set[int]:
     owner_cap = wp_repo.owner_capital_node_id(db)
     if owner_cap is not None:
         ids.add(owner_cap)
+    conquister = _conquister_node_id(db)
+    if conquister is not None:
+        ids.add(conquister)
     return ids
+
+
+def _conquister_node_id(db) -> Optional[int]:
+    from api.services.conquister_planet_service import conquister_node_id
+    return conquister_node_id(db)
 
 
 def _publish_ship(db, ship: Ship) -> None:
@@ -93,6 +101,11 @@ def list_waypoints(db, player_id: int) -> list[WaypointDTO]:
     if owner_cap is not None and owner_cap not in seen:
         out.append(WaypointDTO(-1, owner_cap, 0, True, _node_name(db, owner_cap)))
         seen.add(owner_cap)
+
+    conquister = _conquister_node_id(db)   # TheConquister37: a shared default for everyone
+    if conquister is not None and conquister not in seen:
+        out.append(WaypointDTO(-2, conquister, 0, True, _node_name(db, conquister)))
+        seen.add(conquister)
 
     for wp in wp_repo.list_waypoints(db, player_id):
         if wp.node_id in seen:
@@ -224,4 +237,8 @@ def finalize_jump(db, ship: Ship, now: int) -> bool:
     if owner:
         label = dest.name if dest.name else f"node #{dest.id}"
         add_notification(db, owner.id, msg.jump_complete(ship.name, label))
+    # Jumping off TheConquister37 pays out its throne; landing on it takes the throne.
+    from api.services.conquister_planet_service import on_ship_stopped, release_if_left
+    release_if_left(db, now)
+    on_ship_stopped(db, ship, now)
     return True

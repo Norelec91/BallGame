@@ -134,6 +134,16 @@ SHIP_REPAIR_AWAY_MULTIPLIER = 2   # repairs away from one of your own colonies c
 # the ship) = one hour of base production (1/s).
 CLAIM_BALL_COLOR = "gray"
 CLAIM_BALL_COST = 3_600
+
+# TheConquister37: a special sanctuary planet, the "throne" of the former Telegram game. One ship at a
+# time sits on it; whoever stops there drives the previous holder out (pushed to a neighbouring node)
+# and starts earning CONQUISTER_BALLS_PER_SECOND balls of a random colour (drawn with BALL_COLOR_WEIGHTS
+# on entry), credited to the ship hold only when it leaves (hold-capped, the rest is lost). Owned by a
+# system player (CONQUISTER_PLAYER_ID, the id the retired TheConquister NPC once used) so it can never
+# be claimed, conquered or handed out at registration. See api/services/conquister_planet_service.py.
+CONQUISTER_NAME = "TheConquister37"
+CONQUISTER_PLAYER_ID = -2
+CONQUISTER_BALLS_PER_SECOND = 1
 # --- Ball production/storage (base rate + planet level) ---
 BALL_PRODUCTION_PER_LEVEL = 1    # balls/second for the base step and each planet level
 BALL_CAPACITY_PER_LEVEL = 100_000
