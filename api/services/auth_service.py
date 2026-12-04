@@ -32,6 +32,7 @@ from api.announcement_messages import player_joined
 from api.schemas.limits import (
     PASSWORD_MAX_LENGTH,
     PLANET_NAME_MAX_LENGTH,
+    USERNAME_FORBIDDEN_CHARS,
     USERNAME_MAX_LENGTH,
 )
 from api.services.player_service import get_player_by_username
@@ -69,6 +70,12 @@ def _normalize_username(username: Optional[str]) -> str:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required")
     if len(username) > USERNAME_MAX_LENGTH:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Username must be {USERNAME_MAX_LENGTH} characters or fewer")
+    bad = sorted({c for c in username if c in USERNAME_FORBIDDEN_CHARS})
+    if bad:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Username cannot contain {' '.join(repr(c) for c in bad)}",
+        )
     return username
 
 

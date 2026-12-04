@@ -2,6 +2,9 @@
 the underlying database column sizes."""
 
 USERNAME_MAX_LENGTH = 32
+# Characters a new username may not contain (checked at registration). "@" keeps email
+# addresses out of the public player names.
+USERNAME_FORBIDDEN_CHARS = "@"
 PASSWORD_MAX_LENGTH = 1024
 
 PLANET_NAME_MAX_LENGTH = 32
