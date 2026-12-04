@@ -13,6 +13,7 @@ import logging
 import os
 import random
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +24,8 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_ANNOUNCE_CHAT_ID = os.getenv("TELEGRAM_ANNOUNCE_CHAT_ID", "")
 
 _API_TIMEOUT_SECONDS = 10
+# Pauses between send attempts on a transient failure (so 3 attempts in all).
+_RETRY_DELAYS_SECONDS = (2, 5)
 
 # A random flavor quote is appended to every announcement. Loaded from the JSON file next
 # to this module (ported from the former bot, intentionally Italian); a missing or empty file
@@ -141,16 +144,28 @@ def _do_send(text: str) -> None:
         "text": text,
         "disable_web_page_preview": "true",
     }).encode()
-    try:
-        req = urllib.request.Request(url, data=data, method="POST")
-        with urllib.request.urlopen(req, timeout=_API_TIMEOUT_SECONDS) as resp:
-            resp.read()
-        logger.info("Telegram announcement sent")
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")[:200]
-        logger.warning("Telegram announcement failed: HTTP %s %s", exc.code, body)
-    except Exception as exc:
-        logger.warning("Telegram announcement error: %s", exc)
+    # Transient failures (connection reset, timeout, 5xx, 429) are retried with a short back-off so
+    # a single network hiccup does not lose the announcement; other 4xx are permanent.
+    for attempt, delay in enumerate((*_RETRY_DELAYS_SECONDS, None), start=1):
+        try:
+            req = urllib.request.Request(url, data=data, method="POST")
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT_SECONDS) as resp:
+                resp.read()
+            logger.info("Telegram announcement sent%s", f" (attempt {attempt})" if attempt > 1 else "")
+            return
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:200]
+            if exc.code != 429 and exc.code < 500:
+                logger.warning("Telegram announcement failed: HTTP %s %s", exc.code, body)
+                return
+            error = f"HTTP {exc.code} {body}"
+        except Exception as exc:
+            error = str(exc)
+        if delay is None:
+            logger.warning("Telegram announcement error, giving up after %d attempts: %s", attempt, error)
+            return
+        logger.warning("Telegram announcement error (attempt %d), retrying in %ss: %s", attempt, delay, error)
+        time.sleep(delay)
 
 
 def dispatch_announcement(text: str) -> None:

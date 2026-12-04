@@ -91,9 +91,14 @@ def _lines_for(text: str) -> list[str]:
 
 def say(text: str) -> None:
     """Queue an announcement for the channel; dropped while unconfigured or not joined."""
-    if not is_configured() or not _joined.is_set():
+    if not is_configured():
         return
-    for line in _lines_for(text):
+    if not _joined.is_set():
+        logger.warning("IRC announcement dropped: not joined to %s", IRC_CHANNEL)
+        return
+    lines = _lines_for(text)
+    logger.info("IRC announcement queued (%d line(s))", len(lines))
+    for line in lines:
         try:
             _outbox.put_nowait(line)
         except queue.Full:
