@@ -132,23 +132,37 @@
     }
     return '';
   }
-  function bioActionState(p, step, diag) {
-    const count = bioCount(p, step.attr);
-    const speciesLabel = BIO_TYPE_LABELS[step.type] || step.label;
-    const recommended = step.type === diag.bioType;
-    let reason = '';
-    if (!recommended) reason = 'Not current upgrade';
-    else if (diag.level < 1) reason = 'Climate blocked';
-    else if (count >= diag.level) reason = 'Limit reached';
-    else reason = bioPrereqReason(p, step.type);
-    if (recommended && !reason) {
-      if (!S.ship?.id) reason = 'No ship';
-      else if (!shipAtPlanet(S.ship, p)) reason = 'Ship away';
-      else if (!S.ship.terraform_id && !S.ship.terraform) reason = 'Need terraformer';
-      else if (Number(S.ship.energy || 0) < GAME.BIO_ENERGY_COST) reason = 'Need energy';
+  // The single NEXT STEP of an owned planet's terraforming. Species first: among the chain links still
+  // below the planet level whose prerequisites hold, add to the least populated one (chain order breaks
+  // ties). When none can grow, move the climate value farthest from 50 one step toward it, which raises
+  // the level over time and never lowers it. Level 5 with every link full = done.
+  function nextTerraformStep(p) {
+    const level = calcLevel(p.atmosphere, p.temperature);
+    let step = null;
+    if (level >= 1) {
+      const addable = _BIO_CHAIN.filter((s) => bioCount(p, s.attr) < level && !bioPrereqReason(p, s.type));
+      if (addable.length) {
+        const pick = addable.reduce((a, b) => (bioCount(p, b.attr) < bioCount(p, a.attr) ? b : a));
+        const name = BIO_TYPE_LABELS[pick.type] || pick.label;
+        step = { kind: 'bio', bioType: pick.type, label: `Add ${name}`, energy: GAME.BIO_ENERGY_COST };
+      }
     }
-    const disabled = !!reason;
-    return { hidden: disabled || !recommended, disabled, recommended, label: `Add ${speciesLabel}`, title: `Add ${speciesLabel} for ${f(GAME.BIO_ENERGY_COST)} energy` };
+    if (!step && level < 5) {
+      const a = Number(p.atmosphere || 0), t = Number(p.temperature || 0);
+      const attribute = Math.abs(a - 50) >= Math.abs(t - 50) ? 'atmosphere' : 'temperature';
+      const value = attribute === 'atmosphere' ? a : t;
+      const increase = value < 50;
+      const name = attribute === 'atmosphere' ? 'Atmosphere' : 'Temperature';
+      step = {
+        kind: 'climate', attribute, increase,
+        label: `${increase ? 'Raise' : 'Lower'} ${name} ${value} → ${value + (increase ? 1 : -1)}`,
+        energy: terraformStepEnergy(S.ship),
+      };
+    }
+    if (!step) return { kind: 'done', label: 'Fully terraformed', energy: 0, reason: '', disabled: true };
+    let reason = terraformBlockReason(p);
+    if (!reason && Number(S.ship.energy || 0) < step.energy) reason = 'Not enough energy';
+    return { ...step, reason, disabled: !!reason };
   }
   const ballOutputName = (c) => { c = String(c || 'red').trim() || 'red'; return `${c.charAt(0).toUpperCase()}${c.slice(1)} Ball`; };
   const completionSteps = (p) => { const level = Math.max(0, Math.min(5, Number(p?.level || 0))); return { level, done: level, total: 5 }; };
@@ -202,7 +216,7 @@
   $: claimHave = ballQty(claimShipItems, claimColor);
   // gate-dependent derivations reference gateTick + p + S.ship so they recompute on the 1s tick.
   // Never null (same reason as diag): the template iterates terraformRows[attr]; transient null would throw.
-  // $shipStore is a dependency because the gate functions (terraformBlockReason/bioActionState) read the
+  // $shipStore is a dependency because the gate functions (terraformBlockReason/nextTerraformStep) read the
   // ship (energy, presence, terraform module) — without it these recompute only on the 1s gateTick, which
   // is what made the "Add plant" button flicker after spending energy on "Add grass".
   $: terraformRows = ($shipStore, gateTick, p) ? { atmosphere: [terraformPreview(p, 'atmosphere', false), terraformPreview(p, 'atmosphere', true)], temperature: [terraformPreview(p, 'temperature', false), terraformPreview(p, 'temperature', true)] } : { atmosphere: [], temperature: [] };
@@ -214,8 +228,20 @@
     else if (count <= 0) tone = step.type === diag.bioType ? 'blocking' : 'waiting';
     else if (count < target) tone = 'limiting';
     const fill = Math.max(0, Math.min(100, Math.round((Math.min(_BIO_SPECIES_MAX, count) / _BIO_SPECIES_MAX) * 100)));
-    return { step, count: Math.max(0, Math.min(_BIO_SPECIES_MAX, count)), tone, recommended: step.type === diag.bioType, fill, action: bioActionState(p, step, diag) };
+    // Highlight the link NEXT STEP will grow (owner view only).
+    const recommended = !!(nextStep && nextStep.kind === 'bio' && nextStep.bioType === step.type);
+    return { step, count: Math.max(0, Math.min(_BIO_SPECIES_MAX, count)), tone, recommended, fill };
   }) : [];
+  $: nextStep = isOwner && p ? ($shipStore, gateTick, nextTerraformStep(p)) : null;
+  let nextBusy = false;
+  async function doNextStep() {
+    if (!nextStep || nextStep.disabled || nextBusy) return;
+    nextBusy = true;
+    try {
+      if (nextStep.kind === 'bio') await doBuyBio(nextStep.bioType);
+      else if (nextStep.kind === 'climate') await doTerraform(nextStep.attribute, nextStep.increase);
+    } finally { nextBusy = false; }
+  }
 
   // ── live ball-production timer (patches the deposit modal ball row) ──
   let _ballTimer = null;
@@ -588,6 +614,8 @@
                 <div class="bio-climate-control">
                   <div class="bio-climate-control-head"><strong id={attr === 'atmosphere' ? 'planet-atmo-val' : 'planet-temp-val'}>{value}/100</strong></div>
                   <div class="bio-health-meter climate-value-meter"><span style="width:{value}%;background:{climateColor(value)}"></span></div>
+                  <!-- manual +/- only on others' planets (sabotage); the owner uses NEXT STEP below -->
+                  {#if !isOwner}
                   <div class="terraform-preview-row" data-terraform-row={attr}>
                     {#each terraformRows[attr] as tp}
                       <button class="btn btn-ghost btn-sm terraform-btn terraform-preview-btn terraform-preview-{tp.tone}"
@@ -598,6 +626,7 @@
                       </button>
                     {/each}
                   </div>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -609,17 +638,22 @@
                 </span></div>
                 <div class="bio-health-count">{bs.count}/{_BIO_SPECIES_MAX}</div>
                 <div class="bio-health-meter"><span style="width:{bs.fill}%"></span></div>
-                {#if !bs.action.hidden}
-                  <button type="button" class="btn btn-ghost btn-sm bio-add-btn{bs.action.recommended ? ' is-recommended' : ''}"
-                    title={bs.action.title} aria-label={bs.action.title} disabled={bs.action.disabled}
-                    on:click={() => doBuyBio(bs.step.type)}>
-                    <span>{bs.action.label}</span>
-                    <strong>({f(GAME.BIO_ENERGY_COST)} <Icon name="battery" />)</strong>
-                  </button>
-                {/if}
               </div>
             {/each}
           </div>
+          {#if nextStep}
+            <div class="terraform-next">
+              <button type="button" class="btn btn-primary btn-full terraform-next-btn"
+                disabled={nextStep.disabled || nextBusy} title={nextStep.reason || nextStep.label}
+                aria-label={nextStep.reason || nextStep.label} on:click={doNextStep}>
+                <span class="terraform-next-label">{nextStep.kind === 'done' ? 'FULLY TERRAFORMED' : 'NEXT STEP'}</span>
+                {#if nextStep.kind !== 'done'}
+                  <span class="terraform-next-what">{nextStep.label} ({f(nextStep.energy)} <Icon name="battery" />)</span>
+                {/if}
+              </button>
+              {#if nextStep.reason}<div class="terraform-next-reason">{nextStep.reason}</div>{/if}
+            </div>
+          {/if}
         </div>
       </div>
     </div>

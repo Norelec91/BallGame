@@ -1019,20 +1019,23 @@ opacity:.78;
 .bio-health-step.is-recommended{
 border-color:rgba(68,208,191,.62);background:linear-gradient(180deg,rgba(68,208,191,.08),rgba(0,0,0,.12)),rgba(0,0,0,.16);
 }
-.bio-add-btn{
-width:100%;min-width:0 !important;min-height:30px !important;margin-top:6px;padding:4px 6px !important;display:grid !important;grid-template-columns:minmax(0,1fr)auto;align-items:center;column-gap:5px;text-align:left;letter-spacing:.08em !important;
+.terraform-next{
+margin-top:9px;
 }
-.bio-add-btn span,.bio-add-btn strong{
-min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.1;
+.terraform-next-btn{
+min-height:44px !important;display:flex !important;flex-direction:column;align-items:center;justify-content:center;gap:4px;
 }
-.bio-add-btn span{
-font-size:9px;
+.terraform-next-label{
+font-size:11px;letter-spacing:.12em;
 }
-.bio-add-btn strong{
-color:rgba(168,204,216,.74);font-size:8px;font-weight:700;font-variant-numeric:tabular-nums;
+.terraform-next-what{
+display:inline-flex;align-items:center;gap:3px;font-size:9px;letter-spacing:.04em;opacity:.85;text-transform:none;font-variant-numeric:tabular-nums;
 }
-.bio-add-btn.is-recommended:not(:disabled){
-border-color:rgba(68,208,191,.7)!important;color:rgba(208,255,247,.96)!important;
+.terraform-next-what .rts-icon{
+width:10px;height:10px;
+}
+.terraform-next-reason{
+margin-top:5px;text-align:center;color:var(--text-muted);font-size:9px;letter-spacing:.06em;text-transform:uppercase;
 }
 @media(max-width:390px){
 .bio-health-steps{
@@ -1236,10 +1239,10 @@ font-size:8px !important;font-weight:700 !important;line-height:1.1 !important;l
 .value,.row .value,.bio-health-count,#planet-atmo-val,#planet-temp-val{
 font-size:11px !important;font-weight:700 !important;line-height:1.15 !important;font-variant-numeric:tabular-nums;
 }
-.btn,button,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.owner-profile-btn,.rename-control,.icon-button{
+.btn,button,.btn-sm,.module-upgrade,.terraform-preview-btn,.map-context-btn,.owner-profile-btn,.rename-control,.icon-button{
 font-weight:700;letter-spacing:.06em;
 }
-.btn,.btn-sm,.module-upgrade,.bio-add-btn,.terraform-preview-btn,.map-context-btn,.owner-profile-btn{
+.btn,.btn-sm,.module-upgrade,.terraform-preview-btn,.map-context-btn,.owner-profile-btn{
 font-size:9px !important;line-height:1 !important;text-transform:uppercase;
 }
 .text-muted,.empty-muted{
@@ -1672,10 +1675,10 @@ grid-template-columns:auto minmax(0,1fr) !important;column-gap:4px !important;
 .terraform-btn-energy{
 align-self:center;justify-self:end;color:var(--text-muted);font-size:8px;line-height:1;letter-spacing:0;white-space:nowrap;text-transform:uppercase;
 }
-.terraform-btn-energy,.bio-add-btn strong{
+.terraform-btn-energy{
 display:inline-flex;align-items:center;justify-content:flex-end;gap:2px;
 }
-.terraform-btn-energy .rts-icon,.bio-add-btn strong .rts-icon{
+.terraform-btn-energy .rts-icon{
 width:10px;height:10px;margin:0;flex:0 0 10px;
 }
 #planet-biosphere-section .planet-biosphere-block,#planet-biosphere-section .biosphere-health,#ship-modules .module-grid{
