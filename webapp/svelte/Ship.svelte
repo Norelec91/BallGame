@@ -6,7 +6,7 @@
   // energy projection runs on a per-component timer (projection.js), as the vanilla vitals timer did.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
-    S, api, errorMessage, withBtn, showTopAlert,
+    S, RT, api, errorMessage, withBtn, showTopAlert,
     loadShip, getShipInventory, getShip,
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta, serverNowEpoch,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
@@ -136,7 +136,8 @@
       await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
       await loadShip();
       wpModalOpen = false;
-      navigate('map');   // watch the charge on the map; it finalizes + recenters there
+      RT.recenterOnShip = true;   // an instant jump has already landed: centre the map on the ship
+      navigate('map');   // a charged jump (JUMP_CHARGE_SECS > 0) finalizes + recenters there
     }
     catch (e) { showTopAlert('err', errorMessage(e)); }
     finally { wpBusy = false; }

@@ -93,7 +93,7 @@ const GAME = {
   SHIP_GENERATOR_ENERGY_PER_BONUS: 10,
   NOVICE_ASCENSION_THRESHOLD: 25,
   MAX_SHIP_LEVEL: 6,
-  JUMP_CHARGE_SECS: 60,
+  JUMP_CHARGE_SECS: 0,
 };
 // Ball colour each ship module upgrades with — mirrors game/constants.MODULE_UPGRADE_BALL (kept out of
 // the GAME literal: the server's startup drift check parses only its numeric entries).

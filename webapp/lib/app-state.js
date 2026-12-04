@@ -104,6 +104,7 @@ const RT = {
   screenAbort: null,
   etaInterval: null,
   travelAnim: null,
+  recenterOnShip: false,   // set after an instant jump: the map centres on the ship on its next frame
 };
 
 // Re-emit a key's store after an in-place NESTED mutation of a key NOT in DEEP_REACTIVE_KEYS (e.g. an

@@ -273,6 +273,10 @@
   let _jumpPending = false, _jumpFinalizing = false;
   function tickJumpWatch() {
     const ready = Number(S.ship?.jump_ready_epoch_seconds || 0);
+    if (RT.recenterOnShip && !(ready > 0)) {   // an instant jump landed before the map opened
+      RT.recenterOnShip = false;
+      recenterOnShip();
+    }
     if (ready > 0) {
       _jumpPending = true;
       if (serverNowEpoch() >= ready && !_jumpFinalizing) {

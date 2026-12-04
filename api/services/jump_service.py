@@ -146,9 +146,9 @@ def delete_waypoint(db, player_id: int, waypoint_id: int) -> None:
 
 # ── jump ────────────────────────────────────────────────────────────────────────────────────────────
 def begin_jump(db, ship: Ship, node_id: int) -> JumpDTO:
-    """Start charging a jump to one of the owner's waypoints (or a default capital). Validates the
-    destination, cooldown, energy budget (∝ distance), then sets the charge timer; energy is spent on
-    completion (finalize_jump)."""
+    """Jump to one of the owner's waypoints (or a default capital). Validates the destination, cooldown
+    and energy, then either completes at once (JUMP_CHARGE_SECS = 0) or sets the charge timer; energy
+    is spent on completion (finalize_jump)."""
     ship = lock_for_action(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
@@ -178,6 +178,12 @@ def begin_jump(db, ship: Ship, node_id: int) -> JumpDTO:
 
     ship.jump_target_node_id = node_id
     ship.jump_ready_epoch_seconds = now + JUMP_CHARGE_SECS
+    if JUMP_CHARGE_SECS <= 0:
+        # Instant jump: complete it now through the same path the tick uses (teleport, energy,
+        # cooldown, TheConquister37 throne).
+        finalize_jump(db, ship, now)
+        _publish_ship(db, ship)
+        return JumpDTO(None, 0, cost, ship.jump_cooldown_until or 0)
     if ship.owner_id:
         add_notification(db, ship.owner_id, msg.jump_charging(ship.name, _node_name(db, node_id) or "destination", JUMP_CHARGE_SECS))
     _publish_ship(db, ship)

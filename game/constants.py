@@ -260,7 +260,7 @@ TRAVEL_MITIGATE_CAP = 0.85                 # cap on any single mitigation factor
 # amount of energy — the full capacity of a level-1 (bonus-1) battery — has a per-ship cooldown, and is
 # NOT instant: it charges while the ship sits docked and attackable, so an attack during the charge
 # cancels it. All tunable.
-JUMP_CHARGE_SECS = 60            # charge-up time before a jump completes (ship is vulnerable meanwhile)
+JUMP_CHARGE_SECS = 0             # charge-up time before a jump completes (0 = instant; >0 leaves the ship vulnerable meanwhile)
 JUMP_COOLDOWN_SECS = 300         # per-ship cooldown after a completed jump
 JUMP_ENERGY_COST = SHIP_BATTERY_CAPACITY_PER_BONUS   # flat cost = a level-1 battery's full charge (bonus 1 × 200)
 WAYPOINTS_CAPACITY = 16          # max saved waypoints per player (the virtual defaults don't count)
