@@ -20,7 +20,7 @@ DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
 # never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so
 # the schedule survives restarts. An NPC may override offensive_interval_seconds for a faster/slower
 # cadence.
-DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 60 * 60  # 3600s = 1 offensive/hour
+DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 24 * 60 * 60  # 86400s = 1 offensive/day
 
 # --- Player <-> NPC relationships ---
 # Each player holds a per-NPC standing in [RELATIONSHIP_MIN, RELATIONSHIP_MAX]. An NPC raids a
