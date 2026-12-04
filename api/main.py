@@ -141,6 +141,9 @@ api_router.include_router(terminal_ep.router)
 api_router.include_router(config_ep.router)
 api_router.include_router(quotes_ep.router)
 app.include_router(api_router)
+# Also at the site root (GET /quote), the path the former norelecbot served on this same domain,
+# so existing callers keep working. Kept out of the OpenAPI schema: /api/quote is the canonical one.
+app.include_router(quotes_ep.router, include_in_schema=False)
 
 _webapp_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webapp")
 

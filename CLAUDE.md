@@ -215,7 +215,8 @@ a no-op when unconfigured, and it never raises into the caller.
 - Every announcement has a random flavor quote appended (message, blank line, quote),
   loaded once from `api/services/announcer_quotes.json` (ported from the former bot, so
   intentionally Italian); a missing or empty file is a silent no-op. The same pool is served
-  publicly by `GET /api/quote` (`api/endpoints/quotes.py`): `{"quote": "..."}`, or 404 when empty.
+  publicly by `GET /api/quote` (`api/endpoints/quotes.py`; also `GET /quote` at the root, the former
+  bot's path on this domain): `{"quote": "..."}`, or 404 when empty.
 - `api/announcement_messages.py` holds the public, third-person message templates —
   the world-facing counterpart to the per-player strings in
   `api/notification_messages.py`.
