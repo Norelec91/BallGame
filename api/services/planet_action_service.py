@@ -257,6 +257,10 @@ def _transfer_item(db, ship: Ship, planet: Planet, item_id: int, quantity: int, 
         raise HTTPException(status_code=400, detail=f"{source_name} only has {source_qty} of this item")
 
     is_module = bool(item.ship_slot)
+    if is_module and not to_ship:
+        # A module never leaves a ship: a planet deposit can be conquered and its contents taken.
+        from api.services.module_action_service import MODULE_KEPT_DETAIL
+        raise HTTPException(status_code=400, detail=MODULE_KEPT_DETAIL)
     if to_ship:
         free_hold = max(0, ship.hold - used_hold(db, ship))
         if quantity > free_hold:
@@ -325,6 +329,9 @@ def destroy_item(db, planet: Planet, instance_id: int, quantity: int) -> Destroy
     if row is None:
         raise HTTPException(status_code=400, detail="Item not in planet deposit")
     cat = db.get(ItemCatalog, row.catalog_id)
+    if cat is not None and cat.ship_slot:
+        from api.services.module_action_service import MODULE_KEPT_DETAIL
+        raise HTTPException(status_code=400, detail=MODULE_KEPT_DETAIL)
     catalog_id = row.catalog_id
     item_name = cat.name if cat else "Item"
     destroyed = min(quantity, row.quantity or 0)

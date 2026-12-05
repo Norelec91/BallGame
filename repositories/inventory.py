@@ -203,7 +203,7 @@ def loot_ship_hold(db, looter_ship, target_ship) -> list[tuple[object, int, int]
     free_hold = max(0, looter_ship.hold - used_hold(db, looter_ship))
     for row in list(_locked_item_rows(db, Item.ship_id == target_ship.id)):
         catalog = db.get(ItemCatalog, row.catalog_id)
-        if catalog is None:
+        if catalog is None or catalog.ship_slot:   # modules are never looted
             continue
         loot_qty = min(row.quantity // 4, free_hold)
         if loot_qty <= 0:

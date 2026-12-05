@@ -691,14 +691,8 @@ justify-content:center;overflow:hidden;
 .module-upgrade .action-cost{
 margin-left:2px;font-size:9px;
 }
-.module-unequip{
-display:inline-flex;align-items:center;justify-content:center;width:28px;min-width:28px;min-height:28px;padding:0;
-}
-.module-unequip .rts-icon,.module-upgrade .rts-icon{
+.module-upgrade .rts-icon{
 margin-right:0;
-}
-.module-unequip .rts-icon{
-width:11px;height:11px;display:block;transform:translateX(.5px);
 }
 @media(max-width:340px){
 .module-grid{
@@ -2202,17 +2196,6 @@ color:rgba(255,211,106,.62);
   flex:0 1 auto !important;
   min-width:0 !important;
 }
-#ship-modules .module-card-compact .module-unequip{
-  width:22px !important;
-  min-width:22px !important;
-  min-height:20px !important;
-  height:20px !important;
-  padding:0 !important;
-}
-#ship-modules .module-card-compact .module-unequip .rts-icon{
-  width:9px !important;
-  height:9px !important;
-}
 #ship-modules .module-empty .module-name{
   min-height:16px !important;
   color:rgba(178,196,205,.68) !important;
@@ -3236,15 +3219,6 @@ max-width:calc(var(--app-vw) - 142px);
 #ship-modules .module-card-compact .module-title{
   min-width:0;
 }
-#ship-modules .module-card-compact .module-badge-actions{
-  display:inline-flex;
-  align-items:center;
-  justify-content:flex-end;
-  flex:0 0 auto;
-  gap:3px;
-  min-width:auto;
-  margin-left:auto;
-}
 #ship-modules .module-card-compact .module-status-row{
   display:flex;
   flex-wrap:wrap;
@@ -3259,13 +3233,6 @@ max-width:calc(var(--app-vw) - 142px);
 #ship-modules .module-card-compact .module-status-row .chip{
   flex:0 0 auto;
   max-width:100%;
-}
-#ship-modules .module-card-compact .module-head .module-unequip{
-  width:22px !important;
-  min-width:22px !important;
-  height:20px !important;
-  min-height:20px !important;
-  padding:0 !important;
 }
 
 /* Map selection picker — the "SELECT TARGET" menu shown when a tap hits overlapping nodes/ships. */

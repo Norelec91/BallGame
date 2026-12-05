@@ -32,6 +32,12 @@ def _publish_ship(db, ship):
         pass
 
 
+# Modules are bound to their ship once mounted, and never leave a ship hold (no unequip, swap, destroy,
+# unload to a planet or loot). Shared refusal text for the module guards.
+MODULE_BOUND_DETAIL = "modules are bound to the ship: they cannot be removed, only upgraded"
+MODULE_KEPT_DETAIL = "Modules cannot be destroyed or given away"
+
+
 _SLOT_MAP = {
     "generator": "generator_id",
     "battery": "battery_id",
@@ -68,41 +74,18 @@ def _slot_attr_or_400(slot: Optional[str]) -> str:
     return attr
 
 
-def _stow_module(db, ship: Ship, catalog: ItemCatalog, stored_energy: int) -> None:
-    """Put a just-unequipped module into the hold as its own instance, carrying its
-    per-instance state (battery charge). Never merges, so each keeps its own state."""
-    db.add(Item(catalog_id=catalog.id, ship_id=ship.id, owner_id=ship.owner_id,
-                quantity=1, stored_energy=stored_energy))
-
-
 def equip_module(db, ship: Ship, item_id: Optional[int] = None, slot: Optional[str] = None) -> EquipResult:
-    """Equip a specific hold instance (item_id = an Item row), or unequip a slot."""
+    """Equip a specific hold instance (item_id = an Item row) into an EMPTY slot. A mounted module is
+    bound to its ship: it can be upgraded in place but never unequipped or swapped out (`slot` is
+    refused), so it cannot end up in the hold to be destroyed or handed over."""
     ship = lock_ship(db, ship)
     if ship is None:
         raise HTTPException(status_code=404, detail="Ship not found")
     if slot is not None:
-        return _unequip_slot(db, ship, slot)
+        raise HTTPException(status_code=400, detail=MODULE_BOUND_DETAIL)
     if item_id is None:
         raise HTTPException(status_code=400, detail="item_id or slot is required")
     return _equip_instance(db, ship, item_id)
-
-
-def _unequip_slot(db, ship: Ship, slot: str) -> EquipResult:
-    attr = _slot_attr_or_400(slot)
-    catalog_id = getattr(ship, attr)
-    if catalog_id is None:
-        raise HTTPException(status_code=400, detail="No module equipped in that slot")
-    catalog = db.get(ItemCatalog, catalog_id)
-    is_battery = slot == "battery"
-    energy = 0
-    if is_battery:
-        apply_ship_energy(db, ship, int(time.time()))
-        energy = ship.energy or 0
-        ship.energy = 0
-    setattr(ship, attr, None)
-    _stow_module(db, ship, catalog, energy)
-    _publish_ship(db, ship)
-    return EquipResult(action="unmounted", slot=slot, item_id=catalog.id, item_name=catalog.name)
 
 
 def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
@@ -115,12 +98,14 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
     if is_battery:
         apply_ship_energy(db, ship, int(time.time()))
 
-    # Unequip whatever currently occupies the slot, stowing its state.
+    # A mounted module is bound to the ship: only an empty slot can take a module.
     current_id = getattr(ship, attr)
     current_catalog = db.get(ItemCatalog, current_id) if current_id else None
     if current_catalog is not None:
-        _stow_module(db, ship, current_catalog, (ship.energy or 0) if is_battery else 0)
-        setattr(ship, attr, None)
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {catalog.ship_slot} slot already holds {current_catalog.name}; {MODULE_BOUND_DETAIL}",
+        )
 
     # Consume one unit from the chosen hold instance.
     src_energy = holding.stored_energy or 0
@@ -134,11 +119,11 @@ def _equip_instance(db, ship: Ship, holding_id: int) -> EquipResult:
         ship.energy = min(src_energy, ship_battery_capacity(db, ship))
     _publish_ship(db, ship)
     return EquipResult(
-        action="replaced" if current_catalog else "mounted",
+        action="mounted",
         slot=catalog.ship_slot,
         item_id=catalog.id,
         item_name=catalog.name,
-        replaced=current_catalog.name if current_catalog else None,
+        replaced=None,
     )
 
 

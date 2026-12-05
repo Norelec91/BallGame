@@ -281,7 +281,6 @@
     if (shipBalls < repairCost) return goToLoadBalls();
     shipAction('POST', `/ships/${S.ship.id}/repair`, null);
   }
-  function unequip(slot) { closeModuleModal(); shipAction('POST', `/ships/${S.ship.id}/equip`, { slot }); }
 
   // ── rename ──
   function startRename() { renameValue = s.name; renaming = true; }
@@ -518,11 +517,6 @@
             on:keydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); openModuleModal(m.slot); } }}>
             <div class="module-head">
               <span class="module-title"><Icon name={moduleIcon(m.slot)} /> <span class="module-slot">{m.label}</span></span>
-              {#if !readOnly}
-                <span class="module-badge-actions">
-                  <button class="btn btn-danger btn-sm btn-icon module-unequip" title="Unequip" on:click|stopPropagation={() => unequip(m.slot)}><Icon name="close" /></button>
-                </span>
-              {/if}
             </div>
             <div class="module-head-meta module-status-row">
               <span class="chip {moduleActive(m.slot) ? 'chip-powered' : 'chip-offline'}" title={moduleActive(m.slot) ? 'POWERED' : 'UNPOWERED'}>{moduleActive(m.slot) ? 'POWERED' : 'UNPOWERED'}</span>

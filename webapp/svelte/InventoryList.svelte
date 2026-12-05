@@ -47,11 +47,13 @@
 
   function meta(item) {
     const tMax = transferMax(item);
-    const hasTransferAction = !!planetId;
+    // Modules never leave a ship (no unload to a planet, no destroy); loading one from a planet is fine.
+    const isModule = item.type === 'module';
+    const hasTransferAction = !!planetId && !(isModule && source === 'ship');
     const canTransfer = hasTransferAction && tMax > 0;
     const canEquip = source === 'ship' && item.type === 'module';
     const canUse = source === 'ship' && !!item.usable;
-    const canDestroy = (source === 'ship' || source === 'planet') && Number(item.quantity || 0) > 0;
+    const canDestroy = (source === 'ship' || source === 'planet') && !isModule && Number(item.quantity || 0) > 0;
     return {
       tMax, hasTransferAction, canTransfer,
       transferDisabledReason: hasTransferAction && !canTransfer ? blockedReason() : '',
