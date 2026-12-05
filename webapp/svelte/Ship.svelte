@@ -130,8 +130,11 @@
   }
   function closeWaypoints() { wpModalOpen = false; }
   async function reloadWaypoints() { try { wpItems = await api('GET', '/waypoints'); } catch { /* keep list */ } }
-  async function jumpTo(nodeId) {
-    if (wpBusy || !S.ship?.id) return; wpBusy = true;
+  async function jumpTo(nodeId, name) {
+    if (wpBusy || !S.ship?.id) return;
+    // A jump is instant and cannot be cancelled, so a stray tap must not move the ship.
+    if (!window.confirm(`Jump to ${name || 'this waypoint'}? The jump is instant.`)) return;
+    wpBusy = true;
     try {
       await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
       await loadShip();
@@ -617,7 +620,7 @@
                 <div class="item-row">
                   <div class="inventory-item-main">
                     <span class="item-name"><span>{w.node_name || 'Unknown'}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.id === 0 ? 'HOME' : w.id === -2 ? 'THRONE' : 'HUB'}</span>{/if}</span>
-                    <button class="btn btn-primary btn-sm" disabled={jumpCharging || wpBusy || jumpCooldownLeft > 0 || traveling} on:click={() => jumpTo(w.node_id)}><Icon name="ship" /> Jump</button>
+                    <button class="btn btn-primary btn-sm" disabled={jumpCharging || wpBusy || jumpCooldownLeft > 0 || traveling} on:click={() => jumpTo(w.node_id, w.node_name)}><Icon name="ship" /> Jump</button>
                     {#if !w.is_default}<button class="btn btn-danger btn-sm btn-icon" aria-label="Delete waypoint" on:click={() => deleteWaypoint(w.id)}><Icon name="trash" /></button>{/if}
                   </div>
                 </div>
