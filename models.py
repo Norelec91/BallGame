@@ -147,8 +147,8 @@ class GameState(Base):
 
 class ConquisterThrone(Base):
     """The TheConquister37 throne (single row, id = 1): which node is the special planet and which ship
-    currently holds it, since when, earning which ball colour. holder_* are NULL while the throne is
-    empty. See api/services/conquister_planet_service.py."""
+    currently holds it, since when, earning which ball colour, and where it came from. holder_* are
+    NULL while the throne is empty. See api/services/conquister_planet_service.py."""
     __tablename__ = "conquister_throne"
 
     id               = Column(Integer, primary_key=True)
@@ -157,6 +157,8 @@ class ConquisterThrone(Base):
     holder_player_id = Column(BigInteger, ForeignKey("players.id", name="fk_conquister_player", ondelete="SET NULL"), nullable=True)
     since            = Column(BigInteger, nullable=True)
     ball_color       = Column(String(16), nullable=True)
+    # Where the holder came from (voyage start or jump origin): a kicked holder is sent back there.
+    return_node_id   = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_conquister_return_node", ondelete="SET NULL"), nullable=True)
 
 
 class NPCPlayerState(Base):
@@ -205,6 +207,9 @@ class Ship(Base):
     # Waypoint jump (UO-style recall): the ship sits docked while a jump charges, then teleports.
     # jump_ready_epoch_seconds == 0 means no jump is charging; jump_cooldown_until gates the next jump.
     jump_target_node_id      = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_jump_target", ondelete="SET NULL"), nullable=True)
+    # Where the ship was docked when its current/last voyage began (set by move_ship); TheConquister37
+    # sends a holder driven out of the throne back there.
+    voyage_origin_node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_voyage_origin", ondelete="SET NULL"), nullable=True)
     jump_ready_epoch_seconds = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     jump_cooldown_until      = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     stance                = Column(String(32), nullable=False, server_default="defensive")

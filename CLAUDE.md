@@ -258,7 +258,8 @@ special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/consta
 - Every player gets it as a virtual default waypoint (id -2, chip "THRONE") in `jump_service.list_waypoints`.
 - One ship holds the throne. `on_ship_stopped` runs when a ship comes to rest (end of a voyage in
   `finalize_ship_arrival`, end of a jump): on the throne node it draws a random ball colour
-  (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid, pushed to the nearest neighbour node,
+  (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid, sent back where it came from — the
+  start of its voyage, `ships.voyage_origin_node_id`, or of its jump; a neighbour node if that is gone — and
   notified) and announces it publicly with the old bot's wording (`conquister_entered` /
   `conquister_kicked` in `api/announcement_messages.py`). `release_if_left` pays out a holder that sailed
   or jumped away (called from `move_ship`, jump completion and every tick). Earnings are

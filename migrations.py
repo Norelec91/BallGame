@@ -1195,6 +1195,27 @@ def _m_0060_players_username_lower_unique(db) -> None:
     ))
 
 
+def _add_node_fk_column(db, table: str, column: str, constraint: str) -> None:
+    db.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} BIGINT"))
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF NOT EXISTS (SELECT 1 FROM information_schema.table_constraints "
+        f"WHERE constraint_name = '{constraint}' AND table_name = '{table}') THEN "
+        f"  ALTER TABLE {table} ADD CONSTRAINT {constraint} "
+        f"  FOREIGN KEY ({column}) REFERENCES space_nodes (id) ON DELETE SET NULL; "
+        "END IF; "
+        "END $$;"
+    ))
+
+
+def _m_0061_conquister_return_node(db) -> None:
+    """A holder driven out of TheConquister37 goes back where it came from: ships.voyage_origin_node_id
+    (where its voyage began) and conquister_throne.return_node_id (the holder's origin), mirroring
+    models.py. Guarded, so a no-op on a fresh database."""
+    _add_node_fk_column(db, "ships", "voyage_origin_node_id", "fk_ships_voyage_origin")
+    _add_node_fk_column(db, "conquister_throne", "return_node_id", "fk_conquister_return_node")
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1492,6 +1513,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0060_players_username_lower_unique",
         "Unique index on lower(players.username): usernames are unique regardless of case",
         _m_0060_players_username_lower_unique,
+    ),
+    (
+        "0061_conquister_return_node",
+        "Add ships.voyage_origin_node_id and conquister_throne.return_node_id: a kicked throne holder goes back where it came from",
+        _m_0061_conquister_return_node,
     ),
 ]
 

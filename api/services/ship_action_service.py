@@ -377,6 +377,7 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     )
     total_eta_sec = DEBUG_TRAVEL_SECS_PER_HOP * hops if debug else _path_eta_seconds(db, path, speed)
 
+    ship.voyage_origin_node_id = current_node_id   # docked here: where this voyage begins
     ship.destination_node_id = destination_node_id
     ship.next_hop_node_id = next_hop_id
     ship.departure_epoch_seconds = now
@@ -718,6 +719,9 @@ def destroy_item(db, ship: Ship, instance_id: int, quantity: int) -> DestroyItem
         raise HTTPException(status_code=400, detail="Item not in ship hold")
     from models import ItemCatalog as ItemModel
     cat = db.get(ItemModel, row.catalog_id)
+    if cat is not None and cat.ship_slot:
+        from api.services.module_action_service import MODULE_KEPT_DETAIL
+        raise HTTPException(status_code=400, detail=MODULE_KEPT_DETAIL)
     catalog_id = row.catalog_id
     item_name = cat.name if cat else "Item"
     destroyed = min(quantity, row.quantity or 0)

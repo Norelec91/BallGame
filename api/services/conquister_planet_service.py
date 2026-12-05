@@ -4,7 +4,8 @@ One ship at a time holds the throne. A ship that STOPS on the planet's node (end
 not a hop passed through) takes it: it draws a random ball colour (BALL_COLOR_WEIGHTS) and earns
 CONQUISTER_BALLS_PER_SECOND of it for as long as it stays. The earnings are paid into the ship hold
 only when it leaves — sailing or jumping away, or being driven out by the next ship to arrive, which
-pushes it to a neighbouring node. Whatever does not fit in the free hold is lost. A holder that is
+sends it back where it came from (the start of its voyage or of its jump; a neighbouring node if that
+is gone). Whatever does not fit in the free hold is lost. A holder that is
 destroyed or deleted forfeits its earnings.
 
 Every entry, kick and departure is announced publicly (Telegram + IRC) with the former bot's wording.
@@ -116,6 +117,7 @@ def _pay_out(db, throne: ConquisterThrone, ship: Ship, now: int) -> tuple[int, i
 
 def _clear(throne: ConquisterThrone) -> None:
     throne.holder_ship_id = throne.holder_player_id = throne.since = throne.ball_color = None
+    throne.return_node_id = None
 
 
 def _docked_at(ship: Optional[Ship], node_id: int) -> bool:
@@ -166,9 +168,19 @@ def release_if_left(db, now: Optional[int] = None) -> None:
         announce(db, ann.conquister_left(owner.username, CONQUISTER_NAME, credited, _ball_label(db, color)[1]))
 
 
-def on_ship_stopped(db, ship: Ship, now: Optional[int] = None) -> None:
+def _return_node(db, throne: ConquisterThrone) -> Optional[int]:
+    """Where a kicked holder goes: where it came from, or a neighbouring node if that is unknown/gone."""
+    back = throne.return_node_id
+    if back is not None and back != throne.node_id and db.get(SpaceNode, back) is not None:
+        return back
+    return _neighbour(db, throne.node_id)
+
+
+def on_ship_stopped(db, ship: Ship, now: Optional[int] = None, came_from: Optional[int] = None) -> None:
     """A ship came to rest on a node (end of a voyage or a jump). If that node is TheConquister37, the
-    ship takes the throne, driving out (and paying) any previous holder. A no-op elsewhere."""
+    ship takes the throne, driving out (and paying) any previous holder, who is sent back where it came
+    from. `came_from` is the jump origin; for a voyage it is the ship's voyage_origin_node_id. A no-op
+    elsewhere."""
     throne = _throne(db, lock=True)
     if throne is None or throne.node_id is None or ship is None or ship.current_node_id != throne.node_id:
         return
@@ -184,13 +196,16 @@ def on_ship_stopped(db, ship: Ship, now: Optional[int] = None) -> None:
         old = lock_ship(db, throne.holder_ship_id)
         if old is not None:
             earned, credited, color = _pay_out(db, throne, old, now)
-            out = _neighbour(db, throne.node_id)
+            out = _return_node(db, throne)
             if out is not None:
                 old.current_node_id = out
                 old.destination_node_id = out
                 old.next_hop_node_id = None
             old_owner = db.get(Player, old.owner_id)
-            add_notification(db, old.owner_id, msg.conquister_kicked(old.name, CONQUISTER_NAME, name, credited, earned, color))
+            out_node = db.get(SpaceNode, out) if out is not None else None
+            add_notification(db, old.owner_id, msg.conquister_kicked(
+                old.name, CONQUISTER_NAME, name, credited, earned, color,
+                (out_node.name or f"node #{out_node.id}") if out_node else None))
             _publish_ship(db, old)
             if old_owner is not None:
                 kicked_text = ann.conquister_kicked(name, old_owner.username, CONQUISTER_NAME, credited, _ball_label(db, color)[1])
@@ -200,5 +215,6 @@ def on_ship_stopped(db, ship: Ship, now: Optional[int] = None) -> None:
     throne.holder_player_id = ship.owner_id
     throne.since = now
     throne.ball_color = color
+    throne.return_node_id = came_from if came_from is not None else ship.voyage_origin_node_id
     add_notification(db, ship.owner_id, msg.conquister_entered(ship.name, CONQUISTER_NAME, color))
     announce(db, kicked_text or ann.conquister_entered(name, CONQUISTER_NAME))

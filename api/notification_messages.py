@@ -171,9 +171,11 @@ def conquister_entered(ship_name: str, place: str, color: str) -> str:
     return f'Your ship "{ship_name}" took {place}: it earns 1 {color} ball per second, paid into the hold when it leaves.'
 
 
-def conquister_kicked(ship_name: str, place: str, by: str, credited: int, earned: int, color: str) -> str:
+def conquister_kicked(ship_name: str, place: str, by: str, credited: int, earned: int, color: str,
+                      sent_to: str | None = None) -> str:
     lost = f" ({earned - credited:,} lost: hold full)" if credited < earned else ""
-    return f'{by} drove your ship "{ship_name}" out of {place}. You earned {credited:,} {color} balls{lost}.'
+    back = f' It is back at "{sent_to}".' if sent_to else ""
+    return f'{by} drove your ship "{ship_name}" out of {place}. You earned {credited:,} {color} balls{lost}.{back}'
 
 
 def conquister_left(ship_name: str, place: str, credited: int, earned: int, color: str) -> str:

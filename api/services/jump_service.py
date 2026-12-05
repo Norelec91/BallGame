@@ -229,6 +229,7 @@ def finalize_jump(db, ship: Ship, now: int) -> bool:
             add_notification(db, owner.id, msg.jump_interrupted(ship.name))
         return True
 
+    origin_id = ship.current_node_id
     ship.current_node_id = target_id
     ship.destination_node_id = target_id
     ship.next_hop_node_id = None
@@ -246,5 +247,5 @@ def finalize_jump(db, ship: Ship, now: int) -> bool:
     # Jumping off TheConquister37 pays out its throne; landing on it takes the throne.
     from api.services.conquister_planet_service import on_ship_stopped, release_if_left
     release_if_left(db, now)
-    on_ship_stopped(db, ship, now)
+    on_ship_stopped(db, ship, now, came_from=origin_id)
     return True
