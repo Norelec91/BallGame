@@ -55,6 +55,12 @@ def conquister_entered(username: str, place: str) -> str:
     return f"{username} sei in @{place}!"
 
 
+def conquister_left(username: str, place: str, earned: int, ball: str) -> str:
+    """The holder sailed or jumped away on its own: what it banked."""
+    earned_it = f"{earned:,}".replace(",", ".")
+    return f"{username} ha lasciato @{place}.\n{username} hai guadagnato {earned_it} palle {ball}!"
+
+
 def conquister_kicked(username: str, kicked: str, place: str, earned: int, ball: str) -> str:
     earned_it = f"{earned:,}".replace(",", ".")   # Italian thousands separator
     return (

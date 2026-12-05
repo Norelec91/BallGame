@@ -7,7 +7,7 @@ only when it leaves — sailing or jumping away, or being driven out by the next
 pushes it to a neighbouring node. Whatever does not fit in the free hold is lost. A holder that is
 destroyed or deleted forfeits its earnings.
 
-Every entry is announced publicly (Telegram + IRC) with the former bot's wording.
+Every entry, kick and departure is announced publicly (Telegram + IRC) with the former bot's wording.
 
 The planet is a sanctuary (no combat at the node) owned by a system player (CONQUISTER_PLAYER_ID), so
 it can never be claimed, conquered or handed out at registration; terraforming, species and the
@@ -161,6 +161,9 @@ def release_if_left(db, now: Optional[int] = None) -> None:
     _clear(throne)
     add_notification(db, ship.owner_id, msg.conquister_left(ship.name, CONQUISTER_NAME, credited, earned, color))
     _publish_ship(db, ship)
+    owner = db.get(Player, ship.owner_id)
+    if owner is not None:
+        announce(db, ann.conquister_left(owner.username, CONQUISTER_NAME, credited, _ball_label(db, color)[1]))
 
 
 def on_ship_stopped(db, ship: Ship, now: Optional[int] = None) -> None:
