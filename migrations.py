@@ -1216,6 +1216,21 @@ def _m_0061_conquister_return_node(db) -> None:
     _add_node_fk_column(db, "conquister_throne", "return_node_id", "fk_conquister_return_node")
 
 
+def _m_0062_basic_cloaking_for_all(db) -> None:
+    """Every player ship gets a level-1 cloaking module now that the Forge is off and there is no
+    other way to obtain one: create the shared 'Basic Cloaking' base module and mount it on each
+    player ship (owner_id > 0; NPC and system ships keep none) whose cloaking slot is empty. New
+    ships get it at registration (BASE_MODULES in api/services/auth_service.py). Idempotent: ships
+    that already carry a cloak are left alone."""
+    from repositories.items import get_or_create_base_item
+    cloak = get_or_create_base_item(db, "Basic Cloaking", "cloaking", bonus=1)
+    db.flush()
+    db.execute(
+        text("UPDATE ships SET cloaking_id = :c WHERE cloaking_id IS NULL AND owner_id > 0"),
+        {"c": cloak.id},
+    )
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1518,6 +1533,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0061_conquister_return_node",
         "Add ships.voyage_origin_node_id and conquister_throne.return_node_id: a kicked throne holder goes back where it came from",
         _m_0061_conquister_return_node,
+    ),
+    (
+        "0062_basic_cloaking_for_all",
+        "Mount a level-1 'Basic Cloaking' module on every player ship with an empty cloaking slot",
+        _m_0062_basic_cloaking_for_all,
     ),
 ]
 
