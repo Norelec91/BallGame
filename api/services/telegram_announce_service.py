@@ -26,6 +26,12 @@ TELEGRAM_ANNOUNCE_CHAT_ID = os.getenv("TELEGRAM_ANNOUNCE_CHAT_ID", "")
 _API_TIMEOUT_SECONDS = 10
 # Pauses between send attempts on a transient failure (so 3 attempts in all).
 _RETRY_DELAYS_SECONDS = (2, 5)
+# Rate limiting (HTTP 429) is retried after the wait Telegram asks for (`retry_after`, plus a second),
+# capped, up to this many attempts; it does not use up the transient-failure budget above.
+_RATE_LIMIT_ATTEMPTS = 6
+_MAX_RETRY_AFTER_SECONDS = 120
+# One send at a time: a burst of announcements goes out in order instead of racing into the limit.
+_send_lock = threading.Lock()
 
 # A random flavor quote is appended to every announcement. Loaded from the JSON file next
 # to this module (ported from the former bot, intentionally Italian); a missing or empty file
@@ -133,6 +139,14 @@ def is_configured() -> bool:
     return bool(TELEGRAM_BOT_TOKEN and TELEGRAM_ANNOUNCE_CHAT_ID)
 
 
+def _retry_after(body: str) -> int:
+    """The wait Telegram asks for on a 429 (`parameters.retry_after`), or a few seconds if absent."""
+    try:
+        return int(json.loads(body)["parameters"]["retry_after"])
+    except Exception:
+        return 5
+
+
 def _do_send(text: str) -> None:
     if not is_configured():
         return
@@ -144,28 +158,45 @@ def _do_send(text: str) -> None:
         "text": text,
         "disable_web_page_preview": "true",
     }).encode()
-    # Transient failures (connection reset, timeout, 5xx, 429) are retried with a short back-off so
-    # a single network hiccup does not lose the announcement; other 4xx are permanent.
-    for attempt, delay in enumerate((*_RETRY_DELAYS_SECONDS, None), start=1):
-        try:
-            req = urllib.request.Request(url, data=data, method="POST")
-            with urllib.request.urlopen(req, timeout=_API_TIMEOUT_SECONDS) as resp:
-                resp.read()
-            logger.info("Telegram announcement sent%s", f" (attempt {attempt})" if attempt > 1 else "")
-            return
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", "replace")[:200]
-            if exc.code != 429 and exc.code < 500:
-                logger.warning("Telegram announcement failed: HTTP %s %s", exc.code, body)
+    # Transient failures (connection reset, timeout, 5xx) are retried with a short back-off so a
+    # single network hiccup does not lose the announcement; a 429 waits as long as Telegram asks;
+    # other 4xx are permanent.
+    with _send_lock:
+        attempt = failures = limited = 0
+        while True:
+            attempt += 1
+            try:
+                req = urllib.request.Request(url, data=data, method="POST")
+                with urllib.request.urlopen(req, timeout=_API_TIMEOUT_SECONDS) as resp:
+                    resp.read()
+                logger.info("Telegram announcement sent%s", f" (attempt {attempt})" if attempt > 1 else "")
                 return
-            error = f"HTTP {exc.code} {body}"
-        except Exception as exc:
-            error = str(exc)
-        if delay is None:
-            logger.warning("Telegram announcement error, giving up after %d attempts: %s", attempt, error)
-            return
-        logger.warning("Telegram announcement error (attempt %d), retrying in %ss: %s", attempt, delay, error)
-        time.sleep(delay)
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode("utf-8", "replace")[:200]
+                if exc.code == 429:
+                    limited += 1
+                    if limited >= _RATE_LIMIT_ATTEMPTS:
+                        logger.warning("Telegram announcement rate-limited, giving up after %d attempts: %s",
+                                       attempt, body)
+                        return
+                    delay = min(_retry_after(body) + 1, _MAX_RETRY_AFTER_SECONDS)
+                    logger.warning("Telegram announcement rate-limited (attempt %d), retrying in %ss",
+                                   attempt, delay)
+                    time.sleep(delay)
+                    continue
+                if exc.code < 500:
+                    logger.warning("Telegram announcement failed: HTTP %s %s", exc.code, body)
+                    return
+                error = f"HTTP {exc.code} {body}"
+            except Exception as exc:
+                error = str(exc)
+            if failures >= len(_RETRY_DELAYS_SECONDS):
+                logger.warning("Telegram announcement error, giving up after %d attempts: %s", attempt, error)
+                return
+            delay = _RETRY_DELAYS_SECONDS[failures]
+            failures += 1
+            logger.warning("Telegram announcement error (attempt %d), retrying in %ss: %s", attempt, delay, error)
+            time.sleep(delay)
 
 
 def dispatch_announcement(text: str) -> None:
