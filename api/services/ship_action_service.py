@@ -163,6 +163,10 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         if final_dest_id == origin_id:
             server_path = [origin_id]
             onward_eta = 0
+            # Snapped straight back to rest at the origin: this is a stop like any arrival, so
+            # turning back onto TheConquister37 right after leaving it takes the throne again.
+            from api.services.conquister_planet_service import on_ship_stopped
+            on_ship_stopped(db, ship, now)
         else:
             server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
             onward_eta = _path_eta_seconds(db, server_path, speed)
