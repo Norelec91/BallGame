@@ -263,19 +263,20 @@ special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/consta
   in `api/announcement_messages.py`). Ships no longer take the throne by stopping on the planet, and it is
   no longer a default waypoint (`ships.voyage_origin_node_id` and `conquister_throne.return_node_id` are left
   unused).
-- **Chat accounts** (`api/services/chat_link_service.py`): the Profile screen gets a 15-minute link code
-  (`POST /auth/chat-link`, stateless `<player>_<expiry>_<hmac>` signed with the JWT secret). Telegram: the
-  `t.me/<bot>?start=<code>` deep link or `/link <code>` in a private chat sets `players.telegram_user_id`.
-  IRC: `/msg <bot> !link <code>` sets `players.irc_nick`. The IRC side (`irc_announce_service`) acts on a
-  trigger or a link only after a WHOIS shows the nick identified with NickServ (numeric 307). The Telegram
-  poller ignores messages from bots (the TeleIRC bridge), so a line relayed between the chats never counts twice.
+- **Chat accounts** (`api/services/chat_link_service.py`): the request starts in the chat, `/link <game username>`
+  to the Telegram bot or `!link <game username>` on IRC. It stores a `chat_link_requests` row (15-minute TTL) and
+  pushes a `chat_link_request` SSE event: the game shows a confirm/decline pop-up (`ChatLinkModal.svelte`, also
+  listed in Profile), and only a confirmed request sets `players.telegram_user_id` / `players.irc_nick`. Profile
+  can unlink either (`/auth/chat-links` endpoints). The IRC side (`irc_announce_service`) acts on a trigger or a
+  link only after a WHOIS shows the nick identified with NickServ (numeric 307). The Telegram poller ignores
+  messages from bots (the TeleIRC bridge), so a line relayed between the chats never counts twice.
 
 ## Telegram bot (TheConquister37 trigger)
 
 `api/services/telegram_conquister_service.py` is the Telegram side of TheConquister37: the trigger phrase
 (default `We @TheConquister37`) written in the group takes the game's throne for the sender's linked account,
-and `/start <code>` / `/link <code>` in a private chat link an account (see the TheConquister37 section above).
-It answers nothing else.
+and `/link <game username>` asks to link the sender to an account (see the TheConquister37 section above);
+`/start` explains how. It answers nothing else.
 
 - Inbound messages are read by a long-polling `getUpdates` loop in a background daemon thread, started from
   the `api/main.py` lifespan. It runs only when `TELEGRAM_CONQUISTER_ENABLED` is truthy and `TELEGRAM_BOT_TOKEN`

@@ -1,9 +1,9 @@
 """Telegram group bot for TheConquister37: the "We @TheConquister37" trigger and account linking.
 
 Writing the trigger phrase in the group takes the game's TheConquister37 throne for the game account
-linked to the sender (api/services/conquister_planet_service.claim_from_chat). A player links the account
-with a code from the web app's Profile, sent to the bot in a private chat as "/start <code>" (the t.me
-deep link) or "/link <code>" (api/services/chat_link_service.py). Nothing else is answered. Messages from
+linked to the sender (api/services/conquister_planet_service.claim_from_chat). "/link <game username>"
+asks to link the sender to that account, which the player confirms in the game
+(api/services/chat_link_service.py); "/start" explains how. Nothing else is answered. Messages from
 bots (the TeleIRC bridge) are ignored: the IRC side handles IRC lines itself
 (api/services/irc_announce_service.py).
 
@@ -119,14 +119,14 @@ def _process_message(message: dict) -> None:
         return
     # Strip a "@botname" suffix so commands work both in DMs and groups.
     command = text.split()[0].split("@", 1)[0].lower()
-    parts = text.split()
-    if command in ("/start", "/link") and len(parts) > 1:
-        # Only in a private chat, so the code is not exposed in the group.
-        if chat.get("type") != "private":
-            _send_message(chat_id, "Mandami il codice in privato, non nel gruppo.")
+    parts = text.split(None, 1)
+    if command in ("/start", "/link"):
+        logger.info("Telegram %s from a %s chat", command, chat.get("type"))
+        if command == "/start" or len(parts) < 2:
+            _send_message(chat_id, chat_link_service.HOWTO_TELEGRAM)
             return
-        _send_message(chat_id, chat_link_service.link_telegram_now(parts[1], sender.get("id"),
-                                                                   sender.get("username")))
+        _send_message(chat_id, chat_link_service.request_telegram_now(parts[1].strip(), sender.get("id"),
+                                                                      sender.get("username")))
 
 
 # --- Background poller ---

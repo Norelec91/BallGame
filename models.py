@@ -356,6 +356,20 @@ class Faction(Base):
     leader     = relationship("Player", foreign_keys=[leader_id])
 
 
+class ChatLinkRequest(Base):
+    """A pending request, made from a chat ("/link <username>" on Telegram, "!link <username>" on IRC), to
+    link that chat account to a game account; the player confirms or declines it in the game. Expires
+    after CHAT_LINK_REQUEST_TTL. See api/services/chat_link_service.py."""
+    __tablename__ = "chat_link_requests"
+
+    id               = Column(BigInteger, primary_key=True, autoincrement=True)
+    player_id        = Column(BigInteger, ForeignKey("players.id", name="fk_chat_link_requests_player", ondelete="CASCADE"), nullable=False, index=True)
+    kind             = Column(String(16), nullable=False)   # "telegram" | "irc"
+    telegram_user_id = Column(BigInteger, nullable=True)
+    handle           = Column(String(32), nullable=True)    # Telegram @username or the IRC nick
+    created_at       = Column(BigInteger, nullable=False)
+
+
 class FactionInvite(Base):
     """A pending invitation for a player to join a faction (invite-only membership). The invitee accepts
     or declines; one row per (faction, invitee). Cleared on accept/decline and on faction disband."""

@@ -1,95 +1,151 @@
 """Link a game account to a Telegram user and/or an IRC nick, so the player can take TheConquister37
 by writing the trigger phrase in the chats (api/services/conquister_planet_service.claim_from_chat).
 
-The web app issues a short-lived link code (POST /auth/chat-link). The player hands it to the bot:
-on Telegram with "/start <code>" (the t.me deep link) or "/link <code>" in a private chat; on IRC with
-"!link <code>" in a private message, accepted only from a nick identified with NickServ (the IRC
-side checks that with WHOIS before calling link_irc). Codes are stateless: "<player id>_<expiry>_<hmac>",
-signed with the JWT secret, so nothing is stored until the link is made.
+The request starts in the chat: "/link <game username>" to the Telegram bot, or "!link <game username>"
+on IRC (accepted only from a nick identified with NickServ: the IRC side checks that with WHOIS first).
+It creates a ChatLinkRequest and pushes a 'chat_link_request' SSE event, so the game shows the player a
+confirm/decline pop-up; only a confirmed request links the account. Requests expire after
+CHAT_LINK_REQUEST_TTL. The player can unlink either chat account from the Profile.
 
 Chat replies are intentionally in Italian, like the rest of the Telegram/IRC game text (see CLAUDE.md).
 """
-import hashlib
-import hmac
 import logging
 import time
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy import func
 
 from game.constants import CONQUISTER_NAME
-from models import Player
+from models import ChatLinkRequest, Player
+from api.services.after_commit import publish_after_commit
+from repositories.notifications import add_notification
 
 logger = logging.getLogger(__name__)
 
-LINK_CODE_TTL_SECONDS = 15 * 60
-_SIG_CHARS = 12
+CHAT_LINK_REQUEST_TTL = 15 * 60
 TRIGGER_PHRASE = f"We @{CONQUISTER_NAME}"
+KINDS = ("telegram", "irc")
+_LABEL = {"telegram": "Telegram", "irc": "IRC"}
 
 
-def _sign(player_id: int, expires: int) -> str:
-    from api.services.auth_service import SECRET_KEY
-    digest = hmac.new(SECRET_KEY.encode(), f"chat-link:{player_id}:{expires}".encode(), hashlib.sha256)
-    return digest.hexdigest()[:_SIG_CHARS]
+# ── chat side ──────────────────────────────────────────────────────────────────────────────────────
+def _game_player(db, username: str) -> Optional[Player]:
+    """A real (non-system) player by username, case-insensitive."""
+    return (db.query(Player)
+            .filter(func.lower(Player.username) == (username or "").strip().lower(), Player.id > 0)
+            .one_or_none())
 
 
-def make_link_code(player_id: int, now: Optional[int] = None) -> tuple[str, int]:
-    """A fresh link code for the player and its expiry (epoch seconds)."""
-    expires = (int(time.time()) if now is None else now) + LINK_CODE_TTL_SECONDS
-    return f"{player_id}_{expires}_{_sign(player_id, expires)}", expires
+def _handle_label(req: ChatLinkRequest) -> str:
+    if req.kind == "telegram":
+        return f"@{req.handle}" if req.handle else "an account without a username"
+    return req.handle or "?"
 
 
-def verify_link_code(code: str, now: Optional[int] = None) -> Optional[int]:
-    """The player id a valid, unexpired code was issued for; None otherwise."""
-    try:
-        pid_s, exp_s, sig = (code or "").strip().split("_")
-        player_id, expires = int(pid_s), int(exp_s)
-    except ValueError:
-        return None
-    if expires < (int(time.time()) if now is None else now):
-        return None
-    if not hmac.compare_digest(sig, _sign(player_id, expires)):
-        return None
-    return player_id
+def request_payload(req: ChatLinkRequest) -> dict:
+    return {"id": req.id, "kind": req.kind, "kind_label": _LABEL[req.kind], "handle": _handle_label(req),
+            "expires_at": req.created_at + CHAT_LINK_REQUEST_TTL}
 
 
-def _player_for_code(db, code: str) -> Optional[Player]:
-    player_id = verify_link_code(code)
-    return db.get(Player, player_id) if player_id is not None else None
-
-
-_BAD_CODE = "Codice non valido o scaduto: generane uno nuovo dal Profilo della web app."
-
-
-def link_telegram(db, code: str, telegram_user_id: int, telegram_username: Optional[str]) -> str:
-    """Link the Telegram user to the code's player (moving it off any other account). Returns the reply."""
-    player = _player_for_code(db, code)
+def _request(db, kind: str, username: str, telegram_user_id: Optional[int], handle: Optional[str]) -> str:
+    player = _game_player(db, username)
     if player is None:
-        return _BAD_CODE
-    for other in db.query(Player).filter(Player.telegram_user_id == telegram_user_id, Player.id != player.id):
-        other.telegram_user_id = None
-        other.telegram_username = None
+        return f'Nessun giocatore si chiama "{username}". Usa il tuo nome utente del gioco.'
+    # One pending request per (player, kind): a newer one replaces it.
+    db.query(ChatLinkRequest).filter(ChatLinkRequest.player_id == player.id,
+                                     ChatLinkRequest.kind == kind).delete(synchronize_session=False)
+    req = ChatLinkRequest(player_id=player.id, kind=kind, telegram_user_id=telegram_user_id,
+                          handle=(handle or "")[:32] or None, created_at=int(time.time()))
+    db.add(req)
     db.flush()
-    player.telegram_user_id = telegram_user_id
-    player.telegram_username = (telegram_username or "")[:32] or None
-    logger.info("Telegram user linked to player %d", player.id)
-    return (f"Fatto! Questo account Telegram è collegato a {player.username}. "
-            f'Scrivi "{TRIGGER_PHRASE}" nel gruppo per prendere il trono.')
+    add_notification(db, player.id, f"{_LABEL[kind]} {_handle_label(req)} asked to link to your account: "
+                                    "confirm or decline it in the game (Profile).")
+    publish_after_commit(db, player.id, "chat_link_request", request_payload(req))
+    logger.info("Chat link requested (%s) for player %d", kind, player.id)
+    return (f"Richiesta inviata a {player.username}: conferma nel gioco (compare una finestra, "
+            "oppure Profilo) entro 15 minuti.")
 
 
-def link_irc(db, code: str, nick: str) -> str:
-    """Link the (NickServ-identified) IRC nick to the code's player. Returns the reply."""
-    player = _player_for_code(db, code)
-    if player is None:
-        return _BAD_CODE
-    nick = nick[:32]
-    for other in db.query(Player).filter(func.lower(Player.irc_nick) == nick.lower(), Player.id != player.id):
-        other.irc_nick = None
-    db.flush()
-    player.irc_nick = nick
-    logger.info("IRC nick linked to player %d", player.id)
-    return (f"Fatto! Il nick {nick} è collegato a {player.username}. "
-            f'Scrivi "{TRIGGER_PHRASE}" nel canale per prendere il trono.')
+def request_telegram_now(username: str, telegram_user_id: int, telegram_username: Optional[str]) -> str:
+    from database import get_db
+    with get_db() as db:
+        return _request(db, "telegram", username, telegram_user_id, telegram_username)
+
+
+def request_irc_now(username: str, nick: str) -> str:
+    from database import get_db
+    with get_db() as db:
+        return _request(db, "irc", username, None, nick)
+
+
+# ── game side ──────────────────────────────────────────────────────────────────────────────────────
+def pending_requests(db, player: Player) -> list[ChatLinkRequest]:
+    """The player's unexpired requests (expired ones are dropped on the way)."""
+    cutoff = int(time.time()) - CHAT_LINK_REQUEST_TTL
+    db.query(ChatLinkRequest).filter(ChatLinkRequest.player_id == player.id,
+                                     ChatLinkRequest.created_at < cutoff).delete(synchronize_session=False)
+    return (db.query(ChatLinkRequest).filter(ChatLinkRequest.player_id == player.id)
+            .order_by(ChatLinkRequest.id.asc()).all())
+
+
+def links_payload(db, player: Player) -> dict:
+    return {
+        "telegram": (f"@{player.telegram_username}" if player.telegram_username else "linked")
+                    if player.telegram_user_id else None,
+        "irc": player.irc_nick,
+        "pending": [request_payload(r) for r in pending_requests(db, player)],
+        "trigger": TRIGGER_PHRASE,
+    }
+
+
+def _own_request(db, player: Player, request_id: int) -> ChatLinkRequest:
+    req = next((r for r in pending_requests(db, player) if r.id == request_id), None)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Link request not found or expired")
+    return req
+
+
+def confirm_request(db, player: Player, request_id: int) -> None:
+    req = _own_request(db, player, request_id)
+    if req.kind == "telegram":
+        for other in db.query(Player).filter(Player.telegram_user_id == req.telegram_user_id,
+                                             Player.id != player.id):
+            other.telegram_user_id = other.telegram_username = None
+        db.flush()
+        player.telegram_user_id = req.telegram_user_id
+        player.telegram_username = req.handle
+    else:
+        for other in db.query(Player).filter(func.lower(Player.irc_nick) == req.handle.lower(),
+                                             Player.id != player.id):
+            other.irc_nick = None
+        db.flush()
+        player.irc_nick = req.handle
+    db.delete(req)
+    logger.info("Chat link confirmed (%s) for player %d", req.kind, player.id)
+
+
+def decline_request(db, player: Player, request_id: int) -> None:
+    db.delete(_own_request(db, player, request_id))
+
+
+def unlink(db, player: Player, kind: str) -> None:
+    if kind not in KINDS:
+        raise HTTPException(status_code=404, detail="Unknown chat")
+    if kind == "telegram":
+        player.telegram_user_id = player.telegram_username = None
+    else:
+        player.irc_nick = None
+
+
+# ── the trigger ────────────────────────────────────────────────────────────────────────────────────
+HOWTO_TELEGRAM = ("Per collegare il tuo account di gioco scrivimi /link <nome utente del gioco>, "
+                  "poi conferma nel gioco.")
+NOT_LINKED_TELEGRAM = ("Per prendere il trono collega prima il tuo account di gioco: "
+                       "scrivi /link <nome utente del gioco> e conferma nel gioco.")
+NOT_LINKED_IRC = ("Per prendere il trono collega prima il tuo account di gioco: "
+                  "scrivimi in privato !link <nome utente del gioco> e conferma nel gioco.")
+NOT_IDENTIFIED_IRC = "Il tuo nick non è identificato con NickServ: identificati e riprova."
 
 
 def player_for_telegram(db, telegram_user_id: int) -> Optional[Player]:
@@ -98,13 +154,6 @@ def player_for_telegram(db, telegram_user_id: int) -> Optional[Player]:
 
 def player_for_irc(db, nick: str) -> Optional[Player]:
     return db.query(Player).filter(func.lower(Player.irc_nick) == nick.lower()).one_or_none()
-
-
-NOT_LINKED_TELEGRAM = ("Per prendere il trono collega prima il tuo account di gioco: "
-                       "Profilo nella web app → Chat → Collega Telegram.")
-NOT_LINKED_IRC = ("Per prendere il trono collega prima il tuo account di gioco: genera un codice dal Profilo "
-                  "della web app e scrivimi in privato: !link <codice>")
-NOT_IDENTIFIED_IRC = "Il tuo nick non è identificato con NickServ: identificati e riprova."
 
 
 def claim_by_telegram(telegram_user_id: int) -> Optional[str]:
@@ -128,15 +177,3 @@ def claim_by_irc(nick: str) -> Optional[str]:
         if player is None:
             return NOT_LINKED_IRC
         return claim_from_chat(db, player)
-
-
-def link_telegram_now(code: str, telegram_user_id: int, telegram_username: Optional[str]) -> str:
-    from database import get_db
-    with get_db() as db:
-        return link_telegram(db, code, telegram_user_id, telegram_username)
-
-
-def link_irc_now(code: str, nick: str) -> str:
-    from database import get_db
-    with get_db() as db:
-        return link_irc(db, code, nick)

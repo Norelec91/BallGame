@@ -2,7 +2,8 @@
   // Manage Profile screen — ported from app-profile.js. Username (read-only), password change, and
   // the player color picker. Color/password are committed together by Save (nothing saves on a swatch
   // click). Reuses the auth helpers from app-core (external).
-  import { S, api, errorMessage, showTopAlert, saveAuth, navigate, PLAYER_COLORS } from '../lib/app-core.js';
+  import { onMount, onDestroy } from 'svelte';
+  import { S, api, errorMessage, showTopAlert, saveAuth, navigate, onSSEEvent, PLAYER_COLORS } from '../lib/app-core.js';
   import { sStore } from './store.js';
 
   // Track the global player so the display reflects any reassignment (e.g. saveAuth after a profile save).
@@ -14,21 +15,28 @@
   let pendingColorIndex = savedColorIndex;   // '' / null = Auto (id-rotation color)
   let saving = false;
 
-  // TheConquister37 is taken from the chats: link this account to Telegram / IRC with a short-lived code.
-  let link = null;
-  let linking = false;
-  async function makeLinkCode() {
-    linking = true;
-    try { link = await api('POST', '/auth/chat-link'); }
-    catch (e) { showTopAlert('err', errorMessage(e)); }
-    finally { linking = false; }
+  // TheConquister37 is taken from the chats. A chat account asks to link with "/link <username>" there;
+  // the request is confirmed here or in the pop-up (ChatLinkModal), and a link can be removed.
+  let links = null;
+  let linkBusy = false;
+  async function loadLinks() {
+    try { links = await api('GET', '/auth/chat-links'); } catch (e) { /* the section just stays empty */ }
   }
-  async function refreshLinks() {
-    try { saveAuth(await api('GET', '/auth/me'), S.token); showTopAlert('ok', 'Links refreshed.'); }
-    catch (e) { showTopAlert('err', errorMessage(e)); }
+  async function linkAction(method, path, okText) {
+    linkBusy = true;
+    try {
+      links = await api(method, path);
+      saveAuth(await api('GET', '/auth/me'), S.token);
+      if (okText) showTopAlert('ok', okText);
+    } catch (e) { showTopAlert('err', errorMessage(e)); }
+    finally { linkBusy = false; }
   }
-  $: tgLink = link?.telegram_bot ? `https://t.me/${link.telegram_bot}?start=${link.code}` : null;
-  $: linkExpires = link ? new Date(link.expires_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const unlinkChat = (kind, label) => linkAction('DELETE', `/auth/chat-links/${kind}`, `${label} unlinked.`);
+  const confirmLink = (r) => linkAction('POST', `/auth/chat-links/requests/${r.id}/confirm`, `${r.kind_label} ${r.handle} linked.`);
+  const declineLink = (r) => linkAction('POST', `/auth/chat-links/requests/${r.id}/decline`, null);
+  onMount(loadLinks);
+  const offLinkReq = onSSEEvent('chat_link_request', loadLinks);
+  onDestroy(() => offLinkReq && offLinkReq());
 
   async function save() {
     if (newPw && newPw !== confirmPw) { showTopAlert('err', 'Passwords do not match.'); return; }
@@ -106,40 +114,34 @@
       <span>Chat · TheConquister37</span>
     </div>
     <p class="profile-chat-help">
-      TheConquister37 is taken from the chats: write <b>{link?.trigger || 'We @TheConquister37'}</b> in the
-      Telegram group or the IRC channel. Link your chat accounts first.
+      TheConquister37 is taken from the chats: write <b>{links?.trigger || 'We @TheConquister37'}</b> in the
+      Telegram group or the IRC channel. To link a chat account, write there
+      <code>/link {username}</code> (Telegram, to NorelecBot) or <code>/msg NorelecBot !link {username}</code>
+      (IRC, identified with NickServ), then confirm here.
     </p>
     <div class="profile-account-block">
       <div class="row profile-account-row">
         <span class="label">Telegram</span>
-        <span class="value">{$player?.telegram_user_id ? ($player.telegram_username ? '@' + $player.telegram_username : 'linked') : 'not linked'}</span>
+        <span class="value">{links?.telegram || 'not linked'}
+          {#if links?.telegram}<button class="btn btn-ghost btn-sm" type="button" disabled={linkBusy} on:click={() => unlinkChat('telegram', 'Telegram')}>Unlink</button>{/if}
+        </span>
       </div>
       <div class="row profile-account-row">
         <span class="label">IRC</span>
-        <span class="value">{$player?.irc_nick || 'not linked'}</span>
+        <span class="value">{links?.irc || 'not linked'}
+          {#if links?.irc}<button class="btn btn-ghost btn-sm" type="button" disabled={linkBusy} on:click={() => unlinkChat('irc', 'IRC')}>Unlink</button>{/if}
+        </span>
       </div>
     </div>
-    {#if link}
+    {#each links?.pending || [] as r (r.id)}
       <div class="profile-chat-help">
-        <div>Code (valid until {linkExpires}): <code class="profile-link-code">{link.code}</code></div>
-        {#if tgLink}
-          <div>Telegram: <a href={tgLink} target="_blank" rel="noopener">open the bot and press Start</a>, or send it <code>/link {link.code}</code> privately.</div>
-        {:else}
-          <div>Telegram: send the bot <code>/link {link.code}</code> in a private chat.</div>
-        {/if}
-        {#if link.irc_nick}
-          <div>IRC ({link.irc_server}): identify with NickServ, then <code>/msg {link.irc_nick} !link {link.code}</code></div>
-        {/if}
+        <div>{r.kind_label} <b>{r.handle}</b> asked to link to your account.</div>
+        <div class="profile-actions-inline">
+          <button class="btn btn-ghost" type="button" disabled={linkBusy} on:click={() => declineLink(r)}>Decline</button>
+          <button class="btn btn-primary" type="button" disabled={linkBusy} on:click={() => confirmLink(r)}>Confirm</button>
+        </div>
       </div>
-    {/if}
-    <div class="profile-actions-inline">
-      <button class="btn btn-primary btn-full" type="button" on:click={makeLinkCode} disabled={linking}>
-        {link ? 'New link code' : 'Link Telegram / IRC'}
-      </button>
-      {#if link}
-        <button class="btn btn-ghost btn-full" type="button" on:click={refreshLinks}>I linked it — refresh</button>
-      {/if}
-    </div>
+    {/each}
   </section>
 
   <section class="section profile-section">

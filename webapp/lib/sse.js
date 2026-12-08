@@ -170,6 +170,10 @@ function startSSE() {
   _on(src, 'faction_invite', (data) => {
     (_sseHandlers['faction_invite'] || []).forEach(fn => fn(data));
   });
+  // Named event: a chat account asked to link to this player (drives the confirm/decline modal)
+  _on(src, 'chat_link_request', (data) => {
+    (_sseHandlers['chat_link_request'] || []).forEach(fn => fn(data));
+  });
   // Named event: incoming faction (members-only) chat message
   _on(src, 'faction_chat', (data) => {
     (_sseHandlers['faction_chat'] || []).forEach(fn => fn(data));

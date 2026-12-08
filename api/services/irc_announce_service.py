@@ -3,8 +3,9 @@
 The IRC counterpart of telegram_announce_service: every public announcement (new players,
 conquests, combat outcomes, deploy change logs) is also said in one IRC channel. Ported from the
 former norelecbot's IRC front end. It also listens for TheConquister37: "We @TheConquister37" in the
-channel takes the throne for the game account linked to the sender's nick, and "!link <code>" in a
-private message links the nick to an account (api/services/chat_link_service.py). Both are honoured
+channel takes the throne for the game account linked to the sender's nick, and "!link <game username>"
+in a private message asks to link the nick to that account, confirmed by the player in the game
+(api/services/chat_link_service.py). Both are honoured
 only for a nick identified with NickServ, checked with WHOIS (numeric 307) before acting, so nobody can
 claim under someone else's nick.
 
@@ -136,7 +137,7 @@ def _run_action(action: str, nick: str, argument: str, identified: bool) -> None
             elif reply:
                 _reply("PRIVMSG", IRC_CHANNEL, reply)
         elif action == "link":
-            _reply("NOTICE", nick, chat_link_service.link_irc_now(argument, nick))
+            _reply("NOTICE", nick, chat_link_service.request_irc_now(argument, nick))
     except Exception:
         logger.exception("IRC chat action %s failed", action)
 
@@ -148,11 +149,11 @@ def _on_message(sock, sender: str, target: str, text: str, nick: str) -> None:
     if target.lower() == IRC_CHANNEL.lower() and text == TRIGGER:
         action, argument = "claim", ""
     elif target.lower() == nick.lower() and text.split()[:1] and text.split()[0].lower() == "!link":
-        parts = text.split()
+        parts = text.split(None, 1)
         if len(parts) < 2:
-            _reply("NOTICE", sender, "Uso: !link <codice> (il codice si genera dal Profilo della web app)")
+            _reply("NOTICE", sender, "Uso: !link <nome utente del gioco>, poi conferma nel gioco.")
             return
-        action, argument = "link", parts[1]
+        action, argument = "link", parts[1].strip()
     else:
         return
     key = sender.lower()
