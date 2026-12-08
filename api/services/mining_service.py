@@ -3,8 +3,14 @@ import time
 from dataclasses import dataclass
 
 from api.services.concurrency import lock_planet
-from game.economy import ball_capacity, ball_production_rate
+from game.economy import ball_capacity, ball_production_rate, production_efficiency
+from models import Planet
 from repositories.inventory import planet_balls, planet_total_units, store_balls_to_planet
+
+
+def owned_planet_count(db, owner_id) -> int:
+    """Planets a player owns right now (drives the claim cost and the production efficiency)."""
+    return db.query(Planet).filter(Planet.owner_id == owner_id).count()
 
 
 @dataclass
@@ -27,7 +33,7 @@ def apply_planet_mining(db, planet, now: int | None = None) -> PlanetMiningResul
         planet.last_mine_check = now
         return PlanetMiningResult(current_balls, current_balls, 0, False)
 
-    rate = ball_production_rate(planet.level)
+    rate = ball_production_rate(planet.level) * production_efficiency(owned_planet_count(db, planet.owner_id))
     if rate <= 0:
         planet.last_mine_check = now
         return PlanetMiningResult(current_balls, current_balls, 0, False)

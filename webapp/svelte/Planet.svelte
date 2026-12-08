@@ -72,10 +72,18 @@
     const rgb = t < 0.5 ? mix(red, yellow, t / 0.5) : mix(yellow, green, (t - 0.5) / 0.5);
     return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
   }
+  // Planets a player owns (S.planets carries every world on the map with its owner).
+  const ownedBy = (ownerId) => (ownerId == null ? 0 : (S.planets || []).filter((pl) => pl.owner_id === ownerId).length);
+  // Mirrors game/economy.production_efficiency / claim_cost.
+  function productionEfficiency(owned) {
+    const full = Number(GAME.PRODUCTION_FULL_PLANETS || 20);
+    return owned <= full ? 1 : Math.sqrt(full / owned);
+  }
+  const claimCostFor = (owned) => Math.round(Number(GAME.CLAIM_BALL_COST) * Number(GAME.CLAIM_COST_GROWTH || 1) ** Math.max(0, owned - 1));
   const bioCount = (p, attr) => Math.max(0, Math.min(_BIO_SPECIES_MAX, Number(p[attr] || 0)));
   function biosphereDiagnostics(p) {
     const level = calcLevel(p.atmosphere, p.temperature);
-    const production = p.production_rate ?? 0;
+    const production = Math.round((p.production_rate ?? 0) * productionEfficiency(ownedBy(p.owner_id)) * 100) / 100;
     const missing = _BIO_CHAIN.find((s) => bioCount(p, s.attr) < 1);
     const weakest = _BIO_CHAIN.reduce((cur, s) => (!cur ? s : bioCount(p, s.attr) < bioCount(p, cur.attr) ? s : cur), null);
     let tone = 'good', bioType = null;
@@ -216,6 +224,7 @@
   // Owner/presence gates are DERIVED (reactive) from the live ship/player stores + p, so they stay correct
   // when the planet is conquered or the ship moves/arrives while this screen is open — not just at load().
   const playerStore = sStore('player');
+  const planetsStore = sStore('planets');
   const shipStore = sStore('ship');
   let canAct = false;       // enemy view with ship in orbit
   let planetItems = [];     // owner deposit
@@ -247,7 +256,7 @@
   $: depositCapacity = p?.ball_capacity ?? 0;
   $: depositPct = depositCapacity > 0 ? Math.min(100, Math.round((depositSummary.total / depositCapacity) * 100)) : 0;
   $: depositTone = depositPct > 90 ? 'blocking' : depositPct > 70 ? 'limiting' : 'ready';
-  $: claimCost = GAME.CLAIM_BALL_COST;
+  $: claimCost = claimCostFor(($planetsStore || []).filter((pl) => pl.owner_id === $playerStore?.id).length);
   $: claimColor = GAME.CLAIM_BALL_COLOR || 'gray';
   $: claimHave = ballQty(claimShipItems, claimColor);
   // gate-dependent derivations reference gateTick + p + S.ship so they recompute on the 1s tick.

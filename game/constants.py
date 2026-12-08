@@ -134,6 +134,13 @@ SHIP_REPAIR_AWAY_MULTIPLIER = 2   # repairs away from one of your own colonies c
 # the ship) = one hour of base production (1/s).
 CLAIM_BALL_COLOR = "gray"
 CLAIM_BALL_COST = 3_600
+# Each planet already owned makes the next claim dearer: CLAIM_BALL_COST x CLAIM_COST_GROWTH^(owned-1)
+# (game/economy.claim_cost), so a big empire cannot snowball the free pool.
+CLAIM_COST_GROWTH = 1.1
+# Diminishing returns: while a player owns at most PRODUCTION_FULL_PLANETS planets each produces at its
+# full rate; past that every planet of theirs produces sqrt(PRODUCTION_FULL_PLANETS / owned) of it
+# (game/economy.production_efficiency), so total income keeps growing, but ever slower.
+PRODUCTION_FULL_PLANETS = 20
 
 # TheConquister37: a special sanctuary planet, the "throne" of the former Telegram game. One ship at a
 # time sits on it; whoever stops there drives the previous holder out (pushed to a neighbouring node)

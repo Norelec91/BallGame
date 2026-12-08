@@ -17,13 +17,13 @@ from game.combat import ShipCombatStats, resolve_ship_vs_garrison
 from game.constants import (
     BIO_ENERGY_COST,
     CLAIM_BALL_COLOR,
-    CLAIM_BALL_COST,
     GARRISON_ATK_DEF_BONUS,
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_WATCH_PER_LEVEL,
 )
 from game.economy import (
+    claim_cost,
     ball_capacity,
     effective_attack,
     effective_cloaking,
@@ -40,6 +40,7 @@ from models import ItemCatalog, Planet, Player, Ship
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.planet_events import publish_planet_ownership
 from api.services.concurrency import lock_for_action
+from api.services.mining_service import owned_planet_count
 from api.services.conquister_planet_service import require_not_conquister
 from api.services.npc_player_service import (
     enforce_npc_last_planet_capital,
@@ -570,10 +571,11 @@ def claim_planet(db, ship: Ship, planet: Planet, name: str, debug: bool = False)
 
     name = validate_planet_name(db, name, planet.node_id)
 
-    if not debug and not pay_ship_balls(db, ship, CLAIM_BALL_COST, color=CLAIM_BALL_COLOR):
+    cost = claim_cost(owned_planet_count(db, ship.owner_id))
+    if not debug and not pay_ship_balls(db, ship, cost, color=CLAIM_BALL_COLOR):
         raise HTTPException(
             status_code=400,
-            detail=f"Not enough {CLAIM_BALL_COLOR} balls in hold (need {CLAIM_BALL_COST:,})",
+            detail=f"Not enough {CLAIM_BALL_COLOR} balls in hold (need {cost:,})",
         )
 
     initialize_claimed_planet(planet, ship.owner_id, name, int(time.time()))

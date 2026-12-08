@@ -85,6 +85,8 @@ const GAME = {
   TERRAFORM_ENERGY_MIN: 1,
   BIO_ENERGY_COST: 100,
   CLAIM_BALL_COST: 3_600,
+  CLAIM_COST_GROWTH: 1.1,
+  PRODUCTION_FULL_PLANETS: 20,
   MODULE_UPGRADE_BASE_COST: 3_600,
   MODULE_UPGRADE_FACTOR: 1.5,
   FORGE_ENABLED: 0,   // boolean on the server (0 == False); numeric so the startup check parses it

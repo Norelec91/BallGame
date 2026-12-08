@@ -8,6 +8,9 @@ from .constants import (
     TERRAFORM_ENERGY_MIN,
     BALL_CAPACITY_PER_LEVEL,
     BALL_PRODUCTION_PER_LEVEL,
+    CLAIM_BALL_COST,
+    CLAIM_COST_GROWTH,
+    PRODUCTION_FULL_PLANETS,
     MODULE_UPGRADE_BASE_COST,
     MODULE_UPGRADE_FACTOR,
     MAX_SHIP_LEVEL,
@@ -27,6 +30,19 @@ from .constants import (
 def ball_production_rate(level: int) -> int:
     """Balls produced per second by a planet at the given level."""
     return (max(0, level or 0) + 1) * BALL_PRODUCTION_PER_LEVEL
+
+
+def production_efficiency(owned: int) -> float:
+    """Share of its full rate every planet of a player owning `owned` planets produces: 1 up to
+    PRODUCTION_FULL_PLANETS, then sqrt(PRODUCTION_FULL_PLANETS / owned)."""
+    if owned <= PRODUCTION_FULL_PLANETS:
+        return 1.0
+    return (PRODUCTION_FULL_PLANETS / owned) ** 0.5
+
+
+def claim_cost(owned: int) -> int:
+    """Balls (CLAIM_BALL_COLOR) to claim one more planet when already owning `owned`."""
+    return round(CLAIM_BALL_COST * CLAIM_COST_GROWTH ** max(0, owned - 1))
 
 
 def ball_capacity(level: int) -> int:
