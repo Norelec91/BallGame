@@ -1,8 +1,8 @@
 """Public flavor-quote endpoint.
 
 Serves a random quote from the announcer pool (api/services/announcer_quotes.json, the same
-collection the Telegram announcer appends to its posts and the conquister minigame grows with
-/addquote). Public and read-only, like /health: no player context is needed.
+collection the Telegram announcer appends to its posts). Public and read-only, like /health: no
+player context is needed.
 """
 from fastapi import APIRouter, HTTPException
 

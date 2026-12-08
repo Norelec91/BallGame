@@ -28,6 +28,8 @@ class Player(Base):
         UniqueConstraint("username", name="uq_players_username"),
         # Usernames are unique regardless of case ("giangiui" is taken once "Giangiui" exists).
         Index("uq_players_username_lower", text("lower(username)"), unique=True),
+        # One game account per identified IRC nick (IRC nicks are case-insensitive).
+        Index("uq_players_irc_nick_lower", text("lower(irc_nick)"), unique=True),
     )
 
     id                = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -35,6 +37,9 @@ class Player(Base):
     password_hash     = Column(String(255), nullable=True)
     telegram_user_id  = Column(BigInteger, nullable=True)
     telegram_username = Column(String(32), nullable=True)
+    # The NickServ-identified IRC nick linked to this account (api/services/chat_link_service.py):
+    # writing the trigger phrase in the IRC channel takes TheConquister37 for this player.
+    irc_nick          = Column(String(32), nullable=True)
     is_owner          = Column(Boolean,    default=False)
     is_admin          = Column(Boolean,    default=False)
     # The faction this player belongs to, or NULL when unaffiliated. SET NULL on faction delete so a

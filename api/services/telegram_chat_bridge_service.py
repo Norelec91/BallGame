@@ -6,7 +6,7 @@ external planet-chat messages and pushed live to players present at the bridged 
 
 There must remain exactly ONE Telegram getUpdates consumer, so inbound is driven by the existing conquister
 poller (it calls maybe_handle); this module never starts its own poll loop. Fire-and-forget and DB access are
-self-contained here (a short-lived session), mirroring telegram_map_service; nothing raises into callers.
+self-contained here (a short-lived DB session); nothing raises into callers.
 """
 import logging
 import os

@@ -231,9 +231,6 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
         if outcome.ship_destroyed:
             # The raider was destroyed; nothing left to announce arrival for (and `ship` is now gone).
             return True
-        # Stopping on TheConquister37 takes its throne (no-op on any other node).
-        from api.services.conquister_planet_service import on_ship_stopped
-        on_ship_stopped(db, ship, now)
 
     arriving_cloaking = effective_cloaking(db, ship)
     ship_payload = _ship_payload(db, ship)
@@ -476,13 +473,6 @@ def _tick_replenish_planets():
             broadcast_after_commit(db, "galaxy_updated", {})
 
 
-def _tick_conquister(now: int):
-    """Pay out and free TheConquister37's throne if its holder left by a path no hook saw."""
-    from api.services.conquister_planet_service import release_if_left
-    with get_db() as db:
-        release_if_left(db, now)
-
-
 def run_tick():
     """Apply one full background tick. Safe to call repeatedly."""
     tick_lock = _acquire_tick_lock()
@@ -520,10 +510,6 @@ def run_tick():
             _tick_npc_offensive(now)
         except Exception:
             logger.exception("Error running NPC offensive")
-        try:
-            _tick_conquister(now)
-        except Exception:
-            logger.exception("Error updating the TheConquister37 throne")
     finally:
         _release_tick_lock(tick_lock)
         logger.info("Tick completed in %.2fs", time.perf_counter() - started)

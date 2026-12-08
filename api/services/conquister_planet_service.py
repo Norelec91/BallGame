@@ -1,18 +1,17 @@
-"""TheConquister37: the special throne planet, ported from the former Telegram "king of the hill" game.
+"""TheConquister37: the throne, ported from the former Telegram "king of the hill" game.
 
-One ship at a time holds the throne. A ship that STOPS on the planet's node (end of a voyage or a jump,
-not a hop passed through) takes it: it draws a random ball colour (BALL_COLOR_WEIGHTS) and earns
-CONQUISTER_BALLS_PER_SECOND of it for as long as it stays. The earnings are paid into the ship hold
-only when it leaves — sailing or jumping away, or being driven out by the next ship to arrive, which
-sends it back where it came from (the start of its voyage or of its jump; a neighbouring node if that
-is gone). Whatever does not fit in the free hold is lost. A holder that is
-destroyed or deleted forfeits its earnings.
+The throne is taken from the chats, as in the old game: a player whose game account is linked to a
+Telegram user or an identified IRC nick (api/services/chat_link_service.py) writes the trigger phrase
+"We @TheConquister37" in the Telegram group or the IRC channel (claim_from_chat). The new holder draws a
+random ball colour (BALL_COLOR_WEIGHTS) and earns CONQUISTER_BALLS_PER_SECOND of it for as long as it
+reigns; the previous holder is driven out and paid what it earned into its ship's hold (capped by free
+space: the rest is lost). Ships no longer take the throne by stopping on the planet.
 
-Every entry, kick and departure is announced publicly (Telegram + IRC) with the former bot's wording.
+Every entry and kick is announced publicly (Telegram + IRC) with the former bot's wording.
 
-The planet is a sanctuary (no combat at the node) owned by a system player (CONQUISTER_PLAYER_ID), so
-it can never be claimed, conquered or handed out at registration; terraforming, species and the
-sanctuary toggle are refused on it (is_conquister_planet). Every player gets it as a default waypoint.
+The planet itself stays in the galaxy as a sanctuary (no combat at the node) owned by a system player
+(CONQUISTER_PLAYER_ID), so it can never be claimed, conquered or handed out at registration;
+terraforming, species and the sanctuary toggle are refused on it (is_conquister_planet).
 """
 import logging
 import random
@@ -29,7 +28,7 @@ from game.constants import (
     CONQUISTER_PLAYER_ID,
 )
 from game.planets import calculate_level
-from models import ConquisterThrone, NodeConnection, Planet, Player, Ship, SpaceNode
+from models import ConquisterThrone, Planet, Player, Ship, SpaceNode
 from api import announcement_messages as ann
 from api import notification_messages as msg
 from api.services.concurrency import lock_ship
@@ -120,22 +119,6 @@ def _clear(throne: ConquisterThrone) -> None:
     throne.return_node_id = None
 
 
-def _docked_at(ship: Optional[Ship], node_id: int) -> bool:
-    return ship is not None and ship.current_node_id == node_id and (ship.arrival_epoch_seconds or 0) == 0
-
-
-def _neighbour(db, node_id: int) -> Optional[int]:
-    row = (
-        db.query(NodeConnection)
-        .filter((NodeConnection.node_a_id == node_id) | (NodeConnection.node_b_id == node_id))
-        .order_by(NodeConnection.weight.asc())
-        .first()
-    )
-    if row is None:
-        return None
-    return row.node_b_id if row.node_a_id == node_id else row.node_a_id
-
-
 def _publish_ship(db, ship: Ship) -> None:
     try:
         from api.services.after_commit import publish_after_commit
@@ -146,75 +129,47 @@ def _publish_ship(db, ship: Ship) -> None:
         pass
 
 
-def release_if_left(db, now: Optional[int] = None) -> None:
-    """Pay out and free the throne when its holder is no longer docked there (it sailed or jumped
-    away). A holder that no longer exists forfeits. Called after moves/jumps and on every tick."""
+def _player_ship(db, player_id: int) -> Optional[Ship]:
+    """The ship a holder's earnings go to: the player's (first) ship, locked; None if it has none."""
+    row = db.query(Ship.id).filter(Ship.owner_id == player_id).order_by(Ship.id.asc()).first()
+    return lock_ship(db, row[0]) if row else None
+
+
+def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[str]:
+    """`player` wrote the trigger phrase in a chat: it takes the throne, driving out (and paying) the
+    previous holder. Returns a short reply for the chat when nothing changed (already the holder), else
+    None: the public announcement is the answer."""
     throne = _throne(db, lock=True)
-    if throne is None or throne.holder_ship_id is None or throne.node_id is None:
-        return
+    if throne is None:
+        return None
     now = int(time.time()) if now is None else now
-    ship = lock_ship(db, throne.holder_ship_id)
-    if ship is None or ship.owner_id != throne.holder_player_id:
-        _clear(throne)
-        return
-    if _docked_at(ship, throne.node_id):
-        return
-    earned, credited, color = _pay_out(db, throne, ship, now)
-    _clear(throne)
-    add_notification(db, ship.owner_id, msg.conquister_left(ship.name, CONQUISTER_NAME, credited, earned, color))
-    _publish_ship(db, ship)
-    owner = db.get(Player, ship.owner_id)
-    if owner is not None:
-        announce(db, ann.conquister_left(owner.username, CONQUISTER_NAME, credited, _ball_label(db, color)[1]))
-
-
-def _return_node(db, throne: ConquisterThrone) -> Optional[int]:
-    """Where a kicked holder goes: where it came from, or a neighbouring node if that is unknown/gone."""
-    back = throne.return_node_id
-    if back is not None and back != throne.node_id and db.get(SpaceNode, back) is not None:
-        return back
-    return _neighbour(db, throne.node_id)
-
-
-def on_ship_stopped(db, ship: Ship, now: Optional[int] = None, came_from: Optional[int] = None) -> None:
-    """A ship came to rest on a node (end of a voyage or a jump). If that node is TheConquister37, the
-    ship takes the throne, driving out (and paying) any previous holder, who is sent back where it came
-    from. `came_from` is the jump origin; for a voyage it is the ship's voyage_origin_node_id. A no-op
-    elsewhere."""
-    throne = _throne(db, lock=True)
-    if throne is None or throne.node_id is None or ship is None or ship.current_node_id != throne.node_id:
-        return
-    if not ship.owner_id or throne.holder_ship_id == ship.id:
-        return
-    now = int(time.time()) if now is None else now
-    release_if_left(db, now)   # an old holder that already left is paid first, without a kick
-    newcomer = db.get(Player, ship.owner_id)
-    name = newcomer.username if newcomer else "?"
+    if throne.holder_player_id == player.id:
+        return ann.conquister_already_in(player.username, CONQUISTER_NAME)
 
     kicked_text = None
-    if throne.holder_ship_id is not None:
-        old = lock_ship(db, throne.holder_ship_id)
-        if old is not None:
-            earned, credited, color = _pay_out(db, throne, old, now)
-            out = _return_node(db, throne)
-            if out is not None:
-                old.current_node_id = out
-                old.destination_node_id = out
-                old.next_hop_node_id = None
-            old_owner = db.get(Player, old.owner_id)
-            out_node = db.get(SpaceNode, out) if out is not None else None
-            add_notification(db, old.owner_id, msg.conquister_kicked(
-                old.name, CONQUISTER_NAME, name, credited, earned, color,
-                (out_node.name or f"node #{out_node.id}") if out_node else None))
-            _publish_ship(db, old)
-            if old_owner is not None:
-                kicked_text = ann.conquister_kicked(name, old_owner.username, CONQUISTER_NAME, credited, _ball_label(db, color)[1])
+    if throne.holder_player_id is not None:
+        old_owner = db.get(Player, throne.holder_player_id)
+        old_ship = _player_ship(db, throne.holder_player_id)
+        color = throne.ball_color or "gray"
+        if old_ship is not None:
+            earned, credited, color = _pay_out(db, throne, old_ship, now)
+        else:   # no ship to take the balls: all is lost
+            earned, credited = max(0, now - int(throne.since or now)) * CONQUISTER_BALLS_PER_SECOND, 0
+        if old_owner is not None:
+            add_notification(db, old_owner.id, msg.conquister_kicked(
+                CONQUISTER_NAME, player.username, credited, earned, color))
+            if old_ship is not None:
+                _publish_ship(db, old_ship)
+            kicked_text = ann.conquister_kicked(player.username, old_owner.username, CONQUISTER_NAME,
+                                                credited, _ball_label(db, color)[1])
 
     color = random.choices(BALL_COLORS, weights=BALL_COLOR_WEIGHTS, k=1)[0]
-    throne.holder_ship_id = ship.id
-    throne.holder_player_id = ship.owner_id
+    ship = _player_ship(db, player.id)
+    _clear(throne)
+    throne.holder_ship_id = ship.id if ship is not None else None
+    throne.holder_player_id = player.id
     throne.since = now
     throne.ball_color = color
-    throne.return_node_id = came_from if came_from is not None else ship.voyage_origin_node_id
-    add_notification(db, ship.owner_id, msg.conquister_entered(ship.name, CONQUISTER_NAME, color))
-    announce(db, kicked_text or ann.conquister_entered(name, CONQUISTER_NAME))
+    add_notification(db, player.id, msg.conquister_entered(CONQUISTER_NAME, color))
+    announce(db, kicked_text or ann.conquister_entered(player.username, CONQUISTER_NAME))
+    return None

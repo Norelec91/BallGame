@@ -1231,6 +1231,14 @@ def _m_0062_basic_cloaking_for_all(db) -> None:
     )
 
 
+def _m_0063_players_irc_nick(db) -> None:
+    """Add players.irc_nick (VARCHAR(32), nullable) and its case-insensitive unique index, mirroring
+    models.py: the NickServ-identified IRC nick a player links to take TheConquister37 from the IRC
+    channel. Idempotent via IF NOT EXISTS, a no-op on a fresh database."""
+    db.execute(text("ALTER TABLE players ADD COLUMN IF NOT EXISTS irc_nick VARCHAR(32)"))
+    db.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_players_irc_nick_lower ON players (lower(irc_nick))"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1538,6 +1546,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0062_basic_cloaking_for_all",
         "Mount a level-1 'Basic Cloaking' module on every player ship with an empty cloaking slot",
         _m_0062_basic_cloaking_for_all,
+    ),
+    (
+        "0063_players_irc_nick",
+        "Add players.irc_nick (VARCHAR(32)) with a unique index on lower(irc_nick), to link an IRC nick to the account",
+        _m_0063_players_irc_nick,
     ),
 ]
 

@@ -50,6 +50,7 @@ class PlayerPublicResponse(OrmBaseModel):
 class PlayerResponse(PlayerBase, OrmBaseModel):
     id: int
     is_owner: bool = False   # game owner (super-admin); response-only, never accepted on create/update
+    irc_nick: Optional[str] = None   # linked IRC nick (api/services/chat_link_service.py); response-only
 
     @computed_field
     @property

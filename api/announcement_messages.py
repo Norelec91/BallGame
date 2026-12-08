@@ -49,16 +49,15 @@ def deploy_changelog(rev: str, changes: list[str]) -> str:
     return "\n".join(lines)
 
 
-# TheConquister37 throne (api/services/conquister_planet_service.py) — the former Telegram game's
-# wording: "X hai cacciato Y da @TheConquister37. / Y hai guadagnato N palle! / X sei in @TheConquister37!"
+# TheConquister37 throne (api/services/conquister_planet_service.py), taken by writing
+# "We @TheConquister37" in the chats — the former Telegram game's wording:
+# "X hai cacciato Y da @TheConquister37. / Y hai guadagnato N palle! / X sei in @TheConquister37!"
 def conquister_entered(username: str, place: str) -> str:
     return f"{username} sei in @{place}!"
 
 
-def conquister_left(username: str, place: str, earned: int, ball: str) -> str:
-    """The holder sailed or jumped away on its own: what it banked."""
-    earned_it = f"{earned:,}".replace(",", ".")
-    return f"{username} ha lasciato @{place}.\n{username} hai guadagnato {earned_it} palle {ball}!"
+def conquister_already_in(username: str, place: str) -> str:
+    return f"{username} sei già in @{place}!"
 
 
 def conquister_kicked(username: str, kicked: str, place: str, earned: int, ball: str) -> str:

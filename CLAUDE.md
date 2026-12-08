@@ -255,43 +255,34 @@ special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/consta
   by the system player `CONQUISTER_PLAYER_ID` (-2, username `TheConquister37`), so it is never claimable,
   conquerable or handed out at registration. Terraform, species and the sanctuary toggle refuse it
   (`require_not_conquister`). The single-row `conquister_throne` table holds its node and current holder.
-- Every player gets it as a virtual default waypoint (id -2, chip "THRONE") in `jump_service.list_waypoints`.
-- One ship holds the throne. `on_ship_stopped` runs when a ship comes to rest (end of a voyage in
-  `finalize_ship_arrival`, end of a jump): on the throne node it draws a random ball colour
-  (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid, sent back where it came from — the
-  start of its voyage, `ships.voyage_origin_node_id`, or of its jump; a neighbour node if that is gone — and
-  notified) and announces it publicly with the old bot's wording (`conquister_entered` /
-  `conquister_kicked` in `api/announcement_messages.py`). `release_if_left` pays out a holder that sailed
-  or jumped away (called from `move_ship`, jump completion and every tick). Earnings are
-  `CONQUISTER_BALLS_PER_SECOND` per second, credited to the ship hold only on leaving, capped by free
-  hold space (the rest is lost); a destroyed holder forfeits.
+- **The throne is taken from the chats**, as in the old game: writing the trigger phrase (`We @TheConquister37`)
+  in the Telegram group or the IRC channel calls `claim_from_chat` for the game account linked to the sender.
+  It draws a random ball colour (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid what it earned,
+  `CONQUISTER_BALLS_PER_SECOND` per second, into its ship's hold, capped by free space: the rest is lost;
+  notified) and announces it publicly with the old bot's wording (`conquister_entered` / `conquister_kicked`
+  in `api/announcement_messages.py`). Ships no longer take the throne by stopping on the planet, and it is
+  no longer a default waypoint (`ships.voyage_origin_node_id` and `conquister_throne.return_node_id` are left
+  unused).
+- **Chat accounts** (`api/services/chat_link_service.py`): the Profile screen gets a 15-minute link code
+  (`POST /auth/chat-link`, stateless `<player>_<expiry>_<hmac>` signed with the JWT secret). Telegram: the
+  `t.me/<bot>?start=<code>` deep link or `/link <code>` in a private chat sets `players.telegram_user_id`.
+  IRC: `/msg <bot> !link <code>` sets `players.irc_nick`. The IRC side (`irc_announce_service`) acts on a
+  trigger or a link only after a WHOIS shows the nick identified with NickServ (numeric 307). The Telegram
+  poller ignores messages from bots (the TeleIRC bridge), so a line relayed between the chats never counts twice.
 
-## Telegram Conquister Minigame
+## Telegram bot (TheConquister37 trigger)
 
-`api/services/telegram_conquister_service.py` is a self-contained, Telegram-only
-"king of the hill" minigame, fully **decoupled** from the game: no DB, no `Player`,
-no economy. Players seize the throne by writing the trigger phrase (default
-`We @TheConquister37`) in the group; whoever is dethroned banks one "palla" (point)
-per second they reigned. Throne state and the leaderboard live in a small JSON text
-file (`TELEGRAM_CONQUISTER_FILE`, default `conquister.json`, gitignored).
+`api/services/telegram_conquister_service.py` is the Telegram side of TheConquister37: the trigger phrase
+(default `We @TheConquister37`) written in the group takes the game's throne for the sender's linked account,
+and `/start <code>` / `/link <code>` in a private chat link an account (see the TheConquister37 section above).
+It answers nothing else.
 
-- Inbound messages are read by a long-polling `getUpdates` loop in a background
-  daemon thread, started from the `api/main.py` lifespan. It runs only when
-  `TELEGRAM_CONQUISTER_ENABLED` is truthy and `TELEGRAM_BOT_TOKEN` is set, and skips
-  any backlog on startup so a stale claim is not replayed with the wrong timing.
-- Commands: the trigger phrase claims the throne; `/classifica` prints the top scores
-  (with a per-user counter of added quotes); `/addquote <text>` spends 1000 palle to
-  add a flavor quote to the announcer pool (`announcer_quotes.json`, shared with the
-  announcer); `/quotes [page]` lists the pool numbered; `/delquote <n|exact text>`
-  removes one — owner only (`TELEGRAM_CONQUISTER_OWNER_ID`; unset = nobody);
-  `/mappa` posts a PNG snapshot of the galaxy (60s per-chat cooldown).
-- `/mappa` is rendered by `api/services/telegram_map_service.py`: galaxy state from
-  a short-lived DB session, geometry from `game/galaxy_layout.node_positions`,
-  drawn with Pillow in the webapp map's overview style (same palette as
-  `webapp/lib/app-core.js`/`style.css`) plus a legend, and posted via `sendPhoto`. The
-  poller itself stays DB-free; the map service owns the DB access.
-- Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal
-  group messages (the trigger is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`.
-- Like the announcer, the player-facing replies are intentionally in **Italian**.
-  `PLACE`/`TRIGGER` are overridable via `TELEGRAM_CONQUISTER_PLACE` /
-  `TELEGRAM_CONQUISTER_TRIGGER` if the group handle changes.
+- Inbound messages are read by a long-polling `getUpdates` loop in a background daemon thread, started from
+  the `api/main.py` lifespan. It runs only when `TELEGRAM_CONQUISTER_ENABLED` is truthy and `TELEGRAM_BOT_TOKEN`
+  is set (or the planet-chat bridge is configured: both share this single consumer), and it drains the whole
+  backlog on startup so a stale trigger is not replayed.
+- Requires the bot's **privacy mode OFF** (via @BotFather) so it can read normal group messages (the trigger
+  is not a command or a mention). Reuses `TELEGRAM_BOT_TOKEN`. Messages from bots (TeleIRC) are ignored.
+- Like the announcer, the player-facing replies are intentionally in **Italian**. `PLACE`/`TRIGGER` are
+  overridable via `TELEGRAM_CONQUISTER_PLACE` / `TELEGRAM_CONQUISTER_TRIGGER` if the group handle changes; the
+  IRC side uses the same `TRIGGER`.

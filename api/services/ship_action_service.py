@@ -163,10 +163,6 @@ def _reverse_current_hop(db, ship: Ship, now: int, final_destination_id: int = N
         if final_dest_id == origin_id:
             server_path = [origin_id]
             onward_eta = 0
-            # Snapped straight back to rest at the origin: this is a stop like any arrival, so
-            # turning back onto TheConquister37 right after leaving it takes the throne again.
-            from api.services.conquister_planet_service import on_ship_stopped
-            on_ship_stopped(db, ship, now)
         else:
             server_path = dijkstra_path(db, origin_id, final_dest_id) or [origin_id]
             onward_eta = _path_eta_seconds(db, server_path, speed)
@@ -381,7 +377,6 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     )
     total_eta_sec = DEBUG_TRAVEL_SECS_PER_HOP * hops if debug else _path_eta_seconds(db, path, speed)
 
-    ship.voyage_origin_node_id = current_node_id   # docked here: where this voyage begins
     ship.destination_node_id = destination_node_id
     ship.next_hop_node_id = next_hop_id
     ship.departure_epoch_seconds = now
@@ -390,9 +385,6 @@ def move_ship(db, ship: Ship, destination_node_id: int, debug: bool = False) -> 
     ship.initial_departure_epoch_seconds = now
 
     record_event(db, ship.owner_id, "first_move")
-    # Sailing off TheConquister37 pays out its throne (no-op unless this ship held it).
-    from api.services.conquister_planet_service import release_if_left
-    release_if_left(db, now)
 
     return MoveResult(
         destination_node_id,

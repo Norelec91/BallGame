@@ -2337,6 +2337,14 @@ color:rgba(191,255,244,.96);border-color:rgba(68,208,191,.62);
   gap:10px;
   align-items:center;
 }
+.profile-chat-help{
+  margin:0 0 10px;
+  font-size:12px;
+  line-height:1.5;
+  opacity:.85;
+}
+.profile-chat-help > div{ margin-bottom:4px; overflow-wrap:anywhere; }
+.profile-chat-help code{ user-select:all; }
 .profile-name{
   max-width:210px;
   overflow:hidden;

@@ -2,7 +2,11 @@
 
 The IRC counterpart of telegram_announce_service: every public announcement (new players,
 conquests, combat outcomes, deploy change logs) is also said in one IRC channel. Ported from the
-former norelecbot's IRC front end, announce-only: it never answers commands.
+former norelecbot's IRC front end. It also listens for TheConquister37: "We @TheConquister37" in the
+channel takes the throne for the game account linked to the sender's nick, and "!link <code>" in a
+private message links the nick to an account (api/services/chat_link_service.py). Both are honoured
+only for a nick identified with NickServ, checked with WHOIS (numeric 307) before acting, so nobody can
+claim under someone else's nick.
 
 A single daemon thread keeps one TLS connection to the server, registers the nick (identifying
 with NickServ when a password is set), joins the channel and reconnects with a growing back-off
@@ -44,7 +48,11 @@ _READ_TIMEOUT = 1.0
 
 _stop = threading.Event()
 _joined = threading.Event()
-_outbox: "queue.Queue[str]" = queue.Queue(maxsize=_QUEUE_SIZE)
+# Outgoing lines as (command, target, text): announcements go to the channel, replies to a nick.
+_outbox: "queue.Queue[tuple[str, str, str]]" = queue.Queue(maxsize=_QUEUE_SIZE)
+# Chat actions waiting for a WHOIS answer, per lower-cased nick: (action, nick, argument).
+_pending: dict[str, list[tuple[str, str, str]]] = {}
+_identified: set[str] = set()
 
 
 def is_configured() -> bool:
@@ -100,10 +108,59 @@ def say(text: str) -> None:
     logger.info("IRC announcement queued (%d line(s))", len(lines))
     for line in lines:
         try:
-            _outbox.put_nowait(line)
+            _outbox.put_nowait(("PRIVMSG", IRC_CHANNEL, line))
         except queue.Full:
             logger.warning("IRC announce queue full, dropping a line")
             return
+
+
+def _reply(command: str, target: str, text: str) -> None:
+    """Queue a reply (PRIVMSG to the channel, NOTICE to a nick); never raises."""
+    for line in _lines_for(text):
+        try:
+            _outbox.put_nowait((command, target, line))
+        except queue.Full:
+            return
+
+
+def _run_action(action: str, nick: str, argument: str, identified: bool) -> None:
+    """Carry out a chat action once WHOIS has told whether the nick is identified (worker thread: DB)."""
+    from api.services import chat_link_service
+    try:
+        if not identified:
+            _reply("NOTICE", nick, chat_link_service.NOT_IDENTIFIED_IRC)
+        elif action == "claim":
+            reply = chat_link_service.claim_by_irc(nick)
+            if reply == chat_link_service.NOT_LINKED_IRC:
+                _reply("NOTICE", nick, reply)
+            elif reply:
+                _reply("PRIVMSG", IRC_CHANNEL, reply)
+        elif action == "link":
+            _reply("NOTICE", nick, chat_link_service.link_irc_now(argument, nick))
+    except Exception:
+        logger.exception("IRC chat action %s failed", action)
+
+
+def _on_message(sock, sender: str, target: str, text: str, nick: str) -> None:
+    """A PRIVMSG: queue the trigger or a link request behind a WHOIS of the sender."""
+    from api.services.telegram_conquister_service import TRIGGER
+    text = text.strip()
+    if target.lower() == IRC_CHANNEL.lower() and text == TRIGGER:
+        action, argument = "claim", ""
+    elif target.lower() == nick.lower() and text.split()[:1] and text.split()[0].lower() == "!link":
+        parts = text.split()
+        if len(parts) < 2:
+            _reply("NOTICE", sender, "Uso: !link <codice> (il codice si genera dal Profilo della web app)")
+            return
+        action, argument = "link", parts[1]
+    else:
+        return
+    key = sender.lower()
+    if key not in _pending:
+        _pending[key] = []
+        _identified.discard(key)
+        _send(sock, f"WHOIS {sender}")
+    _pending[key].append((action, sender, argument))
 
 
 def _send(sock, line: str) -> None:
@@ -113,6 +170,8 @@ def _send(sock, line: str) -> None:
 def _session(sock) -> None:
     """Register, then serve one connection until it drops or stop is requested."""
     nick = IRC_NICK
+    _pending.clear()   # WHOIS answers from a dropped connection never arrive
+    _identified.clear()
     _send(sock, f"NICK {nick}")
     _send(sock, f"USER {IRC_NICK} 0 * :Ball Game announcer")
     sock.settimeout(_READ_TIMEOUT)
@@ -138,10 +197,12 @@ def _session(sock) -> None:
         sent_at = [t for t in sent_at if now - t < _SEND_INTERVAL * _BURST_LINES]
         while _joined.is_set() and len(sent_at) < _BURST_LINES:
             try:
-                text = _outbox.get_nowait()
+                command, target, text = _outbox.get_nowait()
             except queue.Empty:
                 break
-            _send(sock, f"PRIVMSG {IRC_CHANNEL} :{IRC_NO_FORWARD_PREFIX}{text}")
+            # The no-forward prefix keeps channel lines from being echoed to Telegram by TeleIRC.
+            prefix = IRC_NO_FORWARD_PREFIX if target.lower() == IRC_CHANNEL.lower() else ""
+            _send(sock, f"{command} {target} :{prefix}{text}")
             sent_at.append(time.monotonic())
 
 
@@ -177,6 +238,17 @@ def _handle(sock, line: str, nick: str) -> str:
     elif command == "KICK" and len(args) > 1 and args[1].lower() == nick.lower():
         _joined.clear()
         _send(sock, f"JOIN {IRC_CHANNEL}")
+    elif command == "PRIVMSG" and len(args) > 1 and sender:
+        _on_message(sock, sender, args[0], args[1], nick)
+    elif command == "307" and len(args) > 1:   # WHOIS: "has identified for this nick"
+        _identified.add(args[1].lower())
+    elif command in ("318", "401") and len(args) > 1:   # end of WHOIS / no such nick
+        key = args[1].lower()
+        identified = key in _identified
+        _identified.discard(key)
+        for action, who, argument in _pending.pop(key, []):
+            threading.Thread(target=_run_action, args=(action, who, argument, identified),
+                             daemon=True).start()
     return nick
 
 

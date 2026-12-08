@@ -613,7 +613,7 @@
               {#each wpItems as w (w.id)}
                 <div class="item-row">
                   <div class="inventory-item-main">
-                    <span class="item-name"><span>{w.node_name || 'Unknown'}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.id === 0 ? 'HOME' : w.id === -2 ? 'THRONE' : 'HUB'}</span>{/if}</span>
+                    <span class="item-name"><span>{w.node_name || 'Unknown'}</span>{#if w.is_default}<span class="chip chip-accent" style="margin-left:6px">{w.id === 0 ? 'HOME' : 'HUB'}</span>{/if}</span>
                     <button class="btn btn-primary btn-sm" disabled={jumpCharging || wpBusy || jumpCooldownLeft > 0 || traveling} on:click={() => jumpTo(w.node_id, w.node_name)}><Icon name="ship" /> Jump</button>
                     {#if !w.is_default}<button class="btn btn-danger btn-sm btn-icon" aria-label="Delete waypoint" on:click={() => deleteWaypoint(w.id)}><Icon name="trash" /></button>{/if}
                   </div>

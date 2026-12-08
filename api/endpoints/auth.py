@@ -49,6 +49,31 @@ def login(body: LoginRequest, db=Depends(get_db)):
     return AuthResponse(token=token, player=PlayerResponse.model_validate(player))
 
 
+class ChatLinkResponse(BaseModel):
+    code: str
+    expires_at: int
+    trigger: str                        # the phrase that takes TheConquister37 in the chats
+    telegram_bot: Optional[str] = None  # bot @username for the t.me deep link (None if unknown)
+    irc_nick: Optional[str] = None      # the bot's IRC nick, for "/msg <nick> !link <code>"
+    irc_channel: Optional[str] = None
+    irc_server: Optional[str] = None
+
+
+@router.post("/chat-link", response_model=ChatLinkResponse)
+def chat_link(player=Depends(get_current_player_dep)):
+    """A short-lived code to link this account to Telegram and/or IRC (TheConquister37 from the chats)."""
+    from api.services import chat_link_service, irc_announce_service, telegram_conquister_service
+    code, expires = chat_link_service.make_link_code(player.id)
+    irc = irc_announce_service.is_configured()
+    return ChatLinkResponse(
+        code=code, expires_at=expires, trigger=telegram_conquister_service.TRIGGER,
+        telegram_bot=telegram_conquister_service.bot_username(),
+        irc_nick=irc_announce_service.IRC_NICK if irc else None,
+        irc_channel=irc_announce_service.IRC_CHANNEL if irc else None,
+        irc_server=irc_announce_service.IRC_SERVER if irc else None,
+    )
+
+
 @router.get("/me", response_model=PlayerResponse)
 def me(player=Depends(get_current_player_dep)):
     return PlayerResponse.model_validate(player)
