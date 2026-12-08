@@ -257,12 +257,13 @@ special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/consta
   (`require_not_conquister`). The single-row `conquister_throne` table holds its node and current holder.
 - **The throne is taken from the chats**, as in the old game: writing the trigger phrase (`We @TheConquister37`)
   in the Telegram group or the IRC channel calls `claim_from_chat` for the game account linked to the sender.
-  It draws a random ball colour (`BALL_COLOR_WEIGHTS`), drives out the previous holder (paid what it earned,
-  `CONQUISTER_BALLS_PER_SECOND` per second, into its ship's hold, capped by free space: the rest is lost;
-  notified) and announces it publicly with the old bot's wording (`conquister_entered` / `conquister_kicked`
-  in `api/announcement_messages.py`). Ships no longer take the throne by stopping on the planet, and it is
-  no longer a default waypoint (`ships.voyage_origin_node_id` and `conquister_throne.return_node_id` are left
-  unused).
+  It draws a random ball colour (`BALL_COLOR_WEIGHTS`) and brings the new holder's ship onto the planet at once
+  (a voyage or charging jump is cancelled; where it was is kept in `conquister_throne.return_node_id`). The
+  previous holder is paid what it earned (`CONQUISTER_BALLS_PER_SECOND` per second, into its ship's hold,
+  capped by free space: the rest is lost), sent back to its `return_node_id` if its ship is still on the planet
+  (a neighbour node if that is gone), and notified; it is announced publicly with the old bot's wording
+  (`conquister_entered` / `conquister_kicked` in `api/announcement_messages.py`). Ships do not take the throne
+  by stopping on the planet, and it is no longer a default waypoint (`ships.voyage_origin_node_id` is unused).
 - **Chat accounts** (`api/services/chat_link_service.py`): the request starts in the chat, `/link <game username>`
   to the Telegram bot or `!link <game username>` on IRC. It stores a `chat_link_requests` row (15-minute TTL) and
   pushes a `chat_link_request` SSE event: the game shows a confirm/decline pop-up (`ChatLinkModal.svelte`, also

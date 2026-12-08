@@ -4,8 +4,10 @@ The throne is taken from the chats, as in the old game: a player whose game acco
 Telegram user or an identified IRC nick (api/services/chat_link_service.py) writes the trigger phrase
 "We @TheConquister37" in the Telegram group or the IRC channel (claim_from_chat). The new holder draws a
 random ball colour (BALL_COLOR_WEIGHTS) and earns CONQUISTER_BALLS_PER_SECOND of it for as long as it
-reigns; the previous holder is driven out and paid what it earned into its ship's hold (capped by free
-space: the rest is lost). Ships no longer take the throne by stopping on the planet.
+reigns, and its ship is brought onto the planet at once (a voyage or a charging jump is cancelled). The
+previous holder is driven out, paid what it earned into its ship's hold (capped by free space: the rest
+is lost) and, if its ship is still on the planet, sent back where it was before it took the throne.
+Ships do not take the throne by stopping on the planet.
 
 Every entry and kick is announced publicly (Telegram + IRC) with the former bot's wording.
 
@@ -28,7 +30,7 @@ from game.constants import (
     CONQUISTER_PLAYER_ID,
 )
 from game.planets import calculate_level
-from models import ConquisterThrone, Planet, Player, Ship, SpaceNode
+from models import ConquisterThrone, NodeConnection, Planet, Player, Ship, SpaceNode
 from api import announcement_messages as ann
 from api import notification_messages as msg
 from api.services.concurrency import lock_ship
@@ -135,6 +137,46 @@ def _player_ship(db, player_id: int) -> Optional[Ship]:
     return lock_ship(db, row[0]) if row else None
 
 
+def _neighbour(db, node_id: int) -> Optional[int]:
+    row = (
+        db.query(NodeConnection)
+        .filter((NodeConnection.node_a_id == node_id) | (NodeConnection.node_b_id == node_id))
+        .order_by(NodeConnection.weight.asc())
+        .first()
+    )
+    if row is None:
+        return None
+    return row.node_b_id if row.node_a_id == node_id else row.node_a_id
+
+
+def _place(ship: Ship, node_id: int) -> None:
+    """Put the ship at rest on a node: any voyage, pause or charging jump is cancelled."""
+    ship.current_node_id = node_id
+    ship.destination_node_id = node_id
+    ship.next_hop_node_id = None
+    ship.arrival_epoch_seconds = ship.final_arrival_epoch_seconds = 0
+    ship.departure_epoch_seconds = ship.initial_departure_epoch_seconds = 0
+    ship.paused_epoch_seconds = 0
+    ship.jump_target_node_id = None
+    ship.jump_ready_epoch_seconds = 0
+
+
+def _send_back(db, throne: ConquisterThrone, ship: Ship) -> Optional[str]:
+    """A driven-out holder still on the planet goes back where it was before taking the throne (a
+    neighbouring node if that is unknown or gone). Returns the name of where it went, or None if it
+    had already left."""
+    if ship.current_node_id != throne.node_id or (ship.arrival_epoch_seconds or 0) != 0:
+        return None
+    back = throne.return_node_id
+    if back is None or back == throne.node_id or db.get(SpaceNode, back) is None:
+        back = _neighbour(db, throne.node_id)
+    if back is None:
+        return None
+    _place(ship, back)
+    node = db.get(SpaceNode, back)
+    return node.name or f"node #{node.id}"
+
+
 def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[str]:
     """`player` wrote the trigger phrase in a chat: it takes the throne, driving out (and paying) the
     previous holder. Returns a short reply for the chat when nothing changed (already the holder), else
@@ -151,13 +193,15 @@ def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[s
         old_owner = db.get(Player, throne.holder_player_id)
         old_ship = _player_ship(db, throne.holder_player_id)
         color = throne.ball_color or "gray"
+        sent_to = None
         if old_ship is not None:
             earned, credited, color = _pay_out(db, throne, old_ship, now)
+            sent_to = _send_back(db, throne, old_ship)
         else:   # no ship to take the balls: all is lost
             earned, credited = max(0, now - int(throne.since or now)) * CONQUISTER_BALLS_PER_SECOND, 0
         if old_owner is not None:
             add_notification(db, old_owner.id, msg.conquister_kicked(
-                CONQUISTER_NAME, player.username, credited, earned, color))
+                CONQUISTER_NAME, player.username, credited, earned, color, sent_to))
             if old_ship is not None:
                 _publish_ship(db, old_ship)
             kicked_text = ann.conquister_kicked(player.username, old_owner.username, CONQUISTER_NAME,
@@ -170,6 +214,11 @@ def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[s
     throne.holder_player_id = player.id
     throne.since = now
     throne.ball_color = color
+    if ship is not None and throne.node_id is not None:
+        # Brought onto the planet; remember where it was so a kick sends it back there.
+        throne.return_node_id = ship.current_node_id if ship.current_node_id != throne.node_id else None
+        _place(ship, throne.node_id)
+        _publish_ship(db, ship)
     add_notification(db, player.id, msg.conquister_entered(CONQUISTER_NAME, color))
     announce(db, kicked_text or ann.conquister_entered(player.username, CONQUISTER_NAME))
     return None

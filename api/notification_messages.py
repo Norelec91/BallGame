@@ -168,9 +168,12 @@ def terraform_attacked_notice(
 # --- TheConquister37 throne ---
 
 def conquister_entered(place: str, color: str) -> str:
-    return f"You took {place}: you earn 1 {color} ball per second, paid into your ship's hold when someone drives you out."
+    return (f"You took {place} and your ship is there now: you earn 1 {color} ball per second, paid into "
+            "its hold when someone drives you out.")
 
 
-def conquister_kicked(place: str, by: str, credited: int, earned: int, color: str) -> str:
+def conquister_kicked(place: str, by: str, credited: int, earned: int, color: str,
+                      sent_to: str | None = None) -> str:
     lost = f" ({earned - credited:,} lost: no room in the hold)" if credited < earned else ""
-    return f"{by} drove you out of {place}. You earned {credited:,} {color} balls{lost}."
+    back = f' Your ship is back at "{sent_to}".' if sent_to else ""
+    return f"{by} drove you out of {place}. You earned {credited:,} {color} balls{lost}.{back}"
