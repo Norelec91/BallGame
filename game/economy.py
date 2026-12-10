@@ -308,10 +308,12 @@ def effective_terraform(db, ship) -> int:
 
 
 def detection_tier(observer_sensors: int, target_cloaking: int) -> str:
-    """intel: stats visible; contact: ship visible but stats hidden; hidden: invisible."""
+    """intel: stats visible; contact: ship visible but stats hidden; hidden: invisible.
+    Ties go to the observer: sensors at least equal to the cloak identify the ship; a cloak one level
+    above the sensors leaves a contact blip, two or more hide it."""
     delta = observer_sensors - target_cloaking
-    if delta >= 1:
+    if delta >= 0:
         return "intel"
-    if delta == 0:
+    if delta == -1:
         return "contact"
     return "hidden"

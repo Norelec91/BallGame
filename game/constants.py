@@ -173,7 +173,7 @@ COMBAT_DEFENSE_WEIGHT = 2
 # Before the simultaneous exchange, one side fires an unanswered "opening salvo". In a ship
 # duel the higher (engine_speed + effective_sensors) opens fire, ties going to the attacker;
 # in a planet assault the garrison opens fire on its home turf. An attacker the defender
-# cannot resolve to "intel" (cloaking >= the defender's sensors / a planet's watch) instead
+# cannot resolve to "intel" (cloaking > the defender's sensors / a planet's watch) instead
 # decloaks and fires an amplified, undodgeable ambush salvo, so cloaking + scouting earn
 # first blood.
 COMBAT_AMBUSH_MULTIPLIER = 1.5
@@ -196,7 +196,7 @@ GARRISON_BASE_HP          = 1000
 GARRISON_HP_PER_LEVEL     = 1000
 GARRISON_ATK_DEF_BONUS    = 1
 # A planet has no sensors of its own; its home "watch" rating -- what a cloaked ship must
-# match or beat to ambush the garrison -- scales with planet level.
+# beat to ambush the garrison -- scales with planet level.
 GARRISON_WATCH_PER_LEVEL  = 1
 
 # --- Novice protection ---

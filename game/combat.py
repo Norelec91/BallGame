@@ -101,8 +101,9 @@ def _strike(attacker: ShipCombatStats, defender: ShipCombatStats) -> tuple:
 
 def _is_ambush(defender_sensors: int, attacker_cloak: int) -> bool:
     """True when a cloaked attacker gets the drop: the attacker must actually run cloaking
-    (cloak > 0) and the defender must fail to resolve it to 'intel' (the cloak matches or
-    beats the defender's sensors / watch). A blind but uncloaked attacker does not ambush."""
+    (cloak > 0) and the defender must fail to resolve it to 'intel' (the cloak beats the
+    defender's sensors / watch: a tie goes to the defender). A blind but uncloaked attacker does
+    not ambush."""
     return attacker_cloak > 0 and detection_tier(defender_sensors, attacker_cloak) != "intel"
 
 

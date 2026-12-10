@@ -22,27 +22,19 @@ def orbit_planet(db, ship) -> Optional[Planet]:
     return db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
 
 
+def _docked_together(a, b) -> bool:
+    """Both ships at rest on the same node: there every ship is identified, whatever its cloak."""
+    return (a.current_node_id is not None and a.current_node_id == b.current_node_id
+            and (a.arrival_epoch_seconds or 0) == 0 and (b.arrival_epoch_seconds or 0) == 0)
+
+
 def ships_in_orbit_with_tier(db, ship) -> list[tuple[Ship, str]]:
-    """Co-orbiting ships with detection tier ('intel' or 'contact'); 'hidden' ones are excluded."""
+    """Co-orbiting ships, all 'intel': ships docked on the same node always identify each other
+    (cloaking only hides a ship from a distance)."""
     if ship.arrival_epoch_seconds != 0:
         return []
-    sensors = effective_sensors(db, ship)
-    rows = []
-    for s in db.query(Ship).all():
-        if s.id == ship.id:
-            continue
-        if s.current_node_id != ship.current_node_id:
-            continue
-        if s.arrival_epoch_seconds != 0:
-            continue
-        if s.owner_id == ship.owner_id:
-            tier = "intel"
-        else:
-            tier = detection_tier(sensors, effective_cloaking(db, s))
-            if tier == "hidden":
-                continue
-        rows.append((s, tier))
-    return rows
+    return [(s, "intel") for s in db.query(Ship).filter(Ship.current_node_id == ship.current_node_id).all()
+            if s.id != ship.id and _docked_together(ship, s)]
 
 
 def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
@@ -53,7 +45,8 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
     within `effective_sensors` graph-hops of the observer's node (BFS; sensors 0 / unpowered → only
     the observer's own node). Within range the tier is the usual sensors-vs-cloaking duel. Range
     replaces the old whole-map scan, so the candidate set is the small reachable neighbourhood
-    instead of every ship on the map.
+    instead of every ship on the map. Ships docked on the observer's own node (with the observer
+    docked too) are always 'intel'.
 
     Includes ships that are travelling (gated by their current node), so the map can show enemy
     movement. The observer's own ships are skipped (the client draws those itself). NPC ships —
@@ -74,6 +67,9 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
     ).all():
         if s.owner_id == observer_ship.owner_id:
             continue
+        if _docked_together(observer_ship, s):
+            rows.append((s, "intel"))
+            continue
         tier = detection_tier(sensors, effective_cloaking(db, s))
         if tier == "hidden":
             continue
@@ -84,13 +80,14 @@ def visible_ships_for_player(db, observer_ship) -> list[tuple[Ship, str]]:
 def detectable_ship_tier(db, observer_ship, target_ship) -> Optional[str]:
     """Detection tier ('intel' or 'contact') of one specific target ship for the observer, or
     None when the observer cannot detect it. The only gates are the genuine intel rules: the
-    target is not the observer's own ship, and sensors beat cloaking. NPC garrisons are detected
+    target is not the observer's own ship, and sensors match or beat cloaking (or both ships are
+    docked on the same node, where everyone is identified). NPC garrisons are detected
     like any other ship (no special hiding), matching visible_ships_for_player; this lookup also
     skips the sensor-range gate, so a targeted check (e.g. recon) works regardless of distance.
     """
     if target_ship is None or target_ship.id == observer_ship.id:
         return None
-    if target_ship.owner_id == observer_ship.owner_id:
+    if target_ship.owner_id == observer_ship.owner_id or _docked_together(observer_ship, target_ship):
         return "intel"
     tier = detection_tier(effective_sensors(db, observer_ship), effective_cloaking(db, target_ship))
     return None if tier == "hidden" else tier
