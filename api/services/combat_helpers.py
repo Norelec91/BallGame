@@ -1,7 +1,7 @@
 """Shared guards for combat-related action services."""
 from fastapi import HTTPException
 
-from game.protection import is_novice_protected
+from game.protection import is_novice_protected, same_faction
 from models import Planet, Player, Ship
 from repositories.notifications import add_notification
 from api.notification_messages import novice_protection_ended_notice
@@ -17,11 +17,13 @@ def require_ready_to_fight(ship: Ship, verb: str) -> None:
         raise HTTPException(status_code=400, detail=f"Ship is too damaged to {verb}")
 
 
-def require_target_attackable(db, owner_id, verb: str) -> None:
-    """Reject aggression against a player still under novice protection.
+def require_target_attackable(db, owner_id, verb: str, attacker_id=None) -> None:
+    """Reject aggression against a player still under novice protection, or against an ally of the
+    attacker (same faction).
 
     `owner_id` is the target's owner (ship or planet); unowned targets are always
-    attackable. `verb` is the past-tense action for the error, e.g. "attacked".
+    attackable. `attacker_id` is the aggressor's owner. `verb` is the past-tense action for the error,
+    e.g. "attacked".
     """
     if owner_id is None:
         return
@@ -30,6 +32,12 @@ def require_target_attackable(db, owner_id, verb: str) -> None:
         raise HTTPException(
             status_code=400,
             detail=f"{owner.username} is under novice protection and cannot be {verb}",
+        )
+    attacker = db.get(Player, attacker_id) if attacker_id is not None else None
+    if owner is not None and same_faction(owner, attacker):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{owner.username} is in your faction and cannot be {verb}",
         )
 
 

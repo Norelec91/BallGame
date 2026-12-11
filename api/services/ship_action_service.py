@@ -497,7 +497,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         raise HTTPException(status_code=400, detail="Ship has no weapon")
     target = _require_target_ship(db, ship, target_ship_id, "attack")
     require_not_sanctuary(db, ship.current_node_id, "attack")   # same-node enforced above → covers both ships
-    require_target_attackable(db, target.owner_id, "attacked")
+    require_target_attackable(db, target.owner_id, "attacked", attacker_id=ship.owner_id)
     forfeit_protection(db, ship.owner_id)
     # A waypoint jump charges while the ship sits docked and vulnerable: being attacked interrupts it.
     if target.jump_ready_epoch_seconds:

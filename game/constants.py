@@ -14,6 +14,8 @@ PLANETS_PER_PLAYER = 1
 # Beaten, it is left a 1-HP wreck and repairs itself in place this long after it was wrecked
 # (npc_player_state.wrecked_at, so the wait survives restarts).
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
+# The game's local time zone, for clock-based rules such as an NPC's working hours.
+GAME_TIMEZONE = "Europe/Rome"
 # Below this fraction of its hull the NPC ship breaks off and heads home, where it repairs for free.
 NPC_RETREAT_HP_FRACTION = 0.5
 # An NPC claims unclaimed neutral worlds only while it owns fewer than this (worlds taken from players

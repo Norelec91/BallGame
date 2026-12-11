@@ -1258,6 +1258,12 @@ def _m_0065_factions_deputy_id(db) -> None:
     ))
 
 
+def _m_0066_npc_player_state_at_work(db) -> None:
+    """Add npc_player_state.at_work (BOOLEAN NOT NULL DEFAULT false), mirroring models.py: whether the
+    NPC is in its working hours, so leaving and coming back are announced once. Idempotent."""
+    db.execute(text("ALTER TABLE npc_player_state ADD COLUMN IF NOT EXISTS at_work BOOLEAN NOT NULL DEFAULT false"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1580,6 +1586,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0065_factions_deputy_id",
         "Add factions.deputy_id (FK players, SET NULL): the human deputy who invites and kicks for an NPC leader",
         _m_0065_factions_deputy_id,
+    ),
+    (
+        "0066_npc_player_state_at_work",
+        "Add npc_player_state.at_work (BOOLEAN): whether the NPC is in its working hours (no attacks)",
+        _m_0066_npc_player_state_at_work,
     ),
 ]
 

@@ -35,6 +35,15 @@ def novice_protection_ended(username: str) -> str:
     return f"⚠️ {username} ha rinunciato alla protezione novizio ed è entrato in guerra aperta."
 
 
+# An NPC's working hours (game/npc_players.py work_hours): it stops hunting while at work.
+def npc_off_to_work(name: str, back_hour: int) -> str:
+    return f"💼 {name} va a lavoro: fino alle {back_hour} non attacca nessuno."
+
+
+def npc_back_from_work(name: str) -> str:
+    return f"⚔️ {name} è tornato da lavoro e ricomincia la caccia!"
+
+
 # Telegram caps a message at 4096 characters; keep the change list well under it (the quote is
 # appended after).
 _DEPLOY_MAX_CHANGES = 25

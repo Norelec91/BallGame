@@ -181,7 +181,7 @@ def terraform(
     if planet.is_capital and planet.owner_id != ship.owner_id:
         raise HTTPException(status_code=400, detail="Cannot terraform enemy capital")
     if planet.owner_id is not None and planet.owner_id != ship.owner_id:
-        require_target_attackable(db, planet.owner_id, "terraformed")
+        require_target_attackable(db, planet.owner_id, "terraformed", attacker_id=ship.owner_id)
         forfeit_protection(db, ship.owner_id)
         defender = defender_ship_in_orbit(db, planet.node_id, planet.owner_id)
         if defender is not None:
@@ -372,7 +372,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         raise HTTPException(status_code=400, detail="Cannot conquer enemy capital")
     if planet.is_sanctuary:
         raise HTTPException(status_code=400, detail="Cannot conquer a sanctuary")
-    require_target_attackable(db, planet.owner_id, "conquered")
+    require_target_attackable(db, planet.owner_id, "conquered", attacker_id=ship.owner_id)
     forfeit_protection(db, ship.owner_id)
     # Attempting to conquer an NPC-owned world is a hostile act (whether it succeeds or is
     # repelled): lower the attacker's standing with that NPC by one step.

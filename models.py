@@ -178,6 +178,8 @@ class NPCPlayerState(Base):
     last_offensive_at = Column(BigInteger, nullable=True)
     # When the NPC's ship was left a wreck (1 HP); it repairs itself respawn_seconds later. NULL = intact.
     wrecked_at = Column(BigInteger, nullable=True)
+    # Whether the NPC is at work (its work_hours), so leaving and coming back are announced once.
+    at_work = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 
 
 class Ship(Base):

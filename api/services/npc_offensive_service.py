@@ -9,16 +9,20 @@ idle (docked, not a wreck) it acts, in this order:
    (attack_ship, aggressive stance): a win leaves it a 1-HP wreck and loots its hold.
 3. **Conquer.** If it sits on a world it may take, it takes it: an unclaimed world uncontested (only
    while it owns fewer than npc_player.max_claimed_planets), an owned one by beating its garrison.
+During its working hours (npc_player.work_hours, local GAME_TIMEZONE time) it attacks and conquers
+nothing: it goes home and repairs. Leaving for work and coming back are announced in the chats.
+
 4. **Hunt.** Otherwise it sets out (start_travel, like any ship) toward the nearest target — an
    attackable ship or a world it may take; with nothing to hunt it goes home.
 
-It is hostile to everyone outside its faction (npc_player.faction_tag; relationships are ignored), and
-like any player it never touches a novice-protected player, a sanctuary or a capital. A beaten NPC ship is not destroyed: like a player's
+It is hostile to everyone (relationships are ignored), and like any player it never touches an ally in
+its faction (npc_player.faction_tag), a novice-protected player, a sanctuary or a capital. A beaten NPC ship is not destroyed: like a player's
 it is left a 1-HP wreck that can be looted, and it repairs itself in place npc_player.respawn_seconds
 after it was wrecked (npc_player_state.wrecked_at), then resumes the hunt. NPC worlds have no defender
 ship: only their garrison.
 """
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException
@@ -30,6 +34,7 @@ from game.constants import (
     GARRISON_BASE_HP,
     GARRISON_HP_PER_LEVEL,
     GARRISON_WATCH_PER_LEVEL,
+    GAME_TIMEZONE,
     NPC_RETREAT_HP_FRACTION,
 )
 from game.economy import (
@@ -39,14 +44,14 @@ from game.economy import (
     effective_sensors,
     engine_speed,
 )
-from game.npc_players import NPCPlayer, planet_name
+from game.npc_players import NPCPlayer, is_at_work, planet_name
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
-from game.protection import is_novice_protected
+from game.protection import is_novice_protected, same_faction
 from game.ticks import start_travel
 from models import Faction, NPCPlayerState, Planet, Player, Ship
 from repositories.notifications import add_notification
-from api.announcement_messages import planet_conquered
+from api.announcement_messages import npc_back_from_work, npc_off_to_work, planet_conquered
 from api.notification_messages import (
     faction_deputy_notice,
     planet_conquered_notice,
@@ -66,11 +71,10 @@ def _sanctuary_nodes(db) -> set[int]:
 
 
 def _attackable_owner(owner: Optional[Player], npc_player: NPCPlayer, npc: Player) -> bool:
-    """Whether this NPC may attack what `owner` holds: never itself or a member of its faction, a real
-    player only when can_attack_players and not novice-protected, a rival NPC only when can_attack_npcs."""
-    if owner is None or owner.id == npc.id:
-        return False
-    if npc.faction_id is not None and owner.faction_id == npc.faction_id:
+    """Whether this NPC may attack what `owner` holds — the same rules as a player's attack: never
+    itself or an ally (same_faction), a real player only when can_attack_players and not
+    novice-protected, a rival NPC only when can_attack_npcs."""
+    if owner is None or owner.id == npc.id or same_faction(owner, npc):
         return False
     if owner.id >= 0:
         return npc_player.can_attack_players and not is_novice_protected(owner)
@@ -240,6 +244,29 @@ def _publish(db, ship: Ship) -> None:
 
 
 # ── the brain ──────────────────────────────────────────────────────────────────────────────────────
+try:
+    from zoneinfo import ZoneInfo
+    _GAME_TZ = ZoneInfo(GAME_TIMEZONE)
+except Exception:   # no tz database on this host: fall back to CET (no daylight saving)
+    logger.warning("Time zone %s unavailable; NPC working hours use UTC+1", GAME_TIMEZONE)
+    _GAME_TZ = timezone(timedelta(hours=1))
+
+
+def _local_hour(now: int) -> int:
+    return datetime.fromtimestamp(now, _GAME_TZ).hour
+
+
+def _update_work(db, npc_player: NPCPlayer, state: NPCPlayerState, now: int) -> bool:
+    """Track the NPC's working hours, announcing when it leaves for work and when it is back. Returns
+    whether it is at work now."""
+    at_work = is_at_work(npc_player, _local_hour(now))
+    if at_work != bool(state.at_work):
+        state.at_work = at_work
+        announce(db, npc_off_to_work(npc_player.announce_name, npc_player.work_hours[1]) if at_work
+                 else npc_back_from_work(npc_player.announce_name))
+    return at_work
+
+
 def _pin_faction(db, npc_player: NPCPlayer, npc: Player) -> None:
     """Keep the NPC the member and leader of its configured faction while that faction exists. The
     human leader it takes over from becomes the deputy (invites and kicks in its place)."""
@@ -272,14 +299,15 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     if npc is None:
         return False
     _pin_faction(db, npc_player, npc)
+    state = db.get(NPCPlayerState, npc_player.key)
+    if state is None:
+        state = NPCPlayerState(npc_player_key=npc_player.key, at_work=False)
+        db.add(state)
+    at_work = _update_work(db, npc_player, state, now)
     found = npc_ship(db, npc.id)
     ship = lock_ship(db, found) if found is not None else None
     if ship is None or ship.arrival_epoch_seconds != 0 or ship.current_node_id is None:
         return False
-    state = db.get(NPCPlayerState, npc_player.key)
-    if state is None:
-        state = NPCPlayerState(npc_player_key=npc_player.key)
-        db.add(state)
 
     # A wreck lies where it fell until it repairs itself.
     if ship.hp <= 1:
@@ -296,7 +324,9 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     if ship.current_node_id in own_nodes and ship.hp < ship.hull:
         ship.hp = ship.hull   # free repair at home
         _publish(db, ship)
-    if ship.hp < ship.hull * NPC_RETREAT_HP_FRACTION:
+    if at_work or ship.hp < ship.hull * NPC_RETREAT_HP_FRACTION:
+        if ship.current_node_id in own_nodes:
+            return False   # home: resting (or at work) until it is time to hunt again
         distances = dijkstra_distances(db, ship.current_node_id)
         return _go(db, ship, _nearest(distances, own_nodes, ship.current_node_id), now)
 

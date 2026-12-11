@@ -82,9 +82,12 @@ class NPCPlayer:
     # Unclaimed worlds are claimed only while the NPC owns fewer planets than this.
     max_claimed_planets: int = DEFAULT_NPC_MAX_CLAIMED_PLANETS
     # Tag of the player faction the NPC leads (kept its member and leader on every tick while the
-    # faction exists; the human leader it replaces becomes the deputy); it never attacks a fellow
-    # member. None = no faction.
+    # faction exists; the human leader it replaces becomes the deputy). Allies never fight, so it
+    # neither attacks its members nor is attacked by them. None = no faction.
     faction_tag: str | None = None
+    # Local hours [start, end) (GAME_TIMEZONE) when the NPC is "at work": it attacks and conquers
+    # nothing, goes home and repairs; leaving and coming back are announced. None = always on duty.
+    work_hours: tuple[int, int] | None = None
 
 
 # Kio hunts everyone outside its faction, the Regno (tag REGNP): its single ship attacks any other
@@ -109,7 +112,8 @@ KIO = NPCPlayer(
     base_relationship=50,             # players start on good terms with Kio
     ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
     initial_planets=1,                # a single (capital) world on a fresh galaxy; grows by its raids
-    faction_tag="REGNP",              # the Regno: Kio leads it and never attacks its members
+    faction_tag="REGNP",              # the Regno: Kio leads it (allies never fight each other)
+    work_hours=(0, 6),                # at work from midnight to 6 (Italian time): no attacks
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via
@@ -201,3 +205,13 @@ def is_reserved_planet_name(name: str) -> bool:
 def is_reserved_ship_name(name: str) -> bool:
     """True for names in any NPC's reserved defender namespace."""
     return bool(_RESERVED_SHIP_RE.match((name or "").strip()))
+
+
+def is_at_work(npc_player: NPCPlayer, local_hour: int) -> bool:
+    """Whether the NPC is at work (off the hunt) at this local hour of the day."""
+    if not npc_player.work_hours:
+        return False
+    start, end = npc_player.work_hours
+    if start <= end:
+        return start <= local_hour < end
+    return local_hour >= start or local_hour < end   # a shift across midnight, e.g. (22, 6)
