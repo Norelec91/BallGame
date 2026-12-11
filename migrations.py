@@ -1239,6 +1239,12 @@ def _m_0063_players_irc_nick(db) -> None:
     db.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_players_irc_nick_lower ON players (lower(irc_nick))"))
 
 
+def _m_0064_npc_player_state_wrecked_at(db) -> None:
+    """Add npc_player_state.wrecked_at (BIGINT, nullable), mirroring models.py: when the NPC's single
+    hunter ship was left a 1-HP wreck, so it repairs itself after its wait. Idempotent."""
+    db.execute(text("ALTER TABLE npc_player_state ADD COLUMN IF NOT EXISTS wrecked_at BIGINT"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1551,6 +1557,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0063_players_irc_nick",
         "Add players.irc_nick (VARCHAR(32)) with a unique index on lower(irc_nick), to link an IRC nick to the account",
         _m_0063_players_irc_nick,
+    ),
+    (
+        "0064_npc_player_state_wrecked_at",
+        "Add npc_player_state.wrecked_at (BIGINT): when the NPC's hunter ship was wrecked, so it repairs itself later",
+        _m_0064_npc_player_state_wrecked_at,
     ),
 ]
 

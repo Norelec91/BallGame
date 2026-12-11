@@ -1,8 +1,9 @@
 """Hostile NPC players: a small, config-driven registry.
 
-An NPC player is a hostile "empire" (a Player row with a fixed negative id, declared by the config
-below) that owns planets, garrisons each with a maxed defender ship, and runs a periodic offensive.
-They are ordinary players in every visible respect — they just happen to be computer-run. Every NPC
+An NPC player is a hostile computer-run player (a Player row with a fixed negative id, declared by
+the config below) with a single maxed ship that hunts like a very aggressive player: it attacks
+enemy ships, conquers worlds and claims free ones (api/services/npc_offensive_service.py). Its worlds
+are defended only by their garrison. Every NPC
 shares the same logic; they differ only in cosmetics and a few tuning knobs, captured by the
 NPCPlayer dataclass below — so adding a new NPC is (almost) just another entry in NPC_PLAYERS.
 
@@ -21,7 +22,7 @@ from .constants import (
     DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     DEFAULT_NPC_DEFENDER_LEVEL,
     DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,
+    DEFAULT_NPC_MAX_CLAIMED_PLANETS,
 )
 
 # The eight ship module slots and the title used in an NPC defender's catalog module name; the
@@ -51,8 +52,7 @@ class NPCPlayer:
     defender_suffix: str                   # defender ship name "<name_prefix> <defender_suffix> #<node>"
     defender_level: int                    # hull/HP tier (one above the player cap)
     defender_combat_bonus: int             # combat-slot module bonus (one above the player cap)
-    respawn_seconds: int                   # cooldown before a destroyed defender re-seeds
-    offensive_interval_seconds: int        # how often the offensive runs
+    respawn_seconds: int                   # how long its wrecked ship waits before repairing itself
     # Defender ship name template, formatted with {prefix} (name_prefix), {suffix} (defender_suffix)
     # and {node} (node id). The default reproduces the historical "<prefix> <suffix> #<node>" format;
     # override it for an NPC that names its ships differently (e.g. "{prefix}{node}" -> "Raider42").
@@ -79,11 +79,12 @@ class NPCPlayer:
     # (ensure_npc_player). It never re-fires later: an NPC down to one world makes it a capital, so it
     # can never reach zero. 0 = never auto-seeded (use tools/seed_npc_player.py instead).
     initial_planets: int = 0
+    # Unclaimed worlds are claimed only while the NPC owns fewer planets than this.
+    max_claimed_planets: int = DEFAULT_NPC_MAX_CLAIMED_PLANETS
 
 
-# Kio is peaceful toward players by default: it starts at a positive standing (+50) and counts each
-# player's ascension as a relationship bonus, so it raids a player only once provoked into hostility
-# (standing <= 0). It also raids other NPCs and claims neutral worlds.
+# Kio hunts everyone: its single ship attacks any player's ship and world it may (novice-protected
+# players, sanctuaries and capitals excepted), whatever the relationship standing.
 KIO = NPCPlayer(
     key="kio",
     username="Kio",
@@ -96,7 +97,6 @@ KIO = NPCPlayer(
     defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    offensive_interval_seconds=DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS,  # 1 offensive/day
     defender_module_bonuses={"sensors": 7},
     can_attack_npcs=True,
     can_attack_players=True,

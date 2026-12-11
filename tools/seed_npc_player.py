@@ -1,10 +1,9 @@
-"""Grant a hostile NPC player its initial planets (and garrison them).
+"""Grant a hostile NPC player extra planets.
 
-An NPC player (game/npc_players.py) only defends and raids planets it already owns; the startup path
-(ensure_npc_players) mints the NPC, grants it its configured initial_planets when it owns none, and
-garrisons whatever it holds — but never hands it more worlds after that. This one-off tool claims an
-extra batch of unclaimed neutral worlds for an NPC, names them "<PREFIX>-<n>" (the reserved core
-namespace), and seeds their defenders.
+The startup path (ensure_npc_players) mints an NPC player (game/npc_players.py), grants it its
+configured initial_planets when it owns none and spawns its single ship — but never hands it more
+worlds after that. This one-off tool claims an extra batch of unclaimed neutral worlds for an NPC and
+names them "<PREFIX>-<n>" (the reserved core namespace).
 
 Safety:
   - Dry run by default: prints what it would do and changes nothing.
@@ -27,7 +26,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from database import get_db
 from game.npc_players import NPC_PLAYERS, npc_player_by_key
 from game.galaxy_generation import (
-    _seed_npc_defenders,
     ensure_npc_player,
     npc_player_row,
     seed_npc_planets,
@@ -57,19 +55,18 @@ def main() -> None:
         print(f"NPC {npc_player.key!r} ({npc_player.username}): Player row "
               f"{'exists' if npc else 'will be created'}, currently owns {owned} planet(s).")
         print(f"Would claim {args.count} unclaimed planet(s) (currently {free} free; "
-              f"more are minted on demand if needed) and garrison them.")
+              f"more are minted on demand if needed).")
 
         if not apply:
             db.rollback()
             print("\nDry run — set ALLOW_DESTRUCTIVE_SCHEMA_REPAIR=1 to apply.")
             return
 
-        # Mint the NPC if missing (also grants its initial_planets when it owns none, and garrisons
-        # anything it already holds), then claim the requested extra worlds.
+        # Mint the NPC if missing (also grants its initial_planets when it owns none, and spawns
+        # its ship), then claim the requested extra worlds.
         npc = ensure_npc_player(db, npc_player)
         claimed = seed_npc_planets(db, npc_player, npc, args.count, now)
-        seeded = _seed_npc_defenders(db, npc_player, npc, now)
-        print(f"\nApplied: claimed {claimed} planet(s) for {npc_player.username}, seeded {seeded} defender(s).")
+        print(f"\nApplied: claimed {claimed} planet(s) for {npc_player.username}.")
 
 
 if __name__ == "__main__":

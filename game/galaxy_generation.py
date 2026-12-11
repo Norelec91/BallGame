@@ -436,34 +436,30 @@ def _make_maxed_ship(npc_player: NPCPlayer, npc_id: int, node_id: int, name: str
     return ship
 
 
-def _seed_npc_defenders(db, npc_player: NPCPlayer, npc: Player, now: int) -> int:
-    """Give every planet this NPC owns that lacks a live defender a maxed defender ship parked in
-    its orbit, subject to the respawn cooldown. A planet whose node already hosts one of the NPC's
-    ships is skipped; a planet whose defender was destroyed less than the NPC's respawn window ago
-    is left for a later tick. Seeding a defender clears the planet's death marker. Defender names
-    are the reserved defender_name(npc_player, node_id) (e.g. 'MFNB #42'), a namespace
-    players cannot take, so they never collide. Idempotent. Returns the number of defenders added."""
+def _ensure_npc_ship(db, npc_player: NPCPlayer, npc: Player, now: int) -> int:
+    """Make sure the NPC has exactly one ship, its hunter: with none, a maxed ship is spawned at its
+    capital (or any world it owns); any extra ship (left from the former one-defender-per-planet NPC)
+    is removed, keeping the lowest id. Its name is the reserved defender_name of the node it spawned
+    on (e.g. 'MFNB #42'), a namespace players cannot take. Idempotent. Returns the ships added."""
+    ships = db.query(Ship).filter(Ship.owner_id == npc.id).order_by(Ship.id.asc()).all()
+    for extra in ships[1:]:
+        db.delete(extra)
+    if ships:
+        db.flush()
+        return 0
+    home = (
+        db.query(Planet)
+        .filter(Planet.owner_id == npc.id)
+        .order_by(Planet.is_capital.desc(), Planet.id.asc())
+        .first()
+    )
+    if home is None:
+        return 0
     modules = _npc_defender_modules(db, npc_player)
-    defended_node_ids = {
-        nid
-        for (nid,) in db.query(Ship.current_node_id)
-        .filter(Ship.owner_id == npc.id, Ship.current_node_id.isnot(None))
-        .all()
-    }
-    planets = db.query(Planet).filter(Planet.owner_id == npc.id).all()
-    added = 0
-    for planet in planets:
-        if planet.node_id in defended_node_ids:
-            continue
-        died = planet.npc_defender_died_at
-        if died is not None and now - died < npc_player.respawn_seconds:
-            continue  # still cooling down from its last death
-        db.add(_make_maxed_ship(npc_player, npc.id, planet.node_id,
-                                defender_name(npc_player, planet.node_id), modules, now))
-        planet.npc_defender_died_at = None
-        added += 1
+    db.add(_make_maxed_ship(npc_player, npc.id, home.node_id,
+                            defender_name(npc_player, home.node_id), modules, now))
     db.flush()
-    return added
+    return 1
 
 
 def npc_player_row(db, npc_player: NPCPlayer) -> Player | None:
@@ -471,15 +467,14 @@ def npc_player_row(db, npc_player: NPCPlayer) -> Player | None:
     return db.query(Player).filter(Player.username == npc_player.username).first()
 
 
-def respawn_npc_defenders(db, now: int | None = None) -> int:
-    """Re-seed every NPC's defenders whose respawn cooldown has elapsed (for the background tick).
-    A thin wrapper over the cooldown-aware seeder; returns the total number respawned."""
+def ensure_npc_ships(db, now: int | None = None) -> int:
+    """Make sure every NPC has its single ship (for the background tick). Returns the ships added."""
     now = int(time.time()) if now is None else now
     total = 0
     for npc_player in NPC_PLAYERS:
         npc = npc_player_row(db, npc_player)
         if npc is not None:
-            total += _seed_npc_defenders(db, npc_player, npc, now)
+            total += _ensure_npc_ship(db, npc_player, npc, now)
     return total
 
 
@@ -512,10 +507,9 @@ def seed_npc_planets(db, npc_player: NPCPlayer, npc: Player, count: int, now: in
 
 
 def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
-    """Ensure one NPC's Player row exists and that each planet it still owns has a maxed defender
-    ship in orbit. An NPC that owns no planet — only possible on a fresh galaxy — is first granted
-    its initial_planets. NPC planets are otherwise never replenished, so after that this only
-    respawns defenders for whatever planets the NPC holds. Idempotent."""
+    """Ensure one NPC's Player row exists and that it has its single hunter ship. An NPC that owns no
+    planet — only possible on a fresh galaxy — is first granted its initial_planets. NPC planets are
+    otherwise never replenished. Idempotent."""
     npc = npc_player_row(db, npc_player)
     if npc is None:
         # NPCs live in the negative id space (real players keep their positive autoincrement ids);
@@ -531,9 +525,8 @@ def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
         seeded = seed_npc_planets(db, npc_player, npc, npc_player.initial_planets, now)
         logger.info("Granted %s its %d initial planet(s)", npc_player.username, seeded)
 
-    defenders_added = _seed_npc_defenders(db, npc_player, npc, now)
-    if defenders_added:
-        logger.info("Respawned %d %s defender ships", defenders_added, npc_player.username)
+    if _ensure_npc_ship(db, npc_player, npc, now):
+        logger.info("Spawned %s's ship", npc_player.username)
     return npc
 
 

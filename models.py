@@ -176,6 +176,8 @@ class NPCPlayerState(Base):
     # When this NPC's offensive last ran, so the tick schedules its next raid across restarts.
     # NULL / missing row = not yet run, so the first run fires immediately.
     last_offensive_at = Column(BigInteger, nullable=True)
+    # When the NPC's ship was left a wreck (1 HP); it repairs itself respawn_seconds later. NULL = intact.
+    wrecked_at = Column(BigInteger, nullable=True)
 
 
 class Ship(Base):

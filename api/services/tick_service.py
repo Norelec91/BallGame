@@ -29,7 +29,7 @@ from game.economy import (
     ship_powered,
     ship_repair_cost,
 )
-from game.galaxy_generation import ensure_free_planet_buffer, respawn_npc_defenders
+from game.galaxy_generation import ensure_free_planet_buffer, ensure_npc_ships
 from game.graph import dijkstra_path, edge_weight
 from game.planets import init_planet_timestamps
 from game.ticks import apply_ship_energy
@@ -38,7 +38,7 @@ from repositories.notifications import add_notification
 from repositories.players import player_by_id
 from api.services.after_commit import broadcast_after_commit, publish_after_commit
 from api.services.concurrency import lock_ship
-from api.services.npc_offensive_service import resolve_npc_arrival, run_npc_offensive
+from api.services.npc_offensive_service import run_npc_hunter
 from api.services.travel_events_service import maybe_roll_travel_event
 from api.notification_messages import (
     deposit_full_notice,
@@ -220,17 +220,6 @@ def finalize_ship_arrival(db, ship: Ship, now: int | None = None) -> bool:
     # under way (a breakdown can extend arrival; hp/energy/cargo effects don't disturb the loop above).
     if hops_done and not arrived_at_destination and ship.arrival_epoch_seconds != 0:
         maybe_roll_travel_event(db, ship, owner, now)
-
-    # An NPC raider that has just reached its target resolves the garrison fight here, once: it
-    # conquers the world (and stays as its garrison) or, on a loss, is destroyed. No-op for any
-    # non-NPC ship (resolve_npc_arrival self-gates on the NPC owner).
-    if arrived_at_destination:
-        outcome = resolve_npc_arrival(db, ship, now)
-        if outcome.changed or outcome.ship_destroyed:
-            broadcast_after_commit(db, "galaxy_updated", {})
-        if outcome.ship_destroyed:
-            # The raider was destroyed; nothing left to announce arrival for (and `ship` is now gone).
-            return True
 
     arriving_cloaking = effective_cloaking(db, ship)
     ship_payload = _ship_payload(db, ship)
@@ -429,37 +418,25 @@ def _release_tick_lock(lock):
         lock.close()
 
 
-def _tick_npc_respawn(now: int):
-    """Re-seed every NPC's defenders whose respawn cooldown has elapsed since they were destroyed,
-    and nudge connected clients to refresh the galaxy map when any reappear."""
+def _tick_npc_ships(now: int):
+    """Make sure every NPC still has its single ship (spawned at its capital if it has none), and
+    nudge connected clients to refresh the galaxy map when one appears."""
     with get_db() as db:
-        if respawn_npc_defenders(db, now):
+        if ensure_npc_ships(db, now):
             broadcast_after_commit(db, "galaxy_updated", {})
 
 
-def _tick_npc_offensive(now: int):
-    """Each NPC raids worlds (api/services/npc_offensive_service): immediately the first time its
-    schedule is unset, then once every npc_player.offensive_interval_seconds. The per-NPC timer lives
-    in npc_player_state, so each cadence persists across restarts — a restart mid-interval does not
-    re-trigger a raid (only the very first run, when the timer is still NULL, is immediate)."""
-    with get_db() as db:
-        refreshed = False
-        for npc_player in NPC_PLAYERS:
-            state = db.get(NPCPlayerState, npc_player.key)
-            if state is None:
-                state = NPCPlayerState(npc_player_key=npc_player.key)
-                db.add(state)
-            last = state.last_offensive_at
-            if last is not None and now - last < npc_player.offensive_interval_seconds:
-                continue
-            # First run (timer unset) fires immediately; thereafter once per interval. The stamp and
-            # the raid share this get_db transaction, so they commit together — a failure rolls back
-            # both and the next tick retries cleanly.
-            state.last_offensive_at = now
-            if run_npc_offensive(db, npc_player, now):
-                refreshed = True
-        if refreshed:
-            broadcast_after_commit(db, "galaxy_updated", {})
+def _tick_npc_hunters(now: int):
+    """Each NPC's ship takes its next step (api/services/npc_offensive_service.run_npc_hunter): fight,
+    conquer, hunt, retreat or repair. Each NPC runs in its own transaction, so one failing does not
+    roll back another."""
+    for npc_player in NPC_PLAYERS:
+        try:
+            with get_db() as db:
+                if run_npc_hunter(db, npc_player, now):
+                    broadcast_after_commit(db, "galaxy_updated", {})
+        except Exception:
+            logger.exception("Error running NPC %s", npc_player.key)
 
 
 def _tick_replenish_planets():
@@ -503,13 +480,13 @@ def run_tick():
         except Exception:
             logger.exception("Error replenishing neutral planets")
         try:
-            _tick_npc_respawn(now)
+            _tick_npc_ships(now)
         except Exception:
-            logger.exception("Error respawning NPC defenders")
+            logger.exception("Error ensuring NPC ships")
         try:
-            _tick_npc_offensive(now)
+            _tick_npc_hunters(now)
         except Exception:
-            logger.exception("Error running NPC offensive")
+            logger.exception("Error running NPC hunters")
     finally:
         _release_tick_lock(tick_lock)
         logger.info("Tick completed in %.2fs", time.perf_counter() - started)

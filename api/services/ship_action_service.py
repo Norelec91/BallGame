@@ -436,16 +436,6 @@ def _conquerable_defended_planet(db, ship: Ship, target: Ship):
     return planet.id, planet.node.name, planet.node_id
 
 
-def _destroy_npc_defender(db, target: Ship) -> None:
-    """Destroy a defeated NPC defender and stamp its planet's respawn clock, so the tick re-seeds a
-    fresh one after the NPC's respawn window. NPC ships have no 1-HP survival floor, so the ship is
-    removed rather than left as a derelict."""
-    planet = db.query(Planet).filter(Planet.node_id == target.current_node_id).first()
-    if planet is not None:
-        planet.npc_defender_died_at = int(time.time())
-    db.delete(target)
-
-
 def _notify_combat_outcome(db, ship: Ship, target: Ship, attacker_wins: bool, looted: bool) -> None:
     """Combat feedback shared by both attack paths: tell the defender they were attacked (noting they were
     boarded and lost cargo when looted, without listing it), and publicly announce a decisive result (the
@@ -469,21 +459,15 @@ def _notify_combat_outcome(db, ship: Ship, target: Ship, attacker_wins: bool, lo
 
 def _resolve_attack_aftermath(db, ship: Ship, target: Ship, attacker_wins: bool):
     """Settle the outcome once a target is left disabled — the single step shared by both entry paths
-    (a fresh duel, or finishing an already-disabled hull): loot a real player's disabled ship as combat
-    spoils, send the combat feedback (with the cargo-loss note when looted), then destroy an NPC hull
-    (no 1-HP survival floor). Returns (destroyed, loot, cp_id, cp_name, cp_node)."""
+    (a fresh duel, or finishing an already-disabled hull): loot the disabled ship as combat spoils
+    (an NPC's too: it is a wreck like any other) and send the combat feedback (with the cargo-loss note
+    when looted). Returns (destroyed, loot, cp_id, cp_name, cp_node); nothing is destroyed any more."""
     cp_id, cp_name, cp_node = _conquerable_defended_planet(db, ship, target)
-    is_npc = npc_player_of_owner(db, target.owner_id) is not None
     loot = []
-    if attacker_wins and target.hp <= 1 and not is_npc:
+    if attacker_wins and target.hp <= 1:
         loot = _loot_disabled_ship(db, ship, target)
-    # Feedback before destroying the NPC, so its name is still readable for the announcement.
     _notify_combat_outcome(db, ship, target, attacker_wins, looted=bool(loot))
-    destroyed = False
-    if target.hp <= 1 and is_npc:
-        _destroy_npc_defender(db, target)
-        destroyed = True
-    return destroyed, loot, cp_id, cp_name, cp_node
+    return False, loot, cp_id, cp_name, cp_node
 
 
 def _publish_combatants(db, ship: Ship, target: Ship, destroyed: bool) -> None:
@@ -527,8 +511,8 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     if target_npc is not None:
         apply_relationship_penalty(db, ship.owner_id, target_npc)
 
-    # Already disabled — no duel to fight, go straight to finishing it: an NPC hull is destroyed, a real
-    # player's disabled ship has its cargo taken as combat spoils ("winning" against a 1-HP hull).
+    # Already disabled — no duel to fight, go straight to finishing it: the disabled ship has its cargo
+    # taken as combat spoils ("winning" against a 1-HP hull).
     if target.hp <= 1:
         destroyed, loot, cp_id, cp_name, cp_node = _resolve_attack_aftermath(db, ship, target, True)
         _publish_combatants(db, ship, target, destroyed)
@@ -586,7 +570,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
         push=False,
         toast=False,
     )
-    # A won duel leaves the loser at 1 HP: loot a player's hull, send the combat feedback, destroy an NPC.
+    # A won duel leaves the loser at 1 HP: loot its hull and send the combat feedback.
     destroyed, loot, cp_id, cp_name, cp_node = _resolve_attack_aftermath(db, ship, target, attacker_wins)
     _publish_combatants(db, ship, target, destroyed)
     record_event(db, ship.owner_id, "first_combat")

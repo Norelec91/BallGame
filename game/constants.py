@@ -10,17 +10,15 @@
 # Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
 # human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
 PLANETS_PER_PLAYER = 1
-# A destroyed NPC defender is re-seeded by the background tick this long after it dies. The
-# planet remembers the death time (planets.npc_defender_died_at), so the cooldown survives
-# restarts instead of the defender popping back on startup.
+# An NPC runs a single ship that hunts like an aggressive player (api/services/npc_offensive_service.py).
+# Beaten, it is left a 1-HP wreck and repairs itself in place this long after it was wrecked
+# (npc_player_state.wrecked_at, so the wait survives restarts).
 DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
-# Default NPC offensive cadence: every interval the NPC sends up to one idle defender per real player
-# toward the nearest eligible world — a player world to conquer or (when it may claim) an unclaimed
-# neutral one (capitals, sanctuaries, and novice-protected players are off limits; two attackers
-# never hit the same planet). Driven by the background tick via npc_player_state.last_offensive_at, so
-# the schedule survives restarts. An NPC may override offensive_interval_seconds for a faster/slower
-# cadence.
-DEFAULT_NPC_OFFENSIVE_INTERVAL_SECONDS = 24 * 60 * 60  # 86400s = 1 offensive/day
+# Below this fraction of its hull the NPC ship breaks off and heads home, where it repairs for free.
+NPC_RETREAT_HP_FRACTION = 0.5
+# An NPC claims unclaimed neutral worlds only while it owns fewer than this (worlds taken from players
+# are not capped), so its hunt does not drain the pool of free planets.
+DEFAULT_NPC_MAX_CLAIMED_PLANETS = 20
 
 # --- Player <-> NPC relationships ---
 # Each player holds a per-NPC standing in [RELATIONSHIP_MIN, RELATIONSHIP_MAX]. An NPC raids a
