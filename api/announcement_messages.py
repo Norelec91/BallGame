@@ -8,6 +8,7 @@ These announcement strings are intentionally written in Italian — the project'
 only non-English user-facing text (see CLAUDE.md). Keep code, comments, and every
 other string in English.
 """
+from game.constants import NOVICE_ASCENSION_THRESHOLD
 
 
 def player_joined(username: str) -> str:
@@ -58,6 +59,11 @@ def conquister_entered(username: str, place: str) -> str:
 
 def conquister_already_in(username: str, place: str) -> str:
     return f"{username} sei già in @{place}!"
+
+
+def conquister_novice_refused(username: str, place: str) -> str:
+    return (f"{username} sei sotto protezione novizi: non puoi entrare in @{place} "
+            f"finché non arrivi ad ascensione {NOVICE_ASCENSION_THRESHOLD} o attacchi qualcuno.")
 
 
 def conquister_kicked(username: str, kicked: str, place: str, earned: int, ball: str) -> str:

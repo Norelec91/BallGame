@@ -264,6 +264,8 @@ special planet named `TheConquister37` (constants `CONQUISTER_*` in `game/consta
   (a neighbour node if that is gone), and notified; it is announced publicly with the old bot's wording
   (`conquister_entered` / `conquister_kicked` in `api/announcement_messages.py`). Ships do not take the throne
   by stopping on the planet, and it is no longer a default waypoint (`ships.voyage_origin_node_id` is unused).
+  A player under novice protection cannot take it (the chat gets a refusal); a protected holder is
+  released at startup (`release_protected_holder`: paid, sent back, notified).
 - **Chat accounts** (`api/services/chat_link_service.py`): the request starts in the chat, `/link <game username>`
   to the Telegram bot or `!link <game username>` on IRC. It stores a `chat_link_requests` row (15-minute TTL) and
   pushes a `chat_link_request` SSE event: the game shows a confirm/decline pop-up (`ChatLinkModal.svelte`, also

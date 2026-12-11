@@ -7,7 +7,8 @@ random ball colour (BALL_COLOR_WEIGHTS) and earns CONQUISTER_BALLS_PER_SECOND of
 reigns, and its ship is brought onto the planet at once (a voyage or a charging jump is cancelled). The
 previous holder is driven out, paid what it earned into its ship's hold (capped by free space: the rest
 is lost) and, if its ship is still on the planet, sent back where it was before it took the throne.
-Ships do not take the throne by stopping on the planet.
+Ships do not take the throne by stopping on the planet. Players under novice protection cannot take
+it, and a protected holder is released the same way at startup (release_protected_holder).
 
 Every entry and kick is announced publicly (Telegram + IRC) with the former bot's wording.
 
@@ -30,6 +31,7 @@ from game.constants import (
     CONQUISTER_PLAYER_ID,
 )
 from game.planets import calculate_level
+from game.protection import is_novice_protected
 from models import ConquisterThrone, NodeConnection, Planet, Player, Ship, SpaceNode
 from api import announcement_messages as ann
 from api import notification_messages as msg
@@ -75,6 +77,7 @@ def ensure_conquister_planet(db=None) -> None:
     planet.atmosphere = planet.temperature = 50
     planet.level = calculate_level(50, 50)
     db.flush()
+    release_protected_holder(db)
 
 
 def _throne(db, lock: bool = False) -> Optional[ConquisterThrone]:
@@ -177,6 +180,41 @@ def _send_back(db, throne: ConquisterThrone, ship: Ship) -> Optional[str]:
     return node.name or f"node #{node.id}"
 
 
+def _evict(db, throne: ConquisterThrone, now: int):
+    """Drive the current holder out: pay its earnings into its ship and send the ship back. Returns
+    (old owner, old ship, earned, credited, colour, sent_to); the throne row is left for the caller."""
+    old_owner = db.get(Player, throne.holder_player_id)
+    old_ship = _player_ship(db, throne.holder_player_id)
+    color = throne.ball_color or "gray"
+    sent_to = None
+    if old_ship is not None:
+        earned, credited, color = _pay_out(db, throne, old_ship, now)
+        sent_to = _send_back(db, throne, old_ship)
+        _publish_ship(db, old_ship)
+    else:   # no ship to take the balls: all is lost
+        earned, credited = max(0, now - int(throne.since or now)) * CONQUISTER_BALLS_PER_SECOND, 0
+    return old_owner, old_ship, earned, credited, color, sent_to
+
+
+def release_protected_holder(db, now: Optional[int] = None) -> None:
+    """A holder under novice protection may not reign: pay it, send it back and empty the throne.
+    Protection never comes back once lost, so checking at startup is enough."""
+    throne = _throne(db, lock=True)
+    if throne is None or throne.holder_player_id is None:
+        return
+    holder = db.get(Player, throne.holder_player_id)
+    if holder is None or not is_novice_protected(holder):
+        return
+    now = int(time.time()) if now is None else now
+    old_owner, _ship, earned, credited, color, sent_to = _evict(db, throne, now)
+    _clear(throne)
+    add_notification(db, old_owner.id, msg.conquister_novice_released(
+        CONQUISTER_NAME, credited, earned, color, sent_to))
+    logger.info("%s released %s (novice protection): %d/%d balls, back at %s",
+                CONQUISTER_NAME, old_owner.username, credited, earned, sent_to)
+    db.flush()
+
+
 def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[str]:
     """`player` wrote the trigger phrase in a chat: it takes the throne, driving out (and paying) the
     previous holder. Returns a short reply for the chat when nothing changed (already the holder), else
@@ -187,23 +225,15 @@ def claim_from_chat(db, player: Player, now: Optional[int] = None) -> Optional[s
     now = int(time.time()) if now is None else now
     if throne.holder_player_id == player.id:
         return ann.conquister_already_in(player.username, CONQUISTER_NAME)
+    if is_novice_protected(player):
+        return ann.conquister_novice_refused(player.username, CONQUISTER_NAME)
 
     kicked_text = None
     if throne.holder_player_id is not None:
-        old_owner = db.get(Player, throne.holder_player_id)
-        old_ship = _player_ship(db, throne.holder_player_id)
-        color = throne.ball_color or "gray"
-        sent_to = None
-        if old_ship is not None:
-            earned, credited, color = _pay_out(db, throne, old_ship, now)
-            sent_to = _send_back(db, throne, old_ship)
-        else:   # no ship to take the balls: all is lost
-            earned, credited = max(0, now - int(throne.since or now)) * CONQUISTER_BALLS_PER_SECOND, 0
+        old_owner, _old_ship, earned, credited, color, sent_to = _evict(db, throne, now)
         if old_owner is not None:
             add_notification(db, old_owner.id, msg.conquister_kicked(
                 CONQUISTER_NAME, player.username, credited, earned, color, sent_to))
-            if old_ship is not None:
-                _publish_ship(db, old_ship)
             kicked_text = ann.conquister_kicked(player.username, old_owner.username, CONQUISTER_NAME,
                                                 credited, _ball_label(db, color)[1])
 

@@ -177,3 +177,11 @@ def conquister_kicked(place: str, by: str, credited: int, earned: int, color: st
     lost = f" ({earned - credited:,} lost: no room in the hold)" if credited < earned else ""
     back = f' Your ship is back at "{sent_to}".' if sent_to else ""
     return f"{by} drove you out of {place}. You earned {credited:,} {color} balls{lost}.{back}"
+
+
+def conquister_novice_released(place: str, credited: int, earned: int, color: str,
+                               sent_to: str | None = None) -> str:
+    lost = f" ({earned - credited:,} lost: no room in the hold)" if credited < earned else ""
+    back = f' Your ship is back at "{sent_to}".' if sent_to else ""
+    return (f"Players under novice protection cannot be in {place}, so you left it. "
+            f"You earned {credited:,} {color} balls{lost}.{back}")
