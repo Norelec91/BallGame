@@ -36,6 +36,7 @@ from .npc_players import (
     defender_module_names,
     defender_name,
     planet_name,
+    planet_number,
 )
 from .economy import apply_ship_upgrade, battery_capacity
 from .galaxy_layout import _hash01, edge_weight, node_positions
@@ -478,9 +479,44 @@ def ensure_npc_ships(db, now: int | None = None) -> int:
     return total
 
 
+def next_npc_planet_name(db, npc_player: NPCPlayer) -> str:
+    """The name for the next world the NPC takes: planet_name with the lowest number no node uses yet
+    (node names are unique, and a lost world may keep its old number under its new owner)."""
+    used = set()
+    pattern = f"% - {npc_player.planet_prefix}"
+    for (name,) in db.query(SpaceNode.name).filter(SpaceNode.name.ilike(pattern)).all():
+        n = planet_number(npc_player, name)
+        if n is not None:
+            used.add(n)
+    n = 1
+    while n in used:
+        n += 1
+    return planet_name(npc_player, n)
+
+
+def rename_npc_planets(db, npc_player: NPCPlayer, npc: Player) -> int:
+    """Give every world the NPC holds that is not yet named in its scheme ("<n> - <prefix>") its next
+    name, capital first. Idempotent. Returns the worlds renamed."""
+    renamed = 0
+    planets = (
+        db.query(Planet)
+        .filter(Planet.owner_id == npc.id)
+        .order_by(Planet.is_capital.desc(), Planet.id.asc())
+        .all()
+    )
+    for planet in planets:
+        node = db.get(SpaceNode, planet.node_id)
+        if node is None or planet_number(npc_player, node.name) is not None:
+            continue
+        node.name = next_npc_planet_name(db, npc_player)
+        db.flush()
+        renamed += 1
+    return renamed
+
+
 def seed_npc_planets(db, npc_player: NPCPlayer, npc: Player, count: int, now: int) -> int:
     """Hand `count` unclaimed neutral planets to the NPC (generating more if the pool is short),
-    named with its reserved core name "<prefix>-<node_id>". When this leaves the NPC with a single
+    named in its scheme ("<n> - <prefix>"). When this leaves the NPC with a single
     world, that world is its capital (the same last-planet rule the game enforces on every change of
     hands), so it can never be wiped out. Defenders are not seeded here; the caller does that.
     Returns the number of planets claimed."""
@@ -497,7 +533,8 @@ def seed_npc_planets(db, npc_player: NPCPlayer, npc: Player, count: int, now: in
         init_planet_timestamps(planet, now)
         node = db.get(SpaceNode, planet.node_id)
         if node is not None:
-            node.name = planet_name(npc_player, planet.node_id)
+            node.name = next_npc_planet_name(db, npc_player)
+            db.flush()
         claimed += 1
     db.flush()
     owned = db.query(Planet).filter(Planet.owner_id == npc.id).all()
@@ -525,6 +562,9 @@ def ensure_npc_player(db, npc_player: NPCPlayer) -> Player:
         seeded = seed_npc_planets(db, npc_player, npc, npc_player.initial_planets, now)
         logger.info("Granted %s its %d initial planet(s)", npc_player.username, seeded)
 
+    renamed = rename_npc_planets(db, npc_player, npc)
+    if renamed:
+        logger.info("Renamed %d of %s's planets", renamed, npc_player.username)
     if _ensure_npc_ship(db, npc_player, npc, now):
         logger.info("Spawned %s's ship", npc_player.username)
     return npc

@@ -44,7 +44,8 @@ from game.economy import (
     effective_sensors,
     engine_speed,
 )
-from game.npc_players import NPCPlayer, is_at_work, planet_name
+from game.galaxy_generation import next_npc_planet_name
+from game.npc_players import NPCPlayer, is_at_work
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected, same_faction
@@ -179,9 +180,8 @@ def _take_planet(db, ship: Ship, planet: Planet, npc_player: NPCPlayer, npc: Pla
         planet.owner_id = npc.id
         planet.is_capital = False
         init_planet_timestamps(planet, now)
-        # A claimed neutral world takes the NPC's reserved core name (<prefix>-<node_id>).
-        if planet.node is not None:
-            planet.node.name = planet_name(npc_player, planet.node_id)
+        if planet.node is not None:   # every world the NPC takes is renamed "<n> - <prefix>"
+            planet.node.name = next_npc_planet_name(db, npc_player)
         enforce_npc_last_planet_capital(db, npc_player)
         publish_planet_ownership(db, planet, None)
         return True
@@ -197,10 +197,9 @@ def _take_planet(db, ship: Ship, planet: Planet, npc_player: NPCPlayer, npc: Pla
     planet.owner_id = npc.id
     planet.is_capital = False
     planet.last_mine_check = now
-    # An unnamed conquered world takes this NPC's reserved core name; a named one keeps it as a trophy.
-    if planet.node is not None and not planet.node.name:
-        planet.node.name = planet_name(npc_player, planet.node_id)
-        planet_label = planet.node.name
+    # Every world the NPC takes is renamed "<n> - <prefix>"; the messages keep the name it was taken as.
+    if planet.node is not None:
+        planet.node.name = next_npc_planet_name(db, npc_player)
     if owner is not None:
         if owner.id >= 0:
             add_notification(db, owner.id, planet_conquered_notice(planet_label, npc.username))

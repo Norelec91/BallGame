@@ -153,11 +153,17 @@ def defender_name(npc_player: NPCPlayer, node_id: int) -> str:
     )
 
 
-def planet_name(npc_player: NPCPlayer, node_id: int) -> str:
-    """Reserved core-planet name for this NPC at the given node id ("<prefix>-<node_id>"). A pure
-    function of the node id (like defender_name), so a seeded core planet needs no running counter
-    and the name is always unique and stable. Matched by is_reserved_planet_name."""
-    return f"{npc_player.planet_prefix}-{node_id}"
+def planet_name(npc_player: NPCPlayer, number: int) -> str:
+    """The NPC's name for the world it holds as its `number`-th: "<number> - <prefix>" (e.g. "3 - Kio").
+    Every world the NPC takes is renamed so; the caller picks the lowest number no node uses yet
+    (galaxy_generation.next_npc_planet_name). Matched by is_reserved_planet_name."""
+    return f"{number} - {npc_player.planet_prefix}"
+
+
+def planet_number(npc_player: NPCPlayer, name: str | None) -> int | None:
+    """The number in one of this NPC's planet names ("3 - Kio" -> 3), or None for any other name."""
+    m = re.match(r"^(\d+) - " + re.escape(npc_player.planet_prefix) + r"$", (name or "").strip(), re.IGNORECASE)
+    return int(m.group(1)) if m else None
 
 
 def defender_module_names(npc_player: NPCPlayer) -> dict:
@@ -172,10 +178,11 @@ def defender_module_bonus(npc_player: NPCPlayer, slot: str) -> int:
     return npc_player.defender_module_bonuses.get(slot, npc_player.defender_combat_bonus)
 
 
-# Reserved planet names: "<prefix>-<n>" for any NPC. The seeder owns this namespace, so players
-# cannot claim, rename, or register a planet to one of them.
+# Reserved planet names: "<n> - <prefix>" (planet_name) and the former "<prefix>-<n>" for any NPC.
+# The NPC owns this namespace, so players cannot claim, rename, or register a planet to one of them.
+_PREFIXES = "|".join(re.escape(n.planet_prefix) for n in NPC_PLAYERS)
 _RESERVED_PLANET_RE = re.compile(
-    r"^(" + "|".join(re.escape(n.planet_prefix) for n in NPC_PLAYERS) + r")-\d+$",
+    r"^((" + _PREFIXES + r")-\d+|\d+\s*-\s*(" + _PREFIXES + r"))$",
     re.IGNORECASE,
 )
 # Reserved defender ship names: each NPC's defender_name namespace (its name template with the node
@@ -198,7 +205,7 @@ _RESERVED_SHIP_RE = re.compile(
 
 
 def is_reserved_planet_name(name: str) -> bool:
-    """True for names matching any NPC's reserved planet core pattern (<prefix>-<n>)."""
+    """True for names in any NPC's reserved planet namespace ("<n> - <prefix>", or "<prefix>-<n>")."""
     return bool(_RESERVED_PLANET_RE.match((name or "").strip()))
 
 
