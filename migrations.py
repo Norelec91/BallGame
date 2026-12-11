@@ -1245,6 +1245,19 @@ def _m_0064_npc_player_state_wrecked_at(db) -> None:
     db.execute(text("ALTER TABLE npc_player_state ADD COLUMN IF NOT EXISTS wrecked_at BIGINT"))
 
 
+def _m_0065_factions_deputy_id(db) -> None:
+    """Add factions.deputy_id (BIGINT, nullable, FK players ON DELETE SET NULL), mirroring models.py: the
+    human deputy who invites and kicks in place of an NPC leader. Idempotent."""
+    db.execute(text("ALTER TABLE factions ADD COLUMN IF NOT EXISTS deputy_id BIGINT"))
+    db.execute(text(
+        "DO $$ BEGIN "
+        "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_factions_deputy') THEN "
+        "  ALTER TABLE factions ADD CONSTRAINT fk_factions_deputy FOREIGN KEY (deputy_id) "
+        "  REFERENCES players(id) ON DELETE SET NULL; "
+        "END IF; END $$"
+    ))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1562,6 +1575,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0064_npc_player_state_wrecked_at",
         "Add npc_player_state.wrecked_at (BIGINT): when the NPC's hunter ship was wrecked, so it repairs itself later",
         _m_0064_npc_player_state_wrecked_at,
+    ),
+    (
+        "0065_factions_deputy_id",
+        "Add factions.deputy_id (FK players, SET NULL): the human deputy who invites and kicks for an NPC leader",
+        _m_0065_factions_deputy_id,
     ),
 ]
 

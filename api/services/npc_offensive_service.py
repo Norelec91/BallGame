@@ -12,8 +12,8 @@ idle (docked, not a wreck) it acts, in this order:
 4. **Hunt.** Otherwise it sets out (start_travel, like any ship) toward the nearest target — an
    attackable ship or a world it may take; with nothing to hunt it goes home.
 
-It is hostile to everyone (relationships are ignored), but like any player it never touches a
-novice-protected player, a sanctuary or a capital. A beaten NPC ship is not destroyed: like a player's
+It is hostile to everyone outside its faction (npc_player.faction_tag; relationships are ignored), and
+like any player it never touches a novice-protected player, a sanctuary or a capital. A beaten NPC ship is not destroyed: like a player's
 it is left a 1-HP wreck that can be looted, and it repairs itself in place npc_player.respawn_seconds
 after it was wrecked (npc_player_state.wrecked_at), then resumes the hunt. NPC worlds have no defender
 ship: only their garrison.
@@ -44,10 +44,14 @@ from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected
 from game.ticks import start_travel
-from models import NPCPlayerState, Planet, Player, Ship
+from models import Faction, NPCPlayerState, Planet, Player, Ship
 from repositories.notifications import add_notification
 from api.announcement_messages import planet_conquered
-from api.notification_messages import planet_conquered_notice, planet_conquest_repelled_notice
+from api.notification_messages import (
+    faction_deputy_notice,
+    planet_conquered_notice,
+    planet_conquest_repelled_notice,
+)
 from api.services.concurrency import lock_planet, lock_ship
 from api.services.planet_events import publish_planet_ownership
 from api.services.npc_player_service import enforce_npc_last_planet_capital, npc_player_of_owner
@@ -61,17 +65,19 @@ def _sanctuary_nodes(db) -> set[int]:
     return {nid for (nid,) in db.query(Planet.node_id).filter(Planet.is_sanctuary.is_(True)).all()}
 
 
-def _attackable_owner(owner: Optional[Player], npc_player: NPCPlayer, npc_id: int) -> bool:
-    """Whether this NPC may attack what `owner` holds: never itself, a real player only when
-    can_attack_players and not novice-protected, a rival NPC only when can_attack_npcs."""
-    if owner is None or owner.id == npc_id:
+def _attackable_owner(owner: Optional[Player], npc_player: NPCPlayer, npc: Player) -> bool:
+    """Whether this NPC may attack what `owner` holds: never itself or a member of its faction, a real
+    player only when can_attack_players and not novice-protected, a rival NPC only when can_attack_npcs."""
+    if owner is None or owner.id == npc.id:
+        return False
+    if npc.faction_id is not None and owner.faction_id == npc.faction_id:
         return False
     if owner.id >= 0:
         return npc_player.can_attack_players and not is_novice_protected(owner)
     return npc_player.can_attack_npcs
 
 
-def _target_ships(db, npc_player: NPCPlayer, npc_id: int) -> list[Ship]:
+def _target_ships(db, npc_player: NPCPlayer, npc: Player) -> list[Ship]:
     """Enemy ships worth attacking: docked (not traveling), not already a wreck, not at a sanctuary,
     and owned by someone this NPC may attack."""
     sanctuaries = _sanctuary_nodes(db)
@@ -80,7 +86,7 @@ def _target_ships(db, npc_player: NPCPlayer, npc_id: int) -> list[Ship]:
         .options(joinedload(Ship.owner))
         .filter(
             Ship.owner_id.isnot(None),
-            Ship.owner_id != npc_id,
+            Ship.owner_id != npc.id,
             Ship.arrival_epoch_seconds == 0,
             Ship.current_node_id.isnot(None),
             Ship.hp > 1,
@@ -89,11 +95,11 @@ def _target_ships(db, npc_player: NPCPlayer, npc_id: int) -> list[Ship]:
     )
     return [
         s for s in rows
-        if s.current_node_id not in sanctuaries and _attackable_owner(s.owner, npc_player, npc_id)
+        if s.current_node_id not in sanctuaries and _attackable_owner(s.owner, npc_player, npc)
     ]
 
 
-def _may_take(db, planet: Planet, npc_player: NPCPlayer, npc_id: int, owned: int) -> bool:
+def _may_take(db, planet: Planet, npc_player: NPCPlayer, npc: Player, owned: int) -> bool:
     """Whether this NPC may take `planet` now: never a capital, a sanctuary or its own; an unclaimed
     world only when can_claim and it owns fewer than max_claimed_planets; an owned one only from an
     owner it may attack."""
@@ -101,17 +107,17 @@ def _may_take(db, planet: Planet, npc_player: NPCPlayer, npc_id: int, owned: int
         return False
     if planet.owner_id is None:
         return npc_player.can_claim and owned < npc_player.max_claimed_planets
-    return _attackable_owner(db.get(Player, planet.owner_id), npc_player, npc_id)
+    return _attackable_owner(db.get(Player, planet.owner_id), npc_player, npc)
 
 
-def _target_planets(db, npc_player: NPCPlayer, npc_id: int, owned: int) -> list[Planet]:
+def _target_planets(db, npc_player: NPCPlayer, npc: Player, owned: int) -> list[Planet]:
     rows = (
         db.query(Planet)
         .filter(Planet.is_capital.is_(False), Planet.is_sanctuary.is_(False))
-        .filter((Planet.owner_id.is_(None)) | (Planet.owner_id != npc_id))
+        .filter((Planet.owner_id.is_(None)) | (Planet.owner_id != npc.id))
         .all()
     )
-    return [p for p in rows if _may_take(db, p, npc_player, npc_id, owned)]
+    return [p for p in rows if _may_take(db, p, npc_player, npc, owned)]
 
 
 # ── actions ────────────────────────────────────────────────────────────────────────────────────────
@@ -234,6 +240,26 @@ def _publish(db, ship: Ship) -> None:
 
 
 # ── the brain ──────────────────────────────────────────────────────────────────────────────────────
+def _pin_faction(db, npc_player: NPCPlayer, npc: Player) -> None:
+    """Keep the NPC the member and leader of its configured faction while that faction exists. The
+    human leader it takes over from becomes the deputy (invites and kicks in its place)."""
+    if not npc_player.faction_tag:
+        return
+    faction = db.query(Faction).filter(Faction.tag == npc_player.faction_tag).one_or_none()
+    faction_id = faction.id if faction is not None else None
+    if npc.faction_id != faction_id:
+        npc.faction_id = faction_id
+    if faction is not None and faction.leader_id != npc.id:
+        old_leader_id = faction.leader_id
+        faction.leader_id = npc.id
+        if old_leader_id is not None and old_leader_id >= 0:
+            faction.deputy_id = old_leader_id
+            add_notification(db, old_leader_id, faction_deputy_notice(npc.username, faction.name),
+                             push=True, toast=True)
+        logger.info("%s now leads the faction %s", npc.username, faction.tag)
+    db.flush()
+
+
 def npc_ship(db, npc_id: int) -> Optional[Ship]:
     """The NPC's single ship (its lowest id), or None."""
     return db.query(Ship).filter(Ship.owner_id == npc_id).order_by(Ship.id.asc()).first()
@@ -245,6 +271,7 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     npc = db.query(Player).filter(Player.username == npc_player.username).first()
     if npc is None:
         return False
+    _pin_faction(db, npc_player, npc)
     found = npc_ship(db, npc.id)
     ship = lock_ship(db, found) if found is not None else None
     if ship is None or ship.arrival_epoch_seconds != 0 or ship.current_node_id is None:
@@ -277,7 +304,7 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
         return False   # nobody to play against
 
     # 1. Fight an enemy ship docked here.
-    ships = _target_ships(db, npc_player, npc.id)
+    ships = _target_ships(db, npc_player, npc)
     if _attack_here(db, ship, ships):
         return True
 
@@ -286,12 +313,12 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     here = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
     if here is not None:
         planet = lock_planet(db, here)
-        if planet is not None and _may_take(db, planet, npc_player, npc.id, owned):
+        if planet is not None and _may_take(db, planet, npc_player, npc, owned):
             return _take_planet(db, ship, planet, npc_player, npc, now)
 
     # 3. Hunt the nearest target; with nothing to hunt, go home.
     targets = {s.current_node_id for s in ships}
-    targets |= {p.node_id for p in _target_planets(db, npc_player, npc.id, owned)}
+    targets |= {p.node_id for p in _target_planets(db, npc_player, npc, owned)}
     distances = dijkstra_distances(db, ship.current_node_id)
     target = _nearest(distances, targets, ship.current_node_id)
     if target is None and ship.current_node_id not in own_nodes:

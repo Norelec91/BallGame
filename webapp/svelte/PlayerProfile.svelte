@@ -27,9 +27,9 @@
   let myFaction = null;    // the viewer's faction panel, to gate the "Invite to faction" action
   let inviting = false;
 
-  // The viewer can invite this player when they lead a faction and the target is an inviteable human
+  // The viewer can invite this player when they lead a faction (or deputise for an NPC leader) and the target is an inviteable human
   // (a real player, not self, not already in any faction).
-  $: canInvite = !!(myFaction?.is_leader && !isNpc && !isMe && playerData && !playerData.faction_id);
+  $: canInvite = !!(myFaction?.can_manage && !isNpc && !isMe && playerData && !playerData.faction_id);
 
   async function inviteToFaction() {
     if (!myFaction?.faction || inviting) return;

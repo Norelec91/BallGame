@@ -185,3 +185,8 @@ def conquister_novice_released(place: str, credited: int, earned: int, color: st
     back = f' Your ship is back at "{sent_to}".' if sent_to else ""
     return (f"Players under novice protection cannot be in {place}, so you left it. "
             f"You earned {credited:,} {color} balls{lost}.{back}")
+
+
+def faction_deputy_notice(leader: str, faction: str) -> str:
+    return (f"{leader} now leads {faction}, and you are its deputy: you can still invite and kick "
+            "members in its place.")

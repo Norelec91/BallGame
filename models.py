@@ -343,7 +343,8 @@ class PlanetChatMessage(Base):
 class Faction(Base):
     """A player-formed group: a unique name plus a unique short tag/abbreviation shown after member
     ship names on the map. One member is the leader (Faction.leader_id), who can invite, kick, transfer
-    leadership and disband. Membership lives on Player.faction_id."""
+    leadership and disband. Membership lives on Player.faction_id. A faction led by an NPC (which never
+    acts) has a human deputy (deputy_id) who can invite and kick in its place."""
     __tablename__ = "factions"
     __table_args__ = (
         UniqueConstraint("name", name="uq_factions_name"),
@@ -355,6 +356,7 @@ class Faction(Base):
     tag        = Column(String(5),  nullable=False)   # 1–5 chars, stored upper-cased; the map suffix
     leader_id  = Column(BigInteger, ForeignKey("players.id", name="fk_factions_leader", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(BigInteger, nullable=False)
+    deputy_id  = Column(BigInteger, ForeignKey("players.id", name="fk_factions_deputy", ondelete="SET NULL"), nullable=True)
     leader     = relationship("Player", foreign_keys=[leader_id])
 
 
@@ -388,6 +390,20 @@ class FactionInvite(Base):
     faction    = relationship("Faction", foreign_keys=[faction_id])
     inviter    = relationship("Player",  foreign_keys=[inviter_id])
     invitee    = relationship("Player",  foreign_keys=[invitee_id])
+
+
+class FactionBan(Base):
+    """A player who left (or was kicked from) an NPC-led faction and may never rejoin it: invites to
+    them are refused. One row per (faction, player)."""
+    __tablename__ = "faction_bans"
+    __table_args__ = (
+        UniqueConstraint("faction_id", "player_id", name="uq_faction_bans_faction_player"),
+    )
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    faction_id = Column(BigInteger, ForeignKey("factions.id", name="fk_faction_bans_faction", ondelete="CASCADE"), nullable=False, index=True)
+    player_id  = Column(BigInteger, ForeignKey("players.id",  name="fk_faction_bans_player",  ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(BigInteger, nullable=False)
 
 
 class FactionChatMessage(Base):

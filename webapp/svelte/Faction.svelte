@@ -15,6 +15,7 @@
   $: faction = panel?.faction || null;
   $: members = panel?.members || [];
   $: isLeader = !!panel?.is_leader;
+  $: canManage = !!panel?.can_manage;   // the leader, or the deputy of an NPC-led faction
   $: invites = panel?.invites || [];
 
   async function loadPanel() {
@@ -150,8 +151,9 @@
         <span class="label">
           <button class="btn btn-ghost owner-profile-btn planet-owner-name-link" class:text-self={m.id === S.player?.id} type="button" on:click={() => openMember(m)}>{m.username}</button>
           {#if m.is_leader}<span class="text-muted">· leader</span>{/if}
+          {#if m.is_deputy}<span class="text-muted">· deputy</span>{/if}
         </span>
-        {#if isLeader && !m.is_leader}
+        {#if canManage && !m.is_leader && m.id > 0 && m.id !== S.player?.id}
           <span class="value"><button class="btn btn-danger btn-sm" type="button" disabled={busy} on:click={() => kick(m.id, m.username)}>Kick</button></span>
         {/if}
       </div>

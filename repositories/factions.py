@@ -4,7 +4,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from models import Faction, FactionInvite, Player
+from models import Faction, FactionBan, FactionInvite, Player
 
 
 def get_faction_by_id(db: Session, faction_id: int) -> Optional[Faction]:
@@ -79,3 +79,14 @@ def delete_invites_for_player(db: Session, invitee_id: int) -> None:
 
 def delete_invites_for_faction(db: Session, faction_id: int) -> None:
     db.query(FactionInvite).filter(FactionInvite.faction_id == faction_id).delete(synchronize_session=False)
+
+
+def is_banned(db: Session, faction_id: int, player_id: int) -> bool:
+    return db.query(FactionBan.id).filter(
+        FactionBan.faction_id == faction_id, FactionBan.player_id == player_id
+    ).first() is not None
+
+
+def add_ban(db: Session, faction_id: int, player_id: int) -> None:
+    if not is_banned(db, faction_id, player_id):
+        db.add(FactionBan(faction_id=faction_id, player_id=player_id, created_at=int(time.time())))

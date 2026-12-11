@@ -81,10 +81,15 @@ class NPCPlayer:
     initial_planets: int = 0
     # Unclaimed worlds are claimed only while the NPC owns fewer planets than this.
     max_claimed_planets: int = DEFAULT_NPC_MAX_CLAIMED_PLANETS
+    # Tag of the player faction the NPC leads (kept its member and leader on every tick while the
+    # faction exists; the human leader it replaces becomes the deputy); it never attacks a fellow
+    # member. None = no faction.
+    faction_tag: str | None = None
 
 
-# Kio hunts everyone: its single ship attacks any player's ship and world it may (novice-protected
-# players, sanctuaries and capitals excepted), whatever the relationship standing.
+# Kio hunts everyone outside its faction, the Regno (tag REGNP): its single ship attacks any other
+# player's ship and world it may (novice-protected players, sanctuaries and capitals excepted),
+# whatever the relationship standing.
 KIO = NPCPlayer(
     key="kio",
     username="Kio",
@@ -104,6 +109,7 @@ KIO = NPCPlayer(
     base_relationship=50,             # players start on good terms with Kio
     ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
     initial_planets=1,                # a single (capital) world on a fresh galaxy; grows by its raids
+    faction_tag="REGNP",              # the Regno: Kio leads it and never attacks its members
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via

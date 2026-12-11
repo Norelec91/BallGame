@@ -27,6 +27,7 @@ class FactionMember(BaseModel):
     id: int
     username: str
     is_leader: bool
+    is_deputy: bool = False
 
 
 class FactionSummary(BaseModel):
@@ -34,6 +35,7 @@ class FactionSummary(BaseModel):
     name: str
     tag: str
     leader_id: int
+    deputy_id: Optional[int] = None
 
 
 class FactionInviteResponse(BaseModel):
@@ -64,6 +66,8 @@ class FactionPanelResponse(BaseModel):
     faction: Optional[FactionSummary] = None
     members: List[FactionMember] = []
     is_leader: bool = False
+    # Whether the viewer may invite and kick: the leader, or the deputy of an NPC-led faction.
+    can_manage: bool = False
     invites: List[FactionInviteResponse] = []
 
 
