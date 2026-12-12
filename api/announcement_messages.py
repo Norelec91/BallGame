@@ -15,12 +15,12 @@ def player_joined(username: str) -> str:
     return f"🚀 Un nuovo giocatore è entrato nella galassia: {username}!"
 
 
-def planet_conquered(attacker: str, planet_name: str, defender: str) -> str:
-    return f'⚔️ {attacker} ha conquistato "{planet_name}" a {defender}!'
+def planet_conquered(attacker: str, ship_name: str, planet_name: str, defender: str) -> str:
+    return f'⚔️ La "{ship_name}" di {attacker} ha conquistato "{planet_name}" a {defender}!'
 
 
-def planet_conquest_repelled(defender: str, planet_name: str, attacker: str) -> str:
-    return f'🛡️ La guarnigione di {defender} su "{planet_name}" ha respinto un assalto di {attacker}.'
+def planet_conquest_repelled(defender: str, planet_name: str, attacker: str, ship_name: str) -> str:
+    return f'🛡️ La guarnigione di {defender} su "{planet_name}" ha respinto un assalto della "{ship_name}" di {attacker}.'
 
 
 def planet_claimed(username: str, planet_name: str) -> str:

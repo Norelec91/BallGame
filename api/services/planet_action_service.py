@@ -427,6 +427,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
                     defender.username if defender else "A player",
                     _planet_name(planet),
                     attacker_name,
+                    ship.name,
                 ),
             )
         return ConquerPlanetResult(
@@ -462,6 +463,7 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
         db,
         planet_conquered(
             attacker_name,
+            ship.name,
             _planet_name(planet),
             defender.username if defender else "an unknown player",
         ),
