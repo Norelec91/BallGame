@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from .constants import (
     DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
     DEFAULT_NPC_DEFENDER_LEVEL,
-    DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
     DEFAULT_NPC_MAX_CLAIMED_PLANETS,
 )
 
@@ -50,9 +49,8 @@ class NPCPlayer:
     planet_prefix: str                     # reserved planet names "<planet_prefix>-<node_id>"
     name_prefix: str                       # defender ship / catalog module name prefix
     defender_suffix: str                   # defender ship name "<name_prefix> <defender_suffix> #<node>"
-    defender_level: int                    # hull/HP tier (one above the player cap)
+    defender_level: int                    # hull/HP tier (the player cap)
     defender_combat_bonus: int             # combat-slot module bonus (one above the player cap)
-    respawn_seconds: int                   # how long its wrecked ship waits before repairing itself
     # Defender ship name template, formatted with {prefix} (name_prefix), {suffix} (defender_suffix)
     # and {node} (node id). The default reproduces the historical "<prefix> <suffix> #<node>" format;
     # override it for an NPC that names its ships differently (e.g. "{prefix}{node}" -> "Raider42").
@@ -104,8 +102,6 @@ KIO = NPCPlayer(
     defender_name_template="{prefix} #{node}",  # defender ships are "MFNB #<node_id>" (no empty suffix)
     defender_level=DEFAULT_NPC_DEFENDER_LEVEL,
     defender_combat_bonus=DEFAULT_NPC_DEFENDER_COMBAT_BONUS,
-    respawn_seconds=DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS,
-    defender_module_bonuses={"sensors": 7},
     can_attack_npcs=True,
     can_attack_players=True,
     can_claim=True,
@@ -113,7 +109,7 @@ KIO = NPCPlayer(
     ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
     initial_planets=1,                # a single (capital) world on a fresh galaxy; grows by its raids
     faction_tag="REGNP",              # the Regno: Kio leads it (allies never fight each other)
-    work_hours=(0, 6),                # at work from midnight to 6 (Italian time): no attacks
+    work_hours=(0, 8),                # at work from midnight to 8 (Italian time): no attacks
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via

@@ -399,11 +399,14 @@ def _npc_defender_modules(db, npc_player: NPCPlayer) -> dict:
     modules = {}
     for slot, name in names.items():
         item = existing.get(name)
+        bonus = defender_module_bonus(npc_player, slot)
         if item is None:
             item = ItemCatalog(name=name, type="module", ship_slot=slot,
-                               bonus=defender_module_bonus(npc_player, slot), cost=0, owner_id=None)
+                               bonus=bonus, cost=0, owner_id=None)
             db.add(item)
             db.flush()
+        elif item.bonus != bonus:
+            item.bonus = bonus   # re-pinned when the NPC's configured level changes
         modules[slot] = item
     return modules
 
@@ -437,6 +440,23 @@ def _make_maxed_ship(npc_player: NPCPlayer, npc_id: int, node_id: int, name: str
     return ship
 
 
+def _pin_npc_ship_level(db, npc_player: NPCPlayer, ship: Ship) -> None:
+    """Keep an existing NPC ship at the NPC's configured level: its shared modules at their configured
+    bonus, and its hull/hold at defender_level (HP scaled in proportion, energy capped to the battery),
+    so a change to the configured level reaches a ship spawned before it."""
+    modules = _npc_defender_modules(db, npc_player)
+    level = npc_player.defender_level
+    if ship.level != level:
+        old_hull = ship.hull or 1
+        ship.level = level
+        ship.hull = 1000 * level
+        ship.hold = 10000 * level * 2
+        ship.hp = max(1, min(ship.hull, round(ship.hp * ship.hull / old_hull)))
+    capacity = battery_capacity(modules["battery"])
+    if ship.energy > capacity:
+        ship.energy = capacity
+
+
 def _ensure_npc_ship(db, npc_player: NPCPlayer, npc: Player, now: int) -> int:
     """Make sure the NPC has exactly one ship, its hunter: with none, a maxed ship is spawned at its
     capital (or any world it owns); any extra ship (left from the former one-defender-per-planet NPC)
@@ -446,6 +466,7 @@ def _ensure_npc_ship(db, npc_player: NPCPlayer, npc: Player, now: int) -> int:
     for extra in ships[1:]:
         db.delete(extra)
     if ships:
+        _pin_npc_ship_level(db, npc_player, ships[0])
         db.flush()
         return 0
     home = (

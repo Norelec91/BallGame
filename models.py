@@ -176,7 +176,7 @@ class NPCPlayerState(Base):
     # When this NPC's offensive last ran, so the tick schedules its next raid across restarts.
     # NULL / missing row = not yet run, so the first run fires immediately.
     last_offensive_at = Column(BigInteger, nullable=True)
-    # When the NPC's ship was left a wreck (1 HP); it repairs itself respawn_seconds later. NULL = intact.
+    # Unused since NPC ships pay for their repairs like players (kept: columns are never dropped).
     wrecked_at = Column(BigInteger, nullable=True)
     # Whether the NPC is at work (its work_hours), so leaving and coming back are announced once.
     at_work = Column(Boolean, nullable=False, default=False, server_default=text("false"))

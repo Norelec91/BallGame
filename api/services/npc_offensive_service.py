@@ -3,12 +3,15 @@
 Driven by the background tick (api/services/tick_service.py) on every pass. Whenever the NPC's ship is
 idle (docked, not a wreck) it acts, in this order:
 
-1. **Repair or retreat.** Docked on one of its own worlds it repairs to full for free; below
-   NPC_RETREAT_HP_FRACTION of its hull anywhere else it heads for the nearest of its worlds first.
+1. **Repair or retreat.** It plays by the players' rules: docked on one of its own worlds it loads
+   gray balls from the deposit (load_item) and repairs through repair_ship, paying like anyone else;
+   below NPC_RETREAT_HP_FRACTION of its hull (a 1-HP wreck included) it first heads for the nearest of
+   its worlds with enough gray balls to pay for the repair.
 2. **Fight.** An attackable enemy ship docked at the same node is attacked like a player PvP attack
    (attack_ship, aggressive stance): a win leaves it a 1-HP wreck and loots its hold.
-3. **Conquer.** If it sits on a world it may take, it takes it: an unclaimed world uncontested (only
-   while it owns fewer than npc_player.max_claimed_planets), an owned one by beating its garrison.
+3. **Conquer.** If it sits on a world it may take, it takes it: an unclaimed world by paying the claim
+   cost (only while it owns fewer than npc_player.max_claimed_planets), an owned one through the
+   players' conquer_planet.
 During its working hours (npc_player.work_hours, local GAME_TIMEZONE time) it attacks and conquers
 nothing: it goes home and repairs. Leaving for work and coming back are announced in the chats.
 
@@ -17,9 +20,8 @@ nothing: it goes home and repairs. Leaving for work and coming back are announce
 
 It is hostile to everyone (relationships are ignored), and like any player it never touches an ally in
 its faction (npc_player.faction_tag), a novice-protected player, a sanctuary or a capital. A beaten NPC ship is not destroyed: like a player's
-it is left a 1-HP wreck that can be looted, and it repairs itself in place npc_player.respawn_seconds
-after it was wrecked (npc_player_state.wrecked_at), then resumes the hunt. NPC worlds have no defender
-ship: only their garrison.
+it is left a 1-HP wreck that can be looted, and like a player it limps home and pays for its repair.
+NPC worlds have no defender ship: only their garrison.
 """
 import logging
 from datetime import datetime, timedelta, timezone
@@ -28,39 +30,24 @@ from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import joinedload
 
-from game.combat import ShipCombatStats, resolve_ship_vs_garrison
-from game.constants import (
-    GARRISON_ATK_DEF_BONUS,
-    GARRISON_BASE_HP,
-    GARRISON_HP_PER_LEVEL,
-    GARRISON_WATCH_PER_LEVEL,
-    GAME_TIMEZONE,
-    NPC_RETREAT_HP_FRACTION,
-)
-from game.economy import (
-    effective_attack,
-    effective_cloaking,
-    effective_defense,
-    effective_sensors,
-    engine_speed,
-)
+from game.constants import CLAIM_BALL_COLOR, GAME_TIMEZONE, NPC_RETREAT_HP_FRACTION, SHIP_BALL_COLOR
+from game.economy import claim_cost, engine_speed, ship_repair_cost
 from game.galaxy_generation import next_npc_planet_name
 from game.npc_players import NPCPlayer, is_at_work
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected, same_faction
 from game.ticks import start_travel
-from models import Faction, NPCPlayerState, Planet, Player, Ship
+from models import Faction, Item, NPCPlayerState, Planet, Player, Ship
+from repositories.inventory import pay_ship_balls, planet_item_qty, ship_item_qty
+from repositories.items import find_or_create_balls_item
 from repositories.notifications import add_notification
-from api.announcement_messages import npc_back_from_work, npc_off_to_work, planet_conquered
-from api.notification_messages import (
-    faction_deputy_notice,
-    planet_conquered_notice,
-    planet_conquest_repelled_notice,
-)
+from repositories.ships import used_hold
+from api.announcement_messages import npc_back_from_work, npc_off_to_work
+from api.notification_messages import faction_deputy_notice
 from api.services.concurrency import lock_planet, lock_ship
 from api.services.planet_events import publish_planet_ownership
-from api.services.npc_player_service import enforce_npc_last_planet_capital, npc_player_of_owner
+from api.services.npc_player_service import enforce_npc_last_planet_capital
 from api.services.telegram_announce_service import announce
 
 logger = logging.getLogger(__name__)
@@ -126,33 +113,6 @@ def _target_planets(db, npc_player: NPCPlayer, npc: Player, owned: int) -> list[
 
 
 # ── actions ────────────────────────────────────────────────────────────────────────────────────────
-def _attack_stats(db, ship: Ship) -> ShipCombatStats:
-    """Combat stats of an NPC ship assaulting a planet (aggressive: it is on the offensive)."""
-    return ShipCombatStats(
-        atk=effective_attack(db, ship),
-        defense=effective_defense(db, ship),
-        sensors=effective_sensors(db, ship),
-        speed=engine_speed(db, ship),
-        cloak=effective_cloaking(db, ship),
-        stance="aggressive",
-    )
-
-
-def _garrison_stats(planet: Planet) -> tuple[ShipCombatStats, int]:
-    """Garrison combat stats and HP for the target planet, matching conquer_planet."""
-    level = max(0, planet.level or 0)
-    garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL
-    stats = ShipCombatStats(
-        atk=level + GARRISON_ATK_DEF_BONUS,
-        defense=level + GARRISON_ATK_DEF_BONUS,
-        sensors=level * GARRISON_WATCH_PER_LEVEL,  # home "watch"
-        speed=0,
-        cloak=0,
-        stance="neutral",
-    )
-    return stats, garrison_hp
-
-
 def _attack_here(db, ship: Ship, targets: list[Ship]) -> bool:
     """Attack the first attackable enemy ship docked at the NPC ship's node, through the player PvP
     path (attack_ship). Returns True if a fight took place."""
@@ -171,45 +131,79 @@ def _attack_here(db, ship: Ship, targets: list[Ship]) -> bool:
 
 
 def _take_planet(db, ship: Ship, planet: Planet, npc_player: NPCPlayer, npc: Player, now: int) -> bool:
-    """Take the world the NPC ship sits on: an unclaimed one uncontested, an owned one by beating its
-    garrison (the ship fights with its real HP; a loss leaves it a 1-HP wreck). Returns True when the
-    world changed hands."""
-    planet_label = planet.node.name or f"node #{planet.node_id}"
+    """Take the world the NPC ship sits on by the players' rules: an unclaimed one by paying the claim
+    cost in gray balls, an owned one through conquer_planet (its garrison fight, notifications and
+    announcements; a loss leaves the ship a 1-HP wreck). Every world taken is renamed "<n> - <prefix>".
+    Returns True when the world changed hands."""
+    from api.services.planet_action_service import conquer_planet
 
     if planet.owner_id is None:
+        owned = db.query(Planet.id).filter(Planet.owner_id == npc.id).count()
+        if not pay_ship_balls(db, ship, claim_cost(owned), color=CLAIM_BALL_COLOR):
+            return False
         planet.owner_id = npc.id
         planet.is_capital = False
         init_planet_timestamps(planet, now)
-        if planet.node is not None:   # every world the NPC takes is renamed "<n> - <prefix>"
+        if planet.node is not None:
             planet.node.name = next_npc_planet_name(db, npc_player)
         enforce_npc_last_planet_capital(db, npc_player)
         publish_planet_ownership(db, planet, None)
         return True
 
-    prev_owner_id = planet.owner_id
-    owner = db.get(Player, planet.owner_id)
-    garrison_stats, garrison_hp = _garrison_stats(planet)
-    combat = resolve_ship_vs_garrison(ship, _attack_stats(db, ship), garrison_stats, garrison_hp)
-    if not combat.success:
-        if owner is not None and owner.id >= 0:  # only a real player reads notifications
-            add_notification(db, owner.id, planet_conquest_repelled_notice(planet_label, npc.username))
+    try:
+        result = conquer_planet(db, ship, planet)
+    except HTTPException as exc:   # a rule refused it (a defender in orbit, protection, ...)
+        logger.debug("NPC conquest of planet %d refused: %s", planet.id, exc.detail)
         return False
-    planet.owner_id = npc.id
-    planet.is_capital = False
-    planet.last_mine_check = now
-    # Every world the NPC takes is renamed "<n> - <prefix>"; the messages keep the name it was taken as.
-    if planet.node is not None:
+    if not result.success:
+        return False
+    if planet.node is not None:   # renamed after conquer_planet, so its messages keep the old name
         planet.node.name = next_npc_planet_name(db, npc_player)
-    if owner is not None:
-        if owner.id >= 0:
-            add_notification(db, owner.id, planet_conquered_notice(planet_label, npc.username))
-        announce(db, planet_conquered(npc_player.announce_name, planet_label, owner.username))
     enforce_npc_last_planet_capital(db, npc_player)
-    losing_npc = npc_player_of_owner(db, prev_owner_id)
-    if losing_npc is not None and losing_npc.key != npc_player.key:
-        enforce_npc_last_planet_capital(db, losing_npc)
-    publish_planet_ownership(db, planet, prev_owner_id)
     return True
+
+
+def _gray(db):
+    return find_or_create_balls_item(db, SHIP_BALL_COLOR)
+
+
+def _repair_at_home(db, ship: Ship, planet: Planet) -> bool:
+    """Docked on one of its own worlds with a damaged hull: load the gray balls the repair needs from
+    the deposit (load_item, like a player) and repair through repair_ship. Returns True when repaired."""
+    from api.services.planet_action_service import load_item
+    from api.services.ship_action_service import repair_ship
+
+    gray = _gray(db)
+    need = ship_repair_cost(ship.hull, ship.hp, True) - ship_item_qty(db, ship, gray)
+    if need > 0:
+        qty = min(need, planet_item_qty(db, planet, gray), max(0, ship.hold - used_hold(db, ship)))
+        if qty > 0:
+            try:
+                load_item(db, ship, planet, gray.id, qty)
+            except HTTPException as exc:
+                logger.debug("NPC load refused: %s", exc.detail)
+    try:
+        repair_ship(db, ship)
+    except HTTPException as exc:   # not enough gray balls here
+        logger.debug("NPC repair refused: %s", exc.detail)
+        return False
+    return True
+
+
+def _repair_nodes(db, npc: Player, ship: Ship) -> set[int]:
+    """Its worlds where it could pay for a full repair: the deposit plus what it carries covers it."""
+    gray = _gray(db)
+    need = ship_repair_cost(ship.hull, ship.hp, True) - ship_item_qty(db, ship, gray)
+    rows = (
+        db.query(Planet.node_id, Item.quantity)
+        .join(Item, Item.planet_id == Planet.id)
+        .filter(Planet.owner_id == npc.id, Item.catalog_id == gray.id)
+        .all()
+    )
+    stock: dict[int, int] = {}
+    for node_id, qty in rows:
+        stock[node_id] = stock.get(node_id, 0) + (qty or 0)
+    return {nid for nid, qty in stock.items() if qty >= need}
 
 
 def _nearest(distances: dict, nodes, exclude: int) -> Optional[int]:
@@ -308,24 +302,26 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     if ship is None or ship.arrival_epoch_seconds != 0 or ship.current_node_id is None:
         return False
 
-    # A wreck lies where it fell until it repairs itself.
-    if ship.hp <= 1:
-        if state.wrecked_at is None:
-            state.wrecked_at = now
-            return False
-        if now - state.wrecked_at < npc_player.respawn_seconds:
-            return False
-        ship.hp = ship.hull
-        _publish(db, ship)
-    state.wrecked_at = None
+    state.wrecked_at = None   # no self-repair any more: a wreck pays for its repair like a player
 
     own_nodes = {nid for (nid,) in db.query(Planet.node_id).filter(Planet.owner_id == npc.id).all()}
     if ship.current_node_id in own_nodes and ship.hp < ship.hull:
-        ship.hp = ship.hull   # free repair at home
-        _publish(db, ship)
-    if at_work or ship.hp < ship.hull * NPC_RETREAT_HP_FRACTION:
+        here = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
+        if here is not None:
+            _repair_at_home(db, ship, here)
+    if ship.hp < ship.hull * NPC_RETREAT_HP_FRACTION:
+        # Too damaged to hunt: limp to the nearest of its worlds that can pay for the repair.
+        distances = dijkstra_distances(db, ship.current_node_id)
+        dest = _nearest(distances, _repair_nodes(db, npc, ship), ship.current_node_id)
+        if dest is None and ship.current_node_id not in own_nodes:
+            dest = _nearest(distances, own_nodes, ship.current_node_id)
+        moved = _go(db, ship, dest, now)
+        if moved:
+            _publish(db, ship)
+        return moved
+    if at_work:
         if ship.current_node_id in own_nodes:
-            return False   # home: resting (or at work) until it is time to hunt again
+            return False   # home, at work: no hunting until it is back
         distances = dijkstra_distances(db, ship.current_node_id)
         return _go(db, ship, _nearest(distances, own_nodes, ship.current_node_id), now)
 

@@ -10,10 +10,8 @@
 # Keep at least PLANETS_PER_PLAYER unclaimed neutral planets available to colonize per registered
 # human player (with a floor of PLANETS_PER_PLAYER for an empty galaxy); see free_planet_target().
 PLANETS_PER_PLAYER = 1
-# An NPC runs a single ship that hunts like an aggressive player (api/services/npc_offensive_service.py).
-# Beaten, it is left a 1-HP wreck and repairs itself in place this long after it was wrecked
-# (npc_player_state.wrecked_at, so the wait survives restarts).
-DEFAULT_NPC_DEFENDER_RESPAWN_SECONDS = 10 * 60
+# An NPC runs a single ship that hunts like an aggressive player (api/services/npc_offensive_service.py),
+# by the players' rules: beaten, it is left a 1-HP wreck and pays for its repair like anyone else.
 # The game's local time zone, for clock-based rules such as an NPC's working hours.
 GAME_TIMEZONE = "Europe/Rome"
 # Below this fraction of its hull the NPC ship breaks off and heads home, where it repairs for free.
@@ -82,13 +80,12 @@ BRIDGE_MIN_WEIGHT = 4        # legacy: floor for degenerate near-zero distances
 MAX_PLANET_LEVEL = 5
 MAX_SHIP_LEVEL = 6
 MAX_MODULE_BONUS = 6
-# NPC defender combat modules are built one notch above the player module ceiling
-# (MAX_MODULE_BONUS), so a defender out-guns any player loadout. Sensors/cloaking are kept weak
-# (configured in game/galaxy_generation.py).
-DEFAULT_NPC_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS + 1
-# NPC defenders are built one ship level above the player ceiling (MAX_SHIP_LEVEL), so their
-# hull/HP also out-scale any player ship; players cannot reach this level (upgrade_ship caps at MAX).
-DEFAULT_NPC_DEFENDER_LEVEL = MAX_SHIP_LEVEL + 1
+# An NPC ship's modules are built at the player module ceiling (MAX_MODULE_BONUS), so a maxed
+# player loadout matches it.
+DEFAULT_NPC_DEFENDER_COMBAT_BONUS = MAX_MODULE_BONUS
+# An NPC ship is built at the player ship-level ceiling (MAX_SHIP_LEVEL), so its hull/HP and hold
+# match a maxed player ship.
+DEFAULT_NPC_DEFENDER_LEVEL = MAX_SHIP_LEVEL
 
 BIO_ENERGY_COST = 100
 TERRAFORM_ENERGY_COST = 10   # energy deducted from battery per terraform step with a level-1 terraformer
@@ -209,8 +206,8 @@ NOVICE_ASCENSION_THRESHOLD = 25
 TRAVEL_SECS_PER_UNIT = 30
 # Global scale on real-time travel ETA, applied at hop-time only (not at weight
 # generation), so graph weights and Dijkstra paths stay unchanged while every trip
-# is sped up uniformly. 0.5 = all travel takes half as long.
-TRAVEL_TIME_MULTIPLIER = 0.5
+# is sped up uniformly. 0.25 = all travel takes a quarter as long.
+TRAVEL_TIME_MULTIPLIER = 0.25
 DEBUG_TRAVEL_SECS_PER_HOP = 10
 
 # Per-edge hop ETA: eta_minutes = G(dist) = truncated_bell_inverse_cdf(distance_cdf(dist))
