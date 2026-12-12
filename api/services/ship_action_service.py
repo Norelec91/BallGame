@@ -45,6 +45,7 @@ from api.services.combat_helpers import (
     require_not_sanctuary,
     require_ready_to_fight,
     require_target_attackable,
+    spend_attack_charge_or_400,
 )
 from api.services.npc_player_service import npc_player_of_owner
 from api.services.relationship_service import apply_relationship_penalty
@@ -498,6 +499,7 @@ def attack_ship(db, ship: Ship, target_ship_id: int, att_stance: str = "defensiv
     target = _require_target_ship(db, ship, target_ship_id, "attack")
     require_not_sanctuary(db, ship.current_node_id, "attack")   # same-node enforced above → covers both ships
     require_target_attackable(db, target.owner_id, "attacked", attacker_id=ship.owner_id)
+    spend_attack_charge_or_400(db, ship)
     forfeit_protection(db, ship.owner_id)
     # A waypoint jump charges while the ship sits docked and vulnerable: being attacked interrupts it.
     if target.jump_ready_epoch_seconds:

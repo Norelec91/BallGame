@@ -221,6 +221,8 @@ class Ship(Base):
     voyage_origin_node_id    = Column(BigInteger, ForeignKey("space_nodes.id", name="fk_ships_voyage_origin", ondelete="SET NULL"), nullable=True)
     jump_ready_epoch_seconds = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     jump_cooldown_until      = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    # Attack stamina (game/stamina.py): when the ship's attack charges are full again (0/past = full).
+    attack_recharged_at      = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     stance                = Column(String(32), nullable=False, server_default="defensive")
     owner                 = relationship("Player",    foreign_keys=[owner_id])
     current_node          = relationship("SpaceNode", foreign_keys=[current_node_id])

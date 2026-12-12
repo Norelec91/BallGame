@@ -203,6 +203,15 @@ GARRISON_WATCH_PER_LEVEL  = 1
 # real early-game ascension distribution.
 NOVICE_ASCENSION_THRESHOLD = 25
 
+# Attack stamina (game/stamina.py): every ship attack or conquest attempt spends one charge, won or
+# lost; a ship holds at most ATTACK_CHARGES_MAX and gets one back every ATTACK_CHARGE_SECS, so PvP
+# (NPCs included) is a short burst and then at most one attack per charge period.
+ATTACK_CHARGES_MAX = 3
+ATTACK_CHARGE_SECS = 20 * 60
+# Each such attack also drains this fraction of the ship's battery capacity (refused below it): a
+# moment of low energy (no jump away, no terraforming) right after a fight.
+ATTACK_ENERGY_BATTERY_FRACTION = 0.5
+
 TRAVEL_SECS_PER_UNIT = 30
 # Global scale on real-time travel ETA, applied at hop-time only (not at weight
 # generation), so graph weights and Dijkstra paths stay unchanged while every trip

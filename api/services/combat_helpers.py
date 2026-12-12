@@ -1,7 +1,11 @@
 """Shared guards for combat-related action services."""
 from fastapi import HTTPException
 
+import time
+
 from game.protection import is_novice_protected, same_faction
+from game.economy import ship_battery_capacity
+from game.stamina import attack_energy_cost, next_charge_in, spend_attack_charge
 from models import Planet, Player, Ship
 from repositories.notifications import add_notification
 from api.notification_messages import novice_protection_ended_notice
@@ -60,3 +64,21 @@ def forfeit_protection(db, attacker_owner_id) -> None:
         attacker.combat_unlocked = True
         add_notification(db, attacker.id, novice_protection_ended_notice())
         announce(db, novice_protection_ended(attacker.username))
+
+
+def spend_attack_charge_or_400(db, ship: Ship) -> None:
+    """Pay for a ship attack or a conquest attempt (game/stamina.py): one attack charge and
+    attack_energy_cost of the battery. Refuse the action, changing nothing, when either is short."""
+    now = int(time.time())
+    energy_cost = attack_energy_cost(ship_battery_capacity(db, ship))
+    if (ship.energy or 0) < energy_cost:
+        raise HTTPException(status_code=400, detail=f"Not enough energy to attack (need {energy_cost:,})")
+    new_at = spend_attack_charge(ship.attack_recharged_at or 0, now)
+    if new_at is None:
+        wait = next_charge_in(ship.attack_recharged_at or 0, now)
+        raise HTTPException(
+            status_code=400,
+            detail=f"No attack charges left: the next one is back in {(wait + 59) // 60} min",
+        )
+    ship.attack_recharged_at = new_at
+    ship.energy = (ship.energy or 0) - energy_cost

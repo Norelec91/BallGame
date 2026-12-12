@@ -1264,6 +1264,12 @@ def _m_0066_npc_player_state_at_work(db) -> None:
     db.execute(text("ALTER TABLE npc_player_state ADD COLUMN IF NOT EXISTS at_work BOOLEAN NOT NULL DEFAULT false"))
 
 
+def _m_0067_ships_attack_recharged_at(db) -> None:
+    """Add ships.attack_recharged_at (BIGINT NOT NULL DEFAULT 0), mirroring models.py: the attack
+    stamina clock (game/stamina.py); 0 = every ship starts with full charges. Idempotent."""
+    db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS attack_recharged_at BIGINT NOT NULL DEFAULT 0"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1591,6 +1597,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0066_npc_player_state_at_work",
         "Add npc_player_state.at_work (BOOLEAN): whether the NPC is in its working hours (no attacks)",
         _m_0066_npc_player_state_at_work,
+    ),
+    (
+        "0067_ships_attack_recharged_at",
+        "Add ships.attack_recharged_at (BIGINT): attack stamina, one charge per ship attack or conquest",
+        _m_0067_ships_attack_recharged_at,
     ),
 ]
 

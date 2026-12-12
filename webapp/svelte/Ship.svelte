@@ -115,6 +115,13 @@
   $: jumpCharging = jumpReady > nowSec;
   $: jumpRemain = Math.max(0, jumpReady - nowSec);
   $: jumpCooldownLeft = Math.max(0, Number(s?.jump_cooldown_until || 0) - nowSec);
+  // Attack stamina, mirroring game/stamina.py: charges come back one per ATTACK_CHARGE_SECS.
+  $: atkMax = Number(GAME.ATTACK_CHARGES_MAX || 3);
+  $: atkSecs = Number(GAME.ATTACK_CHARGE_SECS || 1200);
+  $: atkPending = Math.max(0, Number(s?.attack_recharged_at || 0) - nowSec);
+  $: atkCharges = Math.max(0, atkMax - Math.ceil(atkPending / atkSecs));
+  $: atkNext = atkPending ? ((atkPending - 1) % atkSecs) + 1 : 0;
+  $: atkTone = atkCharges === 0 ? 'blocking' : atkCharges < atkMax ? 'limiting' : 'ready';
   const fmtCountdown = (secs) => { const m = Math.floor(secs / 60), r = secs % 60; return m > 0 ? `${m}m ${r}s` : `${r}s`; };
 
   // Mirror the global ship store into the view and re-anchor the energy interpolation on each new snapshot.
@@ -471,6 +478,12 @@
           <div class="bio-health-top"><span><Icon name="battery" /> Energy</span></div>
           <div class="bio-health-count" id="vitals-energy-count">{f(Math.round(energyNow))} / {f(energyMax)}</div>
           <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:{energyPctLive}%"></span></div>
+        </div>
+        <div class="vitals-step is-{atkTone}" id="ship-attacks-card">
+          <div class="bio-health-top"><span><Icon name="attack" /> Attacks</span></div>
+          <div class="bio-health-count">{atkCharges} / {atkMax}{#if atkNext > 0} · next in {fmtCountdown(atkNext)}{/if}</div>
+          <div class="bio-health-meter"><span style="width:{Math.round((atkCharges / (atkMax || 1)) * 100)}%"></span></div>
+          <div class="text-muted" style="font-size:11px;margin-top:4px">Each attack or conquest: 1 charge + {Math.round(Number(GAME.ATTACK_ENERGY_BATTERY_FRACTION ?? 0.5) * 100)}% battery</div>
         </div>
         <button type="button" class="vitals-step vitals-hold-card is-{vit.holdTone}" aria-haspopup="dialog" aria-label="Manage cargo hold" on:click={openHold}>
           <div class="hold-card-shell"><div class="hold-card-main">
