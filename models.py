@@ -401,9 +401,13 @@ class Quote(Base):
     with /addquote (api/services/quote_service.py); seeded once from api/services/announcer_quotes.json.
     Listed in id order, the numbers /quotes shows and /delquote takes."""
     __tablename__ = "quotes"
+    # Unique on md5(text), not on text: a quote can be longer than a btree key allows (~2.7 KB).
+    __table_args__ = (
+        Index("uq_quotes_text_md5", text("md5(text)"), unique=True),
+    )
 
     id         = Column(BigInteger, primary_key=True, autoincrement=True)
-    text       = Column(Text, nullable=False)   # duplicates refused by quote_service (a quote can exceed a btree key)
+    text       = Column(Text, nullable=False)   # unique through uq_quotes_text_md5 (see __table_args__)
     author_id  = Column(BigInteger, ForeignKey("players.id", name="fk_quotes_author", ondelete="SET NULL"), nullable=True)
     created_at = Column(BigInteger, nullable=False)
 

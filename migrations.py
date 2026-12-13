@@ -1270,6 +1270,12 @@ def _m_0067_ships_attack_recharged_at(db) -> None:
     db.execute(text("ALTER TABLE ships ADD COLUMN IF NOT EXISTS attack_recharged_at BIGINT NOT NULL DEFAULT 0"))
 
 
+def _m_0068_quotes_text_md5_unique(db) -> None:
+    """Add the unique index uq_quotes_text_md5 on quotes(md5(text)), mirroring models.py: no duplicate quote,
+    whatever its length (a plain unique index on text fails past ~2.7 KB). Idempotent."""
+    db.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_quotes_text_md5 ON quotes (md5(text))"))
+
+
 # Ordered list of (id, description, apply_fn). Append new migrations; never reorder or rewrite
 # applied ones. Each apply_fn takes a session and must be idempotent.
 MIGRATIONS: list[tuple[str, str, Callable]] = [
@@ -1602,6 +1608,11 @@ MIGRATIONS: list[tuple[str, str, Callable]] = [
         "0067_ships_attack_recharged_at",
         "Add ships.attack_recharged_at (BIGINT): attack stamina, one charge per ship attack or conquest",
         _m_0067_ships_attack_recharged_at,
+    ),
+    (
+        "0068_quotes_text_md5_unique",
+        "Add the unique index uq_quotes_text_md5 on quotes(md5(text)): no duplicate quotes",
+        _m_0068_quotes_text_md5_unique,
     ),
 ]
 

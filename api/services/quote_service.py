@@ -111,7 +111,7 @@ def strip_mentions(text: str) -> str:
 
 def add_quote(db, player: Player, raw: str, prefix: str = "/") -> str:
     if not raw.strip():
-        return f"Uso: {prefix}addquote <testo>. Costa {_n(QUOTE_COST)} palline grigie."
+        return f"Uso: {prefix}addquote <testo>. Costa {_n(QUOTE_COST)} palle 🔘."
     quote = strip_mentions(raw)
     if not quote or any(piece in quote.lower() for piece in BANNED):
         return f"{player.username} questa citazione non si può aggiungere: nessun addebito."
@@ -122,14 +122,14 @@ def add_quote(db, player: Player, raw: str, prefix: str = "/") -> str:
     payer = next((s for s in ships if ship_item_qty(db, s, gray) >= QUOTE_COST), None)
     if payer is None or not pay_ship_balls(db, payer, QUOTE_COST, color=SHIP_BALL_COLOR):
         have = max((ship_item_qty(db, s, gray) for s in ships), default=0)
-        return (f"{player.username} ti servono {_n(QUOTE_COST)} palline grigie nella stiva della nave per "
+        return (f"{player.username} ti servono {_n(QUOTE_COST)} palle 🔘 nella stiva della nave per "
                 f"aggiungere una citazione (ne hai {_n(have)}).")
     db.add(Quote(text=quote, author_id=player.id, created_at=int(time.time())))
     db.flush()
     from api.services.after_commit import enqueue_after_commit
     enqueue_after_commit(db, _invalidate)
     logger.info("Quote added by %s", player.username)
-    return f"{player.username} hai aggiunto la citazione spendendo {_n(QUOTE_COST)} palline grigie!\n\n{quote}"
+    return f"{player.username} hai aggiunto la citazione spendendo {_n(QUOTE_COST)} palle 🔘!\n\n{quote}"
 
 
 def quote_page(db, page_arg: str, prefix: str = "/") -> str:
