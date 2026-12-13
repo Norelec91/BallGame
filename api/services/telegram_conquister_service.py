@@ -136,6 +136,8 @@ def _process_message(message: dict) -> None:
     if command == "/say":
         # The owner speaks as the bot: only in a private chat with it, only from TELEGRAM_OWNER_IDS.
         if chat.get("type") != "private" or sender.get("id") not in OWNER_IDS:
+            logger.info("Telegram /say refused: %s chat, sender %s, %d owner id(s) configured",
+                        chat.get("type"), sender.get("id"), len(OWNER_IDS))
             return
         if len(parts) < 2 or not parts[1].strip():
             _send_message(chat_id, "Uso: /say <testo>: lo ripeto nel gruppo e sul canale IRC.")
