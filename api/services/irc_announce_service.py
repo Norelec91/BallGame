@@ -5,7 +5,8 @@ conquests, combat outcomes, deploy change logs) is also said in one IRC channel.
 former norelecbot's IRC front end. It also listens for TheConquister37: "We @TheConquister37" in the
 channel takes the throne for the game account linked to the sender's nick, and "!link <game username>"
 in a private message asks to link the nick to that account, confirmed by the player in the game
-(api/services/chat_link_service.py). Both are honoured
+(api/services/chat_link_service.py). "!addquote", "!quotes" and "!delquote" (channel or private) manage the
+announcer's quotes (api/services/quote_service.py). All are honoured
 only for a nick identified with NickServ, checked with WHOIS (numeric 307) before acting, so nobody can
 claim under someone else's nick.
 
@@ -138,12 +139,27 @@ def _run_action(action: str, nick: str, argument: str, identified: bool) -> None
                 _reply("PRIVMSG", IRC_CHANNEL, reply)
         elif action == "link":
             _reply("NOTICE", nick, chat_link_service.request_irc_now(argument, nick))
+        elif action in ("addquote", "quotes", "delquote"):
+            from api.services import quote_service
+            reply = quote_service.run_command(
+                action, argument,
+                player_lookup=lambda db: chat_link_service.player_for_irc(db, nick),
+                admin=quote_service.is_irc_admin(nick),
+                prefix="!",
+                how_to_link="scrivimi in privato !link <nome utente del gioco>",
+            )
+            if reply:
+                # An added quote is told to the channel; the list and deletions go to the sender only.
+                if action == "addquote" and "hai aggiunto la citazione" in reply:
+                    _reply("PRIVMSG", IRC_CHANNEL, reply)
+                else:
+                    _reply("NOTICE", nick, reply)
     except Exception:
         logger.exception("IRC chat action %s failed", action)
 
 
 def _on_message(sock, sender: str, target: str, text: str, nick: str) -> None:
-    """A PRIVMSG: queue the trigger or a link request behind a WHOIS of the sender."""
+    """A PRIVMSG: queue the trigger, a link request or a quote command behind a WHOIS of the sender."""
     from api.services.telegram_conquister_service import TRIGGER
     text = text.strip()
     if target.lower() == IRC_CHANNEL.lower() and text == TRIGGER:
@@ -154,6 +170,10 @@ def _on_message(sock, sender: str, target: str, text: str, nick: str) -> None:
             _reply("NOTICE", sender, "Uso: !link <nome utente del gioco>, poi conferma nel gioco.")
             return
         action, argument = "link", parts[1].strip()
+    elif (target.lower() in (IRC_CHANNEL.lower(), nick.lower()) and text.split()[:1]
+          and text.split()[0].lower() in ("!addquote", "!quotes", "!delquote")):
+        parts = text.split(None, 1)
+        action, argument = parts[0].lower()[1:], (parts[1].strip() if len(parts) > 1 else "")
     else:
         return
     key = sender.lower()

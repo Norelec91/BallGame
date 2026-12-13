@@ -224,6 +224,10 @@ a no-op when unconfigured, and it never raises into the caller.
   `auth_service.py`, conquests/claims in `planet_action_service.py`, ship combat in
   `ship_action_service.py`, novice-protection end in `combat_helpers.py`). Messages are
   sent as plain text so player-chosen planet/ship names cannot break formatting.
+- **Quotes from the chats** (`api/services/quote_service.py`, the former bot's commands): the pool lives in the
+  `quotes` table (seeded once from `announcer_quotes.json`). `/addquote <testo>` (IRC `!addquote`) adds one for a
+  linked account, paying `QUOTE_COST` gray balls from a ship hold; `/quotes [pagina]` and `/delquote <numero|testo>`
+  are for admins only (`QUOTE_ADMIN_TELEGRAM_IDS`, `QUOTE_ADMIN_IRC_NICKS`; IRC nicks must be NickServ-identified).
 - Configured by `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_ANNOUNCE_CHAT_ID`
   (the target channel/group, e.g. `@myballgame` or a numeric `-100…` id). Both empty
   in `.env.example`; the feed stays off until both are set. High-frequency tick events

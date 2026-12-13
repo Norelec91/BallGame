@@ -396,6 +396,18 @@ class FactionInvite(Base):
     invitee    = relationship("Player",  foreign_keys=[invitee_id])
 
 
+class Quote(Base):
+    """A flavor quote: appended to every announcement and served by GET /api/quote. Added from the chats
+    with /addquote (api/services/quote_service.py); seeded once from api/services/announcer_quotes.json.
+    Listed in id order, the numbers /quotes shows and /delquote takes."""
+    __tablename__ = "quotes"
+
+    id         = Column(BigInteger, primary_key=True, autoincrement=True)
+    text       = Column(Text, nullable=False)   # duplicates refused by quote_service (a quote can exceed a btree key)
+    author_id  = Column(BigInteger, ForeignKey("players.id", name="fk_quotes_author", ondelete="SET NULL"), nullable=True)
+    created_at = Column(BigInteger, nullable=False)
+
+
 class FactionBan(Base):
     """A player who left (or was kicked from) an NPC-led faction and may never rejoin it: invites to
     them are refused. One row per (faction, player)."""

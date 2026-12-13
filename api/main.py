@@ -70,6 +70,8 @@ async def lifespan(app: FastAPI):
     ensure_free_planet_buffer()
     from api.services.conquister_planet_service import ensure_conquister_planet
     ensure_conquister_planet()   # TheConquister37: the throne planet (created once, identity pinned)
+    from api.services.quote_service import ensure_seeded
+    ensure_seeded()   # the quotes table starts from the former bot's collection
     logger.info("Galaxy ready")
     if os.path.isdir(_webapp_dir):
         from api.services.client_constants_check import check_client_constants

@@ -1,6 +1,6 @@
 """Public flavor-quote endpoint.
 
-Serves a random quote from the announcer pool (api/services/announcer_quotes.json, the same
+Serves a random quote from the announcer pool (the `quotes` table, api/services/quote_service.py: the same
 collection the Telegram announcer appends to its posts). Public and read-only, like /health: no
 player context is needed.
 """

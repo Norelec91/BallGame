@@ -3,7 +3,8 @@
 Writing the trigger phrase in the group takes the game's TheConquister37 throne for the game account
 linked to the sender (api/services/conquister_planet_service.claim_from_chat). "/link <game username>"
 asks to link the sender to that account, which the player confirms in the game
-(api/services/chat_link_service.py); "/start" explains how. Nothing else is answered. Messages from
+(api/services/chat_link_service.py); "/start" explains how. "/addquote", "/quotes" and "/delquote" manage
+the announcer's quotes (api/services/quote_service.py). Nothing else is answered. Messages from
 bots (the TeleIRC bridge) are ignored: the IRC side handles IRC lines itself
 (api/services/irc_announce_service.py).
 
@@ -127,6 +128,20 @@ def _process_message(message: dict) -> None:
             return
         _send_message(chat_id, chat_link_service.request_telegram_now(parts[1].strip(), sender.get("id"),
                                                                       sender.get("username")))
+        return
+    if command in ("/addquote", "/quotes", "/delquote"):
+        from api.services import quote_service
+        sender_id = sender.get("id")
+        reply = quote_service.run_command(
+            command[1:],
+            parts[1] if len(parts) > 1 else "",
+            player_lookup=lambda db: chat_link_service.player_for_telegram(db, sender_id),
+            admin=quote_service.is_telegram_admin(sender_id),
+            prefix="/",
+            how_to_link="scrivimi /link <nome utente del gioco>",
+        )
+        if reply:
+            _send_message(chat_id, reply)
 
 
 # --- Background poller ---

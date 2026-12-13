@@ -11,7 +11,6 @@ api/notification_messages.py); this is a separate, public broadcast feed.
 import json
 import logging
 import os
-import random
 import threading
 import time
 import urllib.error
@@ -33,40 +32,11 @@ _MAX_RETRY_AFTER_SECONDS = 120
 # One send at a time: a burst of announcements goes out in order instead of racing into the limit.
 _send_lock = threading.Lock()
 
-# A random flavor quote is appended to every announcement. Loaded from the JSON file next
-# to this module (ported from the former bot, intentionally Italian); a missing or empty file
-# is a silent no-op.
-_QUOTES_FILE = os.path.join(os.path.dirname(__file__), "announcer_quotes.json")
-_quotes_cache: list | None = None
-_quotes_lock = threading.Lock()
-
-
-def _load_quotes_locked() -> list:
-    """Load the quotes cache from disk; the caller must hold _quotes_lock."""
-    global _quotes_cache
-    if _quotes_cache is None:
-        try:
-            with open(_QUOTES_FILE, encoding="utf-8") as fh:
-                data = json.load(fh)
-            _quotes_cache = [q for q in data if isinstance(q, str) and q.strip()]
-        except Exception as exc:
-            logger.warning("Announcer quotes load failed: %s", exc)
-            _quotes_cache = []
-    return _quotes_cache
-
-
-def _load_quotes() -> list:
-    if _quotes_cache is None:
-        with _quotes_lock:
-            return _load_quotes_locked()
-    return _quotes_cache
-
-
 def random_quote() -> str | None:
-    """One random flavor quote from the pool, or None if none are loaded. Also served
-    publicly by GET /api/quote (api/endpoints/quotes.py)."""
-    quotes = _load_quotes()
-    return random.choice(quotes) if quotes else None
+    """One random flavor quote from the pool (the `quotes` table, api/services/quote_service.py), or None
+    when it is empty. Also served publicly by GET /api/quote (api/endpoints/quotes.py)."""
+    from api.services.quote_service import random_quote as _random_quote
+    return _random_quote()
 
 
 def _with_quote(text: str) -> str:
