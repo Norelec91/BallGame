@@ -4,7 +4,8 @@ Writing the trigger phrase in the group takes the game's TheConquister37 throne 
 linked to the sender (api/services/conquister_planet_service.claim_from_chat). "/link <game username>"
 asks to link the sender to that account, which the player confirms in the game
 (api/services/chat_link_service.py); "/start" explains how. "/addquote", "/quotes" and "/delquote" manage
-the announcer's quotes (api/services/quote_service.py). Nothing else is answered. Messages from
+the announcer's quotes (api/services/quote_service.py); "/say <testo>", from TELEGRAM_OWNER_IDS in a
+private chat, is said by the bot in the group and the IRC channel. Nothing else is answered. Messages from
 bots (the TeleIRC bridge) are ignored: the IRC side handles IRC lines itself
 (api/services/irc_announce_service.py).
 
@@ -18,6 +19,7 @@ Telegram text (see CLAUDE.md). Keep code and comments in English.
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -32,6 +34,8 @@ CONQUISTER_ENABLED = os.getenv("TELEGRAM_CONQUISTER_ENABLED", "").strip() not in
 # defaults reproduce the original bot exactly. The IRC side uses the same TRIGGER.
 PLACE = os.getenv("TELEGRAM_CONQUISTER_PLACE", "@TheConquister37")
 TRIGGER = os.getenv("TELEGRAM_CONQUISTER_TRIGGER", f"We {PLACE}")
+# Telegram user ids allowed to speak as the bot with "/say <testo>" in a private chat with it.
+OWNER_IDS = {int(p) for p in re.split(r"[\s,]+", os.getenv("TELEGRAM_OWNER_IDS", "")) if p.lstrip("-").isdigit()}
 
 # Long-poll length, also the timeout for outbound sends. The network path to Telegram
 # sporadically black-holes connections, so the window is kept short: a dead poll costs at
@@ -128,6 +132,18 @@ def _process_message(message: dict) -> None:
             return
         _send_message(chat_id, chat_link_service.request_telegram_now(parts[1].strip(), sender.get("id"),
                                                                       sender.get("username")))
+        return
+    if command == "/say":
+        # The owner speaks as the bot: only in a private chat with it, only from TELEGRAM_OWNER_IDS.
+        if chat.get("type") != "private" or sender.get("id") not in OWNER_IDS:
+            return
+        if len(parts) < 2 or not parts[1].strip():
+            _send_message(chat_id, "Uso: /say <testo>: lo ripeto nel gruppo e sul canale IRC.")
+            return
+        from api.services.telegram_announce_service import say_as_bot
+        say_as_bot(parts[1].strip())
+        logger.info("Telegram /say from the owner")
+        _send_message(chat_id, "Fatto: mandato nel gruppo e sul canale IRC.")
         return
     if command in ("/addquote", "/quotes", "/delquote"):
         from api.services import quote_service

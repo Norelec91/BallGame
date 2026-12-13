@@ -110,6 +110,16 @@ def _do_send(text: str) -> None:
             time.sleep(delay)
 
 
+def say_as_bot(text: str) -> None:
+    """Post the owner's own message (Telegram "/say") as the bot to the group and the IRC channel, verbatim:
+    no flavor quote. Fire-and-forget like an announcement."""
+    from api.services import irc_announce_service
+
+    if is_configured():
+        threading.Thread(target=_do_send, args=(text,), daemon=True).start()
+    irc_announce_service.say(text)
+
+
 def dispatch_announcement(text: str) -> None:
     """Fire-and-forget: post a public announcement (with a random quote appended) to Telegram and
     mirror the very same text to the IRC channel (api/services/irc_announce_service.py). Each side
