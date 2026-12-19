@@ -67,7 +67,7 @@ def forfeit_protection(db, attacker_owner_id) -> None:
 
 
 def spend_attack_charge_or_400(db, ship: Ship) -> None:
-    """Pay for a ship attack or a conquest attempt (game/stamina.py): one attack charge and
+    """Pay for a conquest attempt (game/stamina.py): one attack charge and
     attack_energy_cost of the battery. Refuse the action, changing nothing, when either is short."""
     now = int(time.time())
     energy_cost = attack_energy_cost(ship_battery_capacity(db, ship))

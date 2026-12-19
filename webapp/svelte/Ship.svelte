@@ -480,10 +480,10 @@
           <div class="bio-health-meter"><span id="vitals-energy-meter" style="width:{energyPctLive}%"></span></div>
         </div>
         <div class="vitals-step is-{atkTone}" id="ship-attacks-card">
-          <div class="bio-health-top"><span><Icon name="attack" /> Attacks</span></div>
+          <div class="bio-health-top"><span><Icon name="attack" /> Conquests</span></div>
           <div class="bio-health-count">{atkCharges} / {atkMax}{#if atkNext > 0} · next in {fmtCountdown(atkNext)}{/if}</div>
           <div class="bio-health-meter"><span style="width:{Math.round((atkCharges / (atkMax || 1)) * 100)}%"></span></div>
-          <div class="text-muted" style="font-size:11px;margin-top:4px">Each attack or conquest: 1 charge + {Math.round(Number(GAME.ATTACK_ENERGY_BATTERY_FRACTION ?? 0.5) * 100)}% battery</div>
+          <div class="text-muted" style="font-size:11px;margin-top:4px">Each conquest: 1 charge + {Math.round(Number(GAME.ATTACK_ENERGY_BATTERY_FRACTION ?? 0.5) * 100)}% battery</div>
         </div>
         <button type="button" class="vitals-step vitals-hold-card is-{vit.holdTone}" aria-haspopup="dialog" aria-label="Manage cargo hold" on:click={openHold}>
           <div class="hold-card-shell"><div class="hold-card-main">
