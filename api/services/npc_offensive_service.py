@@ -14,9 +14,8 @@ idle (docked, not a wreck) it acts, in this order:
    loads those balls from the deposit, and it only targets an unclaimed world it can pay for), an owned
    one through the players' conquer_planet. A take refused without a fight sends it on to the next
    target rather than retrying in place.
-During its working hours (npc_player.work_hours, local GAME_TIMEZONE time), and while its ship has no
-attack charge left (game/stamina.py, the same limit as players), it attacks and conquers nothing: it
-waits at home. Leaving for work and coming back are announced in the chats.
+During its working hours (npc_player.work_hours, local GAME_TIMEZONE time) it attacks and conquers
+nothing: it waits at home. Leaving for work and coming back are announced in the chats.
 
 4. **Hunt.** Otherwise it sets out (start_travel, like any ship) toward the nearest target — an
    attackable ship or a world it may take; with nothing to hunt it goes home.
@@ -34,13 +33,12 @@ from fastapi import HTTPException
 from sqlalchemy.orm import joinedload
 
 from game.constants import CLAIM_BALL_COLOR, GAME_TIMEZONE, NPC_RETREAT_HP_FRACTION, SHIP_BALL_COLOR
-from game.economy import ball_capacity, claim_cost, engine_speed, ship_battery_capacity, ship_repair_cost
+from game.economy import ball_capacity, claim_cost, engine_speed, ship_repair_cost
 from game.galaxy_generation import next_npc_planet_name
 from game.npc_players import NPCPlayer, is_at_work
 from game.graph import dijkstra_distances, dijkstra_path
 from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected, same_faction
-from game.stamina import attack_charges, attack_energy_cost
 from game.ticks import start_travel
 from models import Faction, Item, ItemCatalog, NPCPlayerState, Planet, Player, Ship
 from repositories.inventory import pay_ship_balls, planet_item_qty, planet_total_units, ship_item_qty
@@ -384,8 +382,8 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
         if moved:
             _publish(db, ship)
         return moved
-    # At work, or out of attack charges (game/stamina.py, the players' limit): no hunting, wait at home.
-    if at_work or attack_charges(ship.attack_recharged_at or 0, now) < 1:
+    # At work: no hunting, wait at home.
+    if at_work:
         if ship.current_node_id in own_nodes:
             return False
         distances = dijkstra_distances(db, ship.current_node_id)
@@ -393,8 +391,6 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
 
     if db.query(Player.id).filter(Player.id >= 0).first() is None:
         return False   # nobody to play against
-    if (ship.energy or 0) < attack_energy_cost(ship_battery_capacity(db, ship)):
-        return False   # an attack needs half a battery: wait a few seconds for it to recharge
 
     # 1. Fight an enemy ship docked here.
     ships = _target_ships(db, npc_player, npc)
@@ -412,10 +408,10 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     if here is not None:
         planet = lock_planet(db, here)
         if planet is not None and _may_take(db, planet, npc_player, npc, owned, can_pay_claim):
-            charged_at = ship.attack_recharged_at
+            hp_before = ship.hp
             if _take_planet(db, ship, planet, npc_player, npc, now):
                 return True
-            if ship.attack_recharged_at != charged_at:
+            if ship.hp != hp_before:
                 return True   # it fought and was repelled: the next pass retreats or goes on
             # Refused without a fight (it cannot pay, a defender in orbit, ...): move on to the next
             # target (the current node is never one) instead of retrying here on every pass.

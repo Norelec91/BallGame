@@ -121,7 +121,6 @@ def _ship_payload(db, ship) -> dict:
         "jump_target_node_id": ship.jump_target_node_id,
         "jump_ready_epoch_seconds": ship.jump_ready_epoch_seconds or 0,
         "jump_cooldown_until": ship.jump_cooldown_until or 0,
-        "attack_recharged_at": ship.attack_recharged_at or 0,
     }
 
 

@@ -78,7 +78,6 @@ from api.services.combat_helpers import (
     forfeit_protection,
     require_ready_to_fight,
     require_target_attackable,
-    spend_attack_charge_or_400,
 )
 
 
@@ -383,7 +382,6 @@ def conquer_planet(db, ship: Ship, planet: Planet) -> ConquerPlanetResult:
     _require_no_defender(db, planet, "conquest")
     if effective_attack(db, ship) == 0:
         raise HTTPException(status_code=400, detail="Ship has no weapon")
-    spend_attack_charge_or_400(db, ship)
 
     level = max(0, planet.level or 0)
     garrison_hp = GARRISON_BASE_HP + level * GARRISON_HP_PER_LEVEL

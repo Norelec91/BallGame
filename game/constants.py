@@ -210,14 +210,6 @@ NOVICE_ASCENSION_THRESHOLD = 25
 # balls from a ship hold — the former bot's price, 1000 palle.
 QUOTE_COST = 1000
 
-# Attack stamina (game/stamina.py): every conquest attempt spends one charge, won or lost (attacks
-# between ships are free); a ship holds at most ATTACK_CHARGES_MAX and gets one back every
-# ATTACK_CHARGE_SECS, so conquests (NPCs included) are a short burst and then at most one per period.
-ATTACK_CHARGES_MAX = 3
-ATTACK_CHARGE_SECS = 20 * 60
-# Each conquest attempt also drains this fraction of the ship's battery capacity (refused below it): a
-# moment of low energy (no jump away, no terraforming) right after a fight.
-ATTACK_ENERGY_BATTERY_FRACTION = 0.5
 
 TRAVEL_SECS_PER_UNIT = 30
 # Global scale on real-time travel ETA, applied at hop-time only (not at weight

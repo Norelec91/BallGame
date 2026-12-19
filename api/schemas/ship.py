@@ -59,7 +59,6 @@ class ShipBase(BaseModel):
     jump_target_node_id: Optional[int] = None
     jump_ready_epoch_seconds: int = 0
     jump_cooldown_until: int = 0
-    attack_recharged_at: int = 0
     stance: str = Field(default="defensive", max_length=SHORT_CODE_MAX_LENGTH)
 
 
