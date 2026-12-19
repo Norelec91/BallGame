@@ -32,7 +32,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import joinedload
 
 from game.constants import CLAIM_BALL_COLOR, GAME_TIMEZONE, NPC_RETREAT_HP_FRACTION, SHIP_BALL_COLOR
-from game.economy import claim_cost, engine_speed, ship_battery_capacity, ship_repair_cost
+from game.economy import ball_capacity, claim_cost, engine_speed, ship_battery_capacity, ship_repair_cost
 from game.galaxy_generation import next_npc_planet_name
 from game.npc_players import NPCPlayer, is_at_work
 from game.graph import dijkstra_distances, dijkstra_path
@@ -40,8 +40,8 @@ from game.planets import init_planet_timestamps
 from game.protection import is_novice_protected, same_faction
 from game.stamina import attack_charges, attack_energy_cost
 from game.ticks import start_travel
-from models import Faction, Item, NPCPlayerState, Planet, Player, Ship
-from repositories.inventory import pay_ship_balls, planet_item_qty, ship_item_qty
+from models import Faction, Item, ItemCatalog, NPCPlayerState, Planet, Player, Ship
+from repositories.inventory import pay_ship_balls, planet_item_qty, planet_total_units, ship_item_qty
 from repositories.items import find_or_create_balls_item
 from repositories.notifications import add_notification
 from repositories.ships import used_hold
@@ -192,6 +192,41 @@ def _repair_at_home(db, ship: Ship, planet: Planet) -> bool:
     return True
 
 
+def _make_room_for_gray(db, ship: Ship, planet: Planet, wanted: int) -> None:
+    """Docked at home with a full deposit: production stops when the whole deposit is full, so a
+    world crammed with balls of another colour would never produce the gray ones the NPC pays with.
+    Like a player, it throws away (destroy_item) balls of other colours, the largest stack first, until
+    there is room for the `wanted` gray balls it still lacks."""
+    from api.services.planet_action_service import destroy_item
+
+    gray = find_or_create_balls_item(db, SHIP_BALL_COLOR)
+    lacking = wanted - planet_item_qty(db, planet, gray) - ship_item_qty(db, ship, gray)
+    room = ball_capacity(planet.level) - planet_total_units(db, planet)
+    excess = lacking - room
+    if excess <= 0:
+        return
+    stacks = (
+        db.query(Item)
+        .join(ItemCatalog, ItemCatalog.id == Item.catalog_id)
+        .filter(Item.planet_id == planet.id, ItemCatalog.type.like("balls\\_%"),
+                Item.catalog_id != gray.id)
+        .order_by(Item.quantity.desc())
+        .all()
+    )
+    for row in stacks:
+        if excess <= 0:
+            break
+        qty = min(excess, row.quantity or 0)
+        if qty <= 0:
+            continue
+        try:
+            destroy_item(db, planet, row.id, qty)
+        except HTTPException as exc:
+            logger.debug("NPC destroy refused: %s", exc.detail)
+            continue
+        excess -= qty
+
+
 def _repair_nodes(db, npc: Player, ship: Ship) -> set[int]:
     """Its worlds where it could pay for a full repair: the deposit plus what it carries covers it."""
     gray = _gray(db)
@@ -305,12 +340,19 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
         return False
 
     state.wrecked_at = None   # no self-repair any more: a wreck pays for its repair like a player
+    enforce_npc_last_planet_capital(db, npc_player)   # a last world always produces repair balls
 
     own_nodes = {nid for (nid,) in db.query(Planet.node_id).filter(Planet.owner_id == npc.id).all()}
-    if ship.current_node_id in own_nodes and ship.hp < ship.hull:
-        here = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
-        if here is not None:
-            _repair_at_home(db, ship, here)
+    if ship.current_node_id in own_nodes:
+        home = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
+        if home is not None:
+            # Room in the deposit for the gray balls a repair and the next claim need.
+            wanted = ship_repair_cost(ship.hull, ship.hp, True)
+            if len(own_nodes) < npc_player.max_claimed_planets:
+                wanted += claim_cost(len(own_nodes))
+            _make_room_for_gray(db, ship, home, wanted)
+            if ship.hp < ship.hull:
+                _repair_at_home(db, ship, home)
     if ship.hp < ship.hull * NPC_RETREAT_HP_FRACTION:
         # Too damaged to hunt: limp to the nearest of its worlds that can pay for the repair.
         distances = dijkstra_distances(db, ship.current_node_id)
