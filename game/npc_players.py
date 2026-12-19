@@ -109,7 +109,7 @@ KIO = NPCPlayer(
     ascension_relationship_factor=1,  # ascension is a bonus, summed toward the +100 cap
     initial_planets=1,                # a single (capital) world on a fresh galaxy; grows by its raids
     faction_tag="REGNP",              # the Regno: Kio leads it (allies never fight each other)
-    work_hours=(0, 8),                # at work from midnight to 8 (Italian time): no attacks
+    work_hours=None,                  # no working hours for now: always on the hunt
 )
 
 # The registry. Add a new hostile NPC by appending its NPCPlayer here (then give it planets via
