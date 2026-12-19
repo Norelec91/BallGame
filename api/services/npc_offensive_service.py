@@ -10,8 +10,10 @@ idle (docked, not a wreck) it acts, in this order:
 2. **Fight.** An attackable enemy ship docked at the same node is attacked like a player PvP attack
    (attack_ship, aggressive stance): a win leaves it a 1-HP wreck and loots its hold.
 3. **Conquer.** If it sits on a world it may take, it takes it: an unclaimed world by paying the claim
-   cost (only while it owns fewer than npc_player.max_claimed_planets), an owned one through the
-   players' conquer_planet.
+   cost from its hold (only while it owns fewer than npc_player.max_claimed_planets; docked at home it
+   loads those balls from the deposit, and it only targets an unclaimed world it can pay for), an owned
+   one through the players' conquer_planet. A take refused without a fight sends it on to the next
+   target rather than retrying in place.
 During its working hours (npc_player.work_hours, local GAME_TIMEZONE time), and while its ship has no
 attack charge left (game/stamina.py, the same limit as players), it attacks and conquers nothing: it
 waits at home. Leaving for work and coming back are announced in the chats.
@@ -93,25 +95,27 @@ def _target_ships(db, npc_player: NPCPlayer, npc: Player) -> list[Ship]:
     ]
 
 
-def _may_take(db, planet: Planet, npc_player: NPCPlayer, npc: Player, owned: int) -> bool:
+def _may_take(db, planet: Planet, npc_player: NPCPlayer, npc: Player, owned: int,
+              can_pay_claim: bool = True) -> bool:
     """Whether this NPC may take `planet` now: never a capital, a sanctuary or its own; an unclaimed
-    world only when can_claim and it owns fewer than max_claimed_planets; an owned one only from an
-    owner it may attack."""
+    world only when can_claim, it owns fewer than max_claimed_planets and its hold can pay the claim
+    (can_pay_claim); an owned one only from an owner it may attack."""
     if planet.is_capital or planet.is_sanctuary:
         return False
     if planet.owner_id is None:
-        return npc_player.can_claim and owned < npc_player.max_claimed_planets
+        return npc_player.can_claim and can_pay_claim and owned < npc_player.max_claimed_planets
     return _attackable_owner(db.get(Player, planet.owner_id), npc_player, npc)
 
 
-def _target_planets(db, npc_player: NPCPlayer, npc: Player, owned: int) -> list[Planet]:
+def _target_planets(db, npc_player: NPCPlayer, npc: Player, owned: int,
+                    can_pay_claim: bool = True) -> list[Planet]:
     rows = (
         db.query(Planet)
         .filter(Planet.is_capital.is_(False), Planet.is_sanctuary.is_(False))
         .filter((Planet.owner_id.is_(None)) | (Planet.owner_id != npc.id))
         .all()
     )
-    return [p for p in rows if _may_take(db, p, npc_player, npc, owned)]
+    return [p for p in rows if _may_take(db, p, npc_player, npc, owned, can_pay_claim)]
 
 
 # ── actions ────────────────────────────────────────────────────────────────────────────────────────
@@ -190,6 +194,23 @@ def _repair_at_home(db, ship: Ship, planet: Planet) -> bool:
         logger.debug("NPC repair refused: %s", exc.detail)
         return False
     return True
+
+
+def _load_claim_balls(db, ship: Ship, planet: Planet, cost: int) -> None:
+    """Docked on one of its own worlds: load from the deposit (load_item, like a player) the claim
+    balls its hold still lacks to pay `cost` for the next unclaimed world."""
+    from api.services.planet_action_service import load_item
+
+    balls = find_or_create_balls_item(db, CLAIM_BALL_COLOR)
+    need = cost - ship_item_qty(db, ship, balls)
+    if need <= 0:
+        return
+    qty = min(need, planet_item_qty(db, planet, balls), max(0, ship.hold - used_hold(db, ship)))
+    if qty > 0:
+        try:
+            load_item(db, ship, planet, balls.id, qty)
+        except HTTPException as exc:
+            logger.debug("NPC load refused: %s", exc.detail)
 
 
 def _make_room_for_gray(db, ship: Ship, planet: Planet, wanted: int) -> None:
@@ -380,17 +401,28 @@ def run_npc_hunter(db, npc_player: NPCPlayer, now: int) -> bool:
     if _attack_here(db, ship, ships):
         return True
 
-    # 2. Take the world it sits on.
+    # 2. Take the world it sits on. Unclaimed worlds are paid from the hold like a player's claim:
+    # at home it loads the balls for the next one, and it only goes for one it can pay.
     owned = len(own_nodes)
+    cost = claim_cost(owned)
     here = db.query(Planet).filter(Planet.node_id == ship.current_node_id).first()
+    if here is not None and ship.current_node_id in own_nodes and owned < npc_player.max_claimed_planets:
+        _load_claim_balls(db, ship, here, cost)
+    can_pay_claim = ship_item_qty(db, ship, find_or_create_balls_item(db, CLAIM_BALL_COLOR)) >= cost
     if here is not None:
         planet = lock_planet(db, here)
-        if planet is not None and _may_take(db, planet, npc_player, npc, owned):
-            return _take_planet(db, ship, planet, npc_player, npc, now)
+        if planet is not None and _may_take(db, planet, npc_player, npc, owned, can_pay_claim):
+            charged_at = ship.attack_recharged_at
+            if _take_planet(db, ship, planet, npc_player, npc, now):
+                return True
+            if ship.attack_recharged_at != charged_at:
+                return True   # it fought and was repelled: the next pass retreats or goes on
+            # Refused without a fight (it cannot pay, a defender in orbit, ...): move on to the next
+            # target (the current node is never one) instead of retrying here on every pass.
 
     # 3. Hunt the nearest target; with nothing to hunt, go home.
     targets = {s.current_node_id for s in ships}
-    targets |= {p.node_id for p in _target_planets(db, npc_player, npc, owned)}
+    targets |= {p.node_id for p in _target_planets(db, npc_player, npc, owned, can_pay_claim)}
     distances = dijkstra_distances(db, ship.current_node_id)
     target = _nearest(distances, targets, ship.current_node_id)
     if target is None and ship.current_node_id not in own_nodes:
