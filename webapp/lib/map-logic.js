@@ -2,12 +2,13 @@
 
 /* Map logic (DOM-free) extracted from the old app-map.js — bundled, so it imports the engine directly
  * (no window.__ENGINE bridge). Holds the render-state mirror `_map` the three.js scene reads via
- * getState, the galaxy data load, the detectable-ships poll, the pick-radius math, and moveShipTo
- * (also used by MyPlanets.svelte). Map.svelte owns the scene/loop + all rendering. */
+ * getState, the galaxy data load, the detectable-ships poll, the pick-radius math, moveShipTo
+ * (also used by MyPlanets.svelte), and the waypoint list + jump (also used by Ship.svelte).
+ * Map.svelte owns the scene/loop + all rendering. */
 
 import {
   S, RT, api, noteOwnerColors, syncShipTravelAnimation, getVisibleShips,
-  createTravelAnim, clearTopAlert, withBtn,
+  createTravelAnim, clearTopAlert, withBtn, loadShip,
 } from './app-core.js';
 import { computeLayoutBounds } from './galaxy-layout.js';
 import { fetchGraph, fetchOwnership, fetchVersion, fetchAppearance, fetchSanctuaries } from './galaxy-store.js';
@@ -162,6 +163,24 @@ export async function refreshVisibleShips() {
     S.mapVisibleShips = await getVisibleShips();
     _map.dirty = true;
   } catch { /* keep previous set on transient failure */ }
+}
+
+// The player's waypoints (virtual defaults first, then saved ones) into S.waypoints, which the map rings
+// and the Ship screen's list both read. On failure it throws and S.waypoints keeps the previous list.
+export async function loadWaypoints() {
+  S.waypoints = (await api('GET', '/waypoints')) || [];
+  return S.waypoints;
+}
+
+// Jump the ship to one of its waypoints (the caller confirms first: a jump cannot be undone). Returns true
+// once the server accepted it; errors propagate to the caller. A charged jump (JUMP_CHARGE_SECS > 0) is
+// finalized by the map's jump watch; an instant one has already landed, so the map recenters on the ship.
+export async function jumpShipTo(nodeId) {
+  if (!S.ship?.id) return false;
+  await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
+  await loadShip();
+  RT.recenterOnShip = true;
+  return true;
 }
 
 // Plot a course to a planet/node. DOM-free (the optional button is disabled via withBtn by the caller).

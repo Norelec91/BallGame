@@ -308,6 +308,7 @@ function getState() {
     planets: S.planets, otherNodes: S.otherNodes, edges: S.edges,
     nodeCoords: _map.nodeCoords, bounds: _map.bounds, ownerMap: _map.nodeOwnerMap,
     selected: _map.selected, path: _map.path, ship: S.ship, visibleShips: S.mapVisibleShips,
+    waypoints: S.waypoints,
   };
 }
 

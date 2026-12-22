@@ -43,6 +43,7 @@ const _initial = {
   onTransferComplete: null, // set by ship view for in-place update after load/unload
   serverClockOffsetMs: 0,
   edges: [],
+  waypoints: [],            // the player's jump waypoints (GET /waypoints): ringed on the map, listed on the ship
   navHistory: [],
   navParams: null,
 };
