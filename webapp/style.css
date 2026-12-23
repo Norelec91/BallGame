@@ -1879,6 +1879,14 @@ color:var(--player-self)!important;
 .leaderboard-table .leaderboard-player-name.text-self::after{
 color:rgba(255,211,106,.62);
 }
+/* NPC rows, after the ranked players and outside the ranking: no rank, a divider above the first one,
+   and the name in the warn colour. */
+.leaderboard-row:not(.leaderboard-row-npc) + .leaderboard-row-npc{
+border-top:1px solid var(--warn);
+}
+.leaderboard-table .leaderboard-row-npc .leaderboard-player-name{
+color:var(--warn)!important;
+}
 
 /* Top bar username menu: flat like the other top-bar controls */
 #top-bar .account-menu,

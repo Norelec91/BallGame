@@ -2,7 +2,8 @@
   // Rankings drawer (mounted into #leaderboard-drawer; host passed in to toggle .open from
   // S.leaderboardOpen). Self-contained: re-fetches the leaderboard each time it opens. Three rankings
   // over the same entries — ascension, planets owned, weighted ball points — picked by tab and ranked
-  // client-side. Replaces app-leaderboard.js's drawer (loadLeaderboard/renderLeaderboardList/…).
+  // client-side; the NPCs follow each ranking, unranked. Replaces app-leaderboard.js's drawer
+  // (loadLeaderboard/renderLeaderboardList/…).
   import { sStore } from './store.js';
   import { S, api, navigate, fmtNumber, errorMessage } from '../lib/app-core.js';
   import Icon from './ui/Icon.svelte';
@@ -10,7 +11,8 @@
   const leaderboardOpen = sStore('leaderboardOpen');
   const player = sStore('player');
 
-  // NPC players live in the negative id space — hide them all from the leaderboard.
+  // NPC players live in the negative id space: never ranked. The server lists them apart (data.npcs) and
+  // they are shown, unranked, after the ranked players.
   const isNpc = (e) => Number(e?.player_id) < 0;
 
   // Ranking tabs: the entry field each one sorts by, its column header and icon. Ball points get a
@@ -23,6 +25,7 @@
   const compactFmt = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
   let entries = [];
+  let npcs = [];
   let loaded = false, loading = false, error = '';
   let query = '';
   let metric = METRICS[0];
@@ -38,6 +41,7 @@
     try {
       const data = await api('GET', '/players/leaderboard');
       entries = data.entries || [];
+      npcs = data.npcs || [];
       loaded = true;
     } catch (e) { error = errorMessage(e, 'Unable to load rankings.'); }
     finally { loading = false; }
@@ -57,6 +61,11 @@
     .map((e, i) => ({ ...e, pos: i + 1 }));
   $: visible = ranked
     .filter((e) => !query.trim() || String(e.username || '').toLowerCase().includes(query.trim().toLowerCase()));
+  // The NPCs, after the ranked players and outside the ranking, by the same metric. Hidden while searching:
+  // the search finds players.
+  $: visibleNpcs = query.trim() ? [] : npcs.slice()
+    .sort((a, b) => metricValue(b, metric) - metricValue(a, metric)
+      || String(a.username || '').localeCompare(String(b.username || '')));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
@@ -86,7 +95,7 @@
       <div class="form-group leaderboard-search-group">
         <input type="search" autocomplete="off" placeholder="Search player..." style="width:100%" bind:value={query}>
       </div>
-      {#if !visible.length}
+      {#if !visible.length && !visibleNpcs.length}
         <div class="empty-muted">NO PLAYERS</div>
       {:else}
         <div class="leaderboard-table inventory-table">
@@ -96,6 +105,16 @@
               <span class="leaderboard-rank">{#if e.pos <= 3}<Icon name="medal" /> {fmtNumber(e.pos)}{:else}#{fmtNumber(e.pos)}{/if}</span>
               <span class="leaderboard-player">
                 <button class="leaderboard-player-name {$player && e.player_id === $player.id ? 'text-self' : ''}" type="button"
+                  aria-label="Open {e.username} profile" on:click={() => openProfile(e)}>{e.username}</button>
+              </span>
+              <span class="leaderboard-ascension" title={fmtNumber(metricValue(e, metric))}><Icon name={metric.icon} /> {fmtMetric(metricValue(e, metric), metric)}</span>
+            </div>
+          {/each}
+          {#each visibleNpcs as e (e.player_id)}
+            <div class="leaderboard-row leaderboard-row-npc">
+              <span class="leaderboard-rank"></span>
+              <span class="leaderboard-player">
+                <button class="leaderboard-player-name" type="button"
                   aria-label="Open {e.username} profile" on:click={() => openProfile(e)}>{e.username}</button>
               </span>
               <span class="leaderboard-ascension" title={fmtNumber(metricValue(e, metric))}><Icon name={metric.icon} /> {fmtMetric(metricValue(e, metric), metric)}</span>

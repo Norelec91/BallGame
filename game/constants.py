@@ -148,6 +148,9 @@ PRODUCTION_FULL_PLANETS = 20
 CONQUISTER_NAME = "TheConquister37"
 CONQUISTER_PLAYER_ID = -2
 CONQUISTER_BALLS_PER_SECOND = 1
+# Players the rankings never show. Every other negative-id player is listed there as an NPC; the throne's
+# system owner is not a player at all.
+LEADERBOARD_HIDDEN_PLAYER_IDS = frozenset({CONQUISTER_PLAYER_ID})
 # --- Ball production/storage (base rate + planet level) ---
 BALL_PRODUCTION_PER_LEVEL = 1    # balls/second for the base step and each planet level
 BALL_CAPACITY_PER_LEVEL = 100_000
