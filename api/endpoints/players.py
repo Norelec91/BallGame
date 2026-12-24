@@ -6,7 +6,7 @@ from api.endpoints._deps import delete_or_404, ensure_unique, get_current_player
 from api.schemas.limits import USERNAME_MAX_LENGTH
 from api.schemas.player import (
     PlayerResponse, PlayerCreate, PlayerUpdate, PlayerListResponse,
-    LeaderboardEntry, LeaderboardResponse, PlayerPublicResponse,
+    LeaderboardResponse, PlayerPublicResponse,
     NpcRelationshipsResponse,
 )
 from api.schemas.titles import AssignTitleRequest, PlayerTitleResponse
@@ -20,7 +20,7 @@ from api.services.player_service import (
     update_player,
     delete_player,
     count_players,
-    leaderboard_entries,
+    leaderboard,
 )
 from api.services.relationship_service import relationships_payload
 from game.constants import PLAYER_COLORS
@@ -43,8 +43,9 @@ def list_players(
 
 @router.get("/leaderboard", response_model=LeaderboardResponse)
 def get_leaderboard(limit: int = Query(10000, le=10000), db: Session = Depends(get_db)):
-    """Real players with their ascension, planets owned and weighted ball points."""
-    return LeaderboardResponse(entries=[LeaderboardEntry(**e) for e in leaderboard_entries(db, limit)])
+    """Real players with their ascension, planets owned and weighted ball points, and the NPCs (unranked)
+    with the same metrics."""
+    return LeaderboardResponse(**leaderboard(db, limit))
 
 
 @router.get("/{player_id}/relationships", response_model=NpcRelationshipsResponse)

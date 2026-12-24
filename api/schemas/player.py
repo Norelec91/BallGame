@@ -73,8 +73,18 @@ class LeaderboardEntry(BaseModel):
     ball_points: int = 0     # balls in ship holds + on owned planets, weighted by BALL_LEADERBOARD_POINTS
 
 
+class LeaderboardNpcEntry(BaseModel):
+    """An NPC on the rankings: the same metrics as a player, listed after the ranked players, unranked."""
+    player_id: int           # negative: NPCs live in the negative id space
+    username: str = Field(..., max_length=USERNAME_MAX_LENGTH)
+    ascension: int = 0
+    planets: int = 0
+    ball_points: int = 0
+
+
 class LeaderboardResponse(BaseModel):
     entries: list[LeaderboardEntry]
+    npcs: list[LeaderboardNpcEntry] = []
 
 
 class NpcRelationshipResponse(BaseModel):

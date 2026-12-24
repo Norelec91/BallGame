@@ -5,7 +5,7 @@ from sqlalchemy import case, func
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from game.constants import BALL_LEADERBOARD_POINTS
+from game.constants import BALL_LEADERBOARD_POINTS, LEADERBOARD_HIDDEN_PLAYER_IDS
 from models import Item, ItemCatalog, Planet, Player, Ship
 from api.services import crud
 from api.schemas.limits import USERNAME_ALLOWED_PATTERN, USERNAME_MAX_LENGTH
@@ -66,7 +66,7 @@ def count_players(db: Session) -> int:
 
 def _ball_points_by_owner(db: Session, owner_col, location_join) -> dict[int, int]:
     """Weighted ball total per owner for one kind of location (ship holds or planet deposits): the sum
-    of quantity x BALL_LEADERBOARD_POINTS[color] over every ball stack there, real players only."""
+    of quantity x BALL_LEADERBOARD_POINTS[color] over every ball stack there, players and NPCs alike."""
     points = case(
         *[(ItemCatalog.type == f"balls_{color}", pts) for color, pts in BALL_LEADERBOARD_POINTS.items()],
         else_=0,
@@ -76,18 +76,21 @@ def _ball_points_by_owner(db: Session, owner_col, location_join) -> dict[int, in
         .select_from(Item)
         .join(ItemCatalog, ItemCatalog.id == Item.catalog_id)
         .join(*location_join)
-        .filter(owner_col > 0, ItemCatalog.type.like("balls_%"))
+        .filter(owner_col.isnot(None), ItemCatalog.type.like("balls_%"))
         .group_by(owner_col)
         .all()
     )
     return {owner_id: int(total or 0) for owner_id, total in rows}
 
 
-def leaderboard_entries(db: Session, limit: int) -> list[dict]:
-    """Every real player (NPCs live in the negative id space and are never listed) with the three
-    leaderboard metrics: ascension, planets owned now, and weighted ball points (ship holds + owned
-    planets). Ordered and ranked by ascension; the client re-sorts for the other two. Aggregated in
-    three grouped queries rather than per player."""
+def leaderboard(db: Session, limit: int) -> dict:
+    """The rankings, with the three leaderboard metrics for each: ascension, planets owned now, and
+    weighted ball points (ship holds + owned planets).
+
+    `entries` is every real player (positive ids), ordered and ranked by ascension; the client re-sorts
+    for the other two. `npcs` is every NPC (negative ids) except LEADERBOARD_HIDDEN_PLAYER_IDS, unranked:
+    the client lists them after the ranked players. Aggregated in three grouped queries rather than per
+    player."""
     players = (
         db.query(Player)
         .filter(Player.id > 0)
@@ -95,22 +98,31 @@ def leaderboard_entries(db: Session, limit: int) -> list[dict]:
         .limit(limit)
         .all()
     )
+    npcs = (
+        db.query(Player)
+        .filter(Player.id < 0, Player.id.notin_(list(LEADERBOARD_HIDDEN_PLAYER_IDS)))
+        .order_by(Player.id.desc())
+        .all()
+    )
     planets = dict(
         db.query(Planet.owner_id, func.count(Planet.id))
-        .filter(Planet.owner_id > 0)
+        .filter(Planet.owner_id.isnot(None))
         .group_by(Planet.owner_id)
         .all()
     )
     in_holds = _ball_points_by_owner(db, Ship.owner_id, (Ship, Ship.id == Item.ship_id))
     on_planets = _ball_points_by_owner(db, Planet.owner_id, (Planet, Planet.id == Item.planet_id))
-    return [
-        {
-            "rank": i + 1,
+
+    def metrics(p: Player) -> dict:
+        return {
             "player_id": p.id,
             "username": p.username,
             "ascension": p.ascension or 0,
             "planets": int(planets.get(p.id, 0)),
             "ball_points": in_holds.get(p.id, 0) + on_planets.get(p.id, 0),
         }
-        for i, p in enumerate(players)
-    ]
+
+    return {
+        "entries": [{"rank": i + 1, **metrics(p)} for i, p in enumerate(players)],
+        "npcs": [metrics(p) for p in npcs],
+    }
