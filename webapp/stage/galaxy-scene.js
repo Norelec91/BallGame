@@ -12,7 +12,7 @@
  * no app imports here, so it stays a portable, framework-agnostic island.
  *
  * deps = {
- *   getState():   { planets, otherNodes, edges, nodeCoords, bounds, ownerMap, selected, path }
+ *   getState():   { planets, otherNodes, edges, nodeCoords, bounds, ownerMap, selected, path, waypoints }
  *   playerColor(ownerId) -> '#rrggbb'
  *   gaiaColor:    '#ffffff'      // neutral / unclaimed
  *   onPick(cssX, cssY)           // a tap that wasn't a drag (host hit-tests via projectWorld)
@@ -203,15 +203,34 @@ function createGalaxyScene(deps) {
 
   // Unit-circle outline (radius 1) as a closed fat line — scaled per frame to a world radius, keeping a
   // constant pixel width and smooth (antialiased, gap-free) edges at any size.
-  function makeFatCircle(colorHex) {
+  function unitCircleGeometry() {
     const N = 64, pts = [];
     for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI * 2; pts.push(Math.cos(a), Math.sin(a), 0); }
     const g = new LineGeometry(); g.setPositions(pts);
+    return g;
+  }
+  function makeFatCircle(colorHex) {
     const mat = registerLineMaterial(new LineMaterial({ color: new THREE.Color(colorHex), transparent: true, linewidth: RING_LINE_PX, worldUnits: false, depthTest: false }));
-    const line = new Line2(g, mat);
+    const line = new Line2(unitCircleGeometry(), mat);
     line.frustumCulled = false; line.renderOrder = 32;
     return line;
   }
+
+  // Waypoint rings: a white outline around each of the player's jump waypoints, so they read on the map at
+  // a glance. Same size as the selection ring, but white and gently pulsing: its opacity eases between a
+  // floor and a peak, never fading out. On the selected node the selection ring replaces it. One Line2 per
+  // waypoint in view, all sharing the unit circle and one material (the pulse is global).
+  const WAYPOINT_PULSE_SECS = 2.4;         // one full fade down and back up
+  const WAYPOINT_OPACITY_MIN = 0.35, WAYPOINT_OPACITY_MAX = 0.85;
+  const _wpRingGeo = unitCircleGeometry();
+  // Translucent fat-line segments overlap at their joints, and blending there twice beads the ring with
+  // brighter dots. A strict depth test lets each pixel blend once: the ring is a flat circle at one depth,
+  // so a second fragment on the same pixel fails LessDepth. Rings sit at z=1, above the ships near z=0.
+  const _wpRingMat = registerLineMaterial(new LineMaterial({ color: new THREE.Color('#ffffff'), transparent: true, opacity: WAYPOINT_OPACITY_MAX, linewidth: RING_LINE_PX, worldUnits: false, depthTest: true, depthWrite: true, depthFunc: THREE.LessDepth }));
+  const _wpRings = [];        // Line2 pool, grown on demand (one per waypoint in view)
+  let _wpListRef = null;      // the waypoint list last seen in getState (the node ids are rebuilt when it changes)
+  let _wpNodeIds = [];
+  let _wpShown = 0;           // rings drawn in the last render: while > 0, tick keeps an ambient render for the pulse
 
   const col = new THREE.Color();
   const hex2rgb = (hex, out, i) => { col.set(hex); out[i] = col.r; out[i + 1] = col.g; out[i + 2] = col.b; };
@@ -927,16 +946,50 @@ function createGalaxyScene(deps) {
     const selId = selectedNodeId(st && st.selected);
     const ni = (selId != null && _nodeById) ? _nodeById.get(selId) : null;
     if (!ni) { selRing.visible = false; return; }
-    // Follow the planet's CURRENT drawn size: a dot (NODE_PX) when no globe is shown for it, growing to the
-    // live globe size as it fades in. _diveState carries the shared globe diameter (side) + fade-in opacity
-    // (op); it's null when zoomed out (everything is a dot). Non-planet nodes are always dots.
-    const gs = (ni.kind === 'planet' && _diveState && _diveState.side) ? _diveState : null;
-    const dia = (gs ? NODE_PX + (gs.side - NODE_PX) * gs.op : NODE_PX) + 8;
-    const r = (dia / 2) / camera.zoom;   // world radius (unit circle scaled)
+    const r = (nodeRingDiaPx(ni) / 2) / camera.zoom;   // world radius (unit circle scaled)
     selRing.position.set(ni.x, ni.y, 1);
     selRing.scale.set(r, r, 1);
     selRing.material.color.set(deps.routeColor ? deps.routeColor() : '#00b4d8');
     selRing.visible = true;
+  }
+
+  // Diameter (CSS px) of the selection and waypoint rings around a node: it follows the planet's CURRENT
+  // drawn size, a dot (NODE_PX) when no globe is shown for it, growing to the live globe size as it fades
+  // in. _diveState carries the shared globe diameter (side) + fade-in opacity (op); it's null when zoomed
+  // out (everything is a dot). Non-planet nodes are always dots.
+  function nodeRingDiaPx(ni) {
+    const gs = (ni.kind === 'planet' && _diveState && _diveState.side) ? _diveState : null;
+    return (gs ? NODE_PX + (gs.side - NODE_PX) * gs.op : NODE_PX) + 8;
+  }
+
+  // Waypoint rings (see WAYPOINT_* above): one per waypoint node in view except the selected one, sized
+  // like the selection ring, with the shared opacity eased along a cosine between the floor and the peak.
+  function updateWaypointRings(st) {
+    const list = (st && st.waypoints) || [];
+    if (list !== _wpListRef) { _wpListRef = list; _wpNodeIds = list.map((w) => Number(w.node_id)); }
+    const wave = 0.5 + 0.5 * Math.cos((performance.now() / 1000 / WAYPOINT_PULSE_SECS) * Math.PI * 2);
+    _wpRingMat.opacity = WAYPOINT_OPACITY_MIN + (WAYPOINT_OPACITY_MAX - WAYPOINT_OPACITY_MIN) * wave;
+    const selId = selectedNodeId(st && st.selected);
+    const vb = _viewBounds(40);
+    let n = 0;
+    for (const id of _wpNodeIds) {
+      if (selId != null && Number(selId) === id) continue;   // the selection ring replaces it
+      const ni = _nodeById ? _nodeById.get(id) : null;
+      if (!ni || ni.x < vb.x0 || ni.x > vb.x1 || ni.y < vb.y0 || ni.y > vb.y1) continue;
+      let ring = _wpRings[n];
+      if (!ring) {
+        ring = new Line2(_wpRingGeo, _wpRingMat);
+        ring.frustumCulled = false; ring.renderOrder = 31;   // just under the selection ring (32)
+        overlayScene.add(ring); _wpRings.push(ring);
+      }
+      const r = (nodeRingDiaPx(ni) / 2) / camera.zoom;
+      ring.position.set(ni.x, ni.y, 1);
+      ring.scale.set(r, r, 1);
+      ring.visible = true;
+      n++;
+    }
+    for (let k = n; k < _wpRings.length; k++) _wpRings[k].visible = false;
+    _wpShown = n;
   }
 
   function selectedNodeId(sel) {
@@ -1174,6 +1227,8 @@ function createGalaxyScene(deps) {
     if (need < 2 && getScale() >= DIVE_WARM) need = 2;
     // Sanctuary star twinkles — keep an ambient (~30fps) render going while it's on screen.
     if (need < 1 && sanctuaryStar && sanctuaryStar.visible) need = 1;
+    // Waypoint rings pulse — likewise keep an ambient render going while any is on screen.
+    if (need < 1 && _wpShown > 0) need = 1;
     return need;
   }
 
@@ -1190,7 +1245,8 @@ function createGalaxyScene(deps) {
     prepDiveGlobes();                            _lap('globes');    // globe size/opacity (_diveState) FIRST, so
     updateShips();                               _lap('ships');     // the ship orbit, labels and selection ring
     updateLabels(dt || 0);                       _lap('labels');    // all track the real planet size this frame
-    updateSelRing();                             _lap('rings');     // (reads _diveState via diveGlobeRadiusPx / shared size)
+    updateSelRing();                             // (reads _diveState via diveGlobeRadiusPx / shared size)
+    updateWaypointRings(deps.getState());        _lap('rings');
     // Wide-zoom edge LOD: below this scale the connection lines are an unreadable criss-cross, so hide
     // them. Above it, (re)build the VISIBLE edge subset only when the on-screen cell range changed (panned
     // into new cells) or ownership/topology is dirty — so we never draw or even gather all 62k edges.
@@ -1239,6 +1295,9 @@ function createGalaxyScene(deps) {
     [nodePoints, sanctuaryStar, edgesOwned, edgesFaint, pathLine, shipMesh, routeLine, shipSelRing, selRing].forEach(o => {
       if (!o) return; scene.remove(o); overlayScene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.();
     });
+    for (const ring of _wpRings) overlayScene.remove(ring);   // shared geometry/material, disposed once below
+    _wpRings.length = 0;
+    _wpRingGeo.dispose(); _wpRingMat.dispose();
     for (const s of labels.values()) { overlayScene.remove(s.spr); s.spr.material.dispose(); }
     labels.clear();
     for (const e of _texCache.values()) e.tex.dispose();

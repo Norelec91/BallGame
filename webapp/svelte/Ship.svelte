@@ -6,7 +6,7 @@
   // energy projection runs on a per-component timer (projection.js), as the vanilla vitals timer did.
   import { onMount, onDestroy, tick } from 'svelte';
   import {
-    S, RT, api, errorMessage, withBtn, showTopAlert,
+    S, api, errorMessage, withBtn, showTopAlert,
     loadShip, getShipInventory, getShip,
     shipVisuallyTraveling, shipAtPlanet, shipEtaSecs, shipDestName, eta, serverNowEpoch,
     GAME, getShipOrbitPlanet, navigate, onSSEEvent, ballQty,
@@ -14,6 +14,7 @@
     fmtNumber, playerColor,
   } from '../lib/app-core.js';
   import { shipEnergyRatePerSec, projectShipEnergy } from '../lib/projection.js';
+  import { loadWaypoints, jumpShipTo } from '../lib/map-logic.js';
   import { sStore, mutateSilently } from './store.js';
   import InventoryList from './InventoryList.svelte';
   import Icon from './ui/Icon.svelte';
@@ -106,7 +107,8 @@
 
   // ── waypoints / jump ──
   let wpModalOpen = false;
-  let wpItems = [];
+  const waypointsStore = sStore('waypoints');   // shared with the map, which rings these nodes
+  $: wpItems = $waypointsStore || [];
   let wpLoading = false;
   let wpError = '';
   let wpBusy = false;
@@ -131,23 +133,20 @@
 
   async function openWaypoints() {
     wpModalOpen = true; wpError = ''; wpLoading = true;
-    try { wpItems = await api('GET', '/waypoints'); }
+    try { await loadWaypoints(); }
     catch (e) { wpError = errorMessage(e, 'Unable to load waypoints'); }
     finally { wpLoading = false; }
   }
   function closeWaypoints() { wpModalOpen = false; }
-  async function reloadWaypoints() { try { wpItems = await api('GET', '/waypoints'); } catch { /* keep list */ } }
   async function jumpTo(nodeId, name) {
     if (wpBusy || !S.ship?.id) return;
     // A jump is instant and cannot be cancelled, so a stray tap must not move the ship.
     if (!window.confirm(`Jump to ${name || 'this waypoint'}? The jump is instant.`)) return;
     wpBusy = true;
     try {
-      await api('POST', `/ships/${S.ship.id}/jump`, { node_id: nodeId });
-      await loadShip();
+      await jumpShipTo(nodeId);
       wpModalOpen = false;
-      RT.recenterOnShip = true;   // an instant jump has already landed: centre the map on the ship
-      navigate('map');   // a charged jump (JUMP_CHARGE_SECS > 0) finalizes + recenters there
+      navigate('map');   // the map recenters on the ship (a charged jump finalizes there first)
     }
     catch (e) { showTopAlert('err', errorMessage(e)); }
     finally { wpBusy = false; }
@@ -158,7 +157,7 @@
     catch (e) { showTopAlert('err', errorMessage(e)); }
   }
   async function deleteWaypoint(id) {
-    try { await api('DELETE', `/waypoints/${id}`); await reloadWaypoints(); }
+    try { await api('DELETE', `/waypoints/${id}`); await loadWaypoints().catch(() => {}); }
     catch (e) { showTopAlert('err', errorMessage(e)); }
   }
 

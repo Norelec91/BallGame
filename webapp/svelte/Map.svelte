@@ -12,7 +12,7 @@
     withBtn, showTopAlert, errorMessage, refreshShipHop, onSSEEvent, getDetectedShips, fmtNumber,
   } from '../lib/app-core.js';
   import {
-    _map, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode,
+    _map, refreshVisibleShips, moveShipTo, mapPickRadii, planetForNode, loadWaypoints, jumpShipTo,
     GAIA_COLOR, MAP_SHIP_CLUSTER_MIN, MAP_VISIBLE_SHIPS_INTERVAL_MS,
   } from '../lib/map-logic.js';
   // Phase A: the galaxy scene + render loop + pan/zoom now live in the persistent game engine; this
@@ -117,21 +117,29 @@
     ? ((sensors.find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id))?.ship) ? ownerLabel(sensors.find((e) => String(e.ship?.owner_id) === String(selected.ship.owner_id)).ship) : null)
     : null;   // read the reactive local `sensors` (not S.mapDetectedShips) so it tracks the sensor poll
 
-  // Node ids the player already has as a waypoint (saved ones + the virtual defaults) — used to hide the
-  // "Mark Waypoint" action once a node is saved.
-  let waypointNodeIds = new Set();
-  async function loadWaypointIds() {
-    try { const list = await api('GET', '/waypoints'); waypointNodeIds = new Set((list || []).map((w) => Number(w.node_id))); }
-    catch { /* leave as-is */ }
-  }
+  // The player's waypoints (saved ones + the virtual defaults; the engine rings them on the map), by node
+  // id: a waypoint node offers "Jump Here" instead of "Mark Waypoint".
+  const waypointsStore = sStore('waypoints');
+  $: waypointNames = new Map(($waypointsStore || []).map((w) => [Number(w.node_id), w.node_name]));
   async function markWaypoint(btn) {
     if (!S.ship?.id) return;
     await withBtn(btn, async () => {
       try {
         await api('POST', `/ships/${S.ship.id}/save-waypoint`);
         showTopAlert('info', 'Waypoint saved.');
-        await loadWaypointIds();   // hide the Mark action now that it's saved
+        await loadWaypoints().catch(() => {});   // ring the node now that it's saved
       } catch (e) { showTopAlert('err', errorMessage(e)); }
+    });
+  }
+  // Server clock in whole seconds, advanced from the frame hook: drives the jump cooldown countdown.
+  let nowSec = serverNowEpoch();
+  $: jumpCooldownLeft = Math.max(0, Number($shipStore?.jump_cooldown_until || 0) - nowSec);
+  async function jumpHere(nodeId, name, btn) {
+    // A jump cannot be undone, so a stray tap must not move the ship.
+    if (!window.confirm(`Jump to ${name || 'this waypoint'}? The jump is instant.`)) return;
+    await withBtn(btn, async () => {
+      try { await jumpShipTo(nodeId); }   // the jump watch below recenters on the ship once it lands
+      catch (e) { showTopAlert('err', errorMessage(e)); }
     });
   }
 
@@ -145,6 +153,18 @@
         a.push({ cls: 'btn-primary', icon: 'ship', label: 'Move Here', move: true,
           fn: (e) => moveShipTo(item, e.currentTarget) });
       }
+    };
+    // A waypoint the ship isn't at: jump there. Disabled, as the server would refuse it, while the ship
+    // travels, charges a jump or is on jump cooldown (the label counts the cooldown down).
+    const addJump = (nodeId) => {
+      if (!S.ship || !waypointNames.has(Number(nodeId)) || shipAtNode(S.ship, nodeId)) return;
+      const charging = Number(S.ship.jump_ready_epoch_seconds || 0) > 0;
+      const traveling = Number(S.ship.arrival_epoch_seconds || 0) > 0;
+      const label = charging ? 'Jumping…' : jumpCooldownLeft > 0 ? `Jump in ${eta(jumpCooldownLeft)}` : 'Jump Here';
+      a.push({ cls: 'btn-primary', icon: 'ship', label,
+        disabled: charging || traveling || jumpCooldownLeft > 0,
+        title: traveling ? 'The ship must be docked to jump' : undefined,
+        fn: (e) => jumpHere(nodeId, waypointNames.get(Number(nodeId)) || item.name, e.currentTarget) });
     };
     if (item.__shipKind) {
       const { __shipKind: kind, ship } = item;
@@ -164,7 +184,7 @@
       const isOwner = planet.owner_id === S.player?.id;
       a.push({ cls: 'btn-ghost', icon: 'planet', label: isOwner ? 'Manage planet' : 'Planet detail', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
       // Where you're orbiting (docked at this node) and not yet saved: mark it as a jump waypoint.
-      if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship) && !waypointNodeIds.has(Number(nodeId))) {
+      if (shipAtNode(S.ship, nodeId) && !shipVisuallyTraveling(S.ship) && !waypointNames.has(Number(nodeId))) {
         a.push({ cls: 'btn-ghost', icon: 'pin', label: 'Mark Waypoint', fn: (e) => markWaypoint(e.currentTarget) });
       }
       if (isOwner) {
@@ -174,12 +194,13 @@
         a.push({ cls: 'btn-primary', icon: occupied ? 'attack' : 'flag', label: occupied ? 'Conquer planet' : 'Claim planet', fn: () => { S.currentPlanet = planet; navigate('planet', { planet }); } });
       } else addMove(nodeId);
     } else addMove(nodeId);
+    addJump(nodeId);
     return a;
   }
-  // $shipStore/$playerStore are dependencies because actionsFor() gates Move/Conquer/Claim/Waypoint on the
-  // ship's position and the player's ownership — so the menu refreshes when the ship arrives/leaves or
-  // ownership changes, not only when the selection or waypoint set changes.
-  $: actions = ($shipStore, $playerStore, waypointNodeIds, actionsFor(selected));
+  // $shipStore/$playerStore are dependencies because actionsFor() gates Move/Conquer/Claim/Waypoint/Jump on
+  // the ship's position and the player's ownership — so the menu refreshes when the ship arrives/leaves or
+  // ownership changes, not only when the selection, the waypoint set or the jump cooldown changes.
+  $: actions = ($shipStore, $playerStore, waypointNames, jumpCooldownLeft, actionsFor(selected));
 
   // ── sensors ──
   async function refreshSensors() {
@@ -301,6 +322,10 @@
     const t = S.ship.paused_epoch_seconds ? 'Stranded' : eta(Math.max(0, shipEtaSecs(S.ship)));
     if (t !== etaText) etaText = t;
   }
+  function updateNow() {
+    const n = serverNowEpoch();
+    if (n !== nowSec) nowSec = n;
+  }
   function updateRecenter() {
     const bottom = panelEl ? panelEl.offsetHeight + 12 : 12;
     if (recenter.hidden !== false || recenter.bottom !== bottom) recenter = { hidden: false, bottom };
@@ -359,8 +384,8 @@
     if (!mapAlive) return;   // unmounted during the async ensureEngine — don't enable the world layer post-destroy
     document.body.classList.add('world-interactive');   // enable galaxy pan/zoom/tap while the map HUD is up
     selectWorld(null);
-    loadWaypointIds();
-    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); tickSensors(); });
+    loadWaypoints().catch(() => {});   // keep the last list on a transient failure
+    offFrame = onFrame(() => { updateEta(); updateRecenter(); updateChatBtn(); tickJumpWatch(); tickSensors(); updateNow(); });
     offHandlers = [
       // Map live-state (ownership/sanctuary/appearance) is kept fresh by the persistent engine
       // (game-engine._wireMapStateSync), so it survives navigating off the map — no SSE map-state wiring

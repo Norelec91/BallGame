@@ -129,7 +129,9 @@ bundled) so drawn distances match the wired travel edges.
   deps)` returning `redraw/frame/fit/setView/setInteractive/destroy`. An orthographic scene draws
   planets + nodes (one soft-dot `Points` cloud, owner colours), edges (a faint base + owner-coloured
   "territory" `LineSegments`), the shortest-path line, ships (one `InstancedMesh` of arrowheads + a
-  dashed `LineDashedMaterial` route + selection rings), and an **HTML-overlay label layer**.
+  dashed `LineDashedMaterial` route + selection rings), the player's waypoints (pulsing white rings,
+  from `S.waypoints`; the selection ring replaces one on the selected node), and an **HTML-overlay
+  label layer**.
   `getScale()` reproduces the old `S.mapScale` so the zoom-gating thresholds carry over.
 - `webapp/stage/galaxy-controls.js` is a small custom 2D pan/zoom/inertia controller (no rotation).
 - `webapp/lib/game-engine.js` is the **persistent engine** that owns the scene + render loop + camera:
